@@ -10,70 +10,137 @@
 .cp { position: relative; }
 .cp-banner {
   position: relative;
-  height: 300px;
+  /* reserved 5:1 box (the banner art is 1500x300): same height loading and loaded */
+  aspect-ratio: 5 / 1;
+  max-height: 300px;
+  min-height: 160px;
+  width: 100%;
   margin-top: calc(-1 * var(--s-6)); /* sit flush under the header */
   overflow: hidden;
-  background: var(--night-1);
+  background: #070a1c;
 }
 .cp-banner > .sk { position: absolute; inset: 0; }
 .cp-banner-art {
   position: absolute;
   inset: 0;
-  background-position: 50% 62%;
+  background-position: 50% 100%;
   background-size: cover;
   background-repeat: no-repeat;
   image-rendering: pixelated;
 }
-.cp-mosaic {
+/* partner scene: night sky tile, a lineup of real minted tokens on the ice shelf */
+.cp-scene {
   position: absolute;
-  inset: -12px;
-  display: grid;
-  grid-template-columns: repeat(10, minmax(0, 1fr));
-  gap: 0;
-  opacity: 0.7;
+  inset: 0;
+  background: url("/ui/bg-sky.png") 0 0 / calc(320px * 2) auto repeat, linear-gradient(180deg, #070a1c 0 40%, #0d1430 40% 70%, #111a3c 70%);
+  image-rendering: pixelated;
 }
-.cp-mosaic img, .cp-mosaic .sk { width: 100%; aspect-ratio: 1; height: auto; image-rendering: pixelated; border-radius: 0; display: block; }
-/* stepped night bands instead of a smooth fade: reads as pixel dithering */
+.cp-scene .aurora:not(.kicker, .callout) { opacity: 0.55; }
+.cp-shelf {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 22%;
+  background: url("/ui/shelf-strip.png") 0 0 / 320px 40px repeat-x, #182654;
+  image-rendering: pixelated;
+}
+.cp-lineup {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(22% - 4px);
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: clamp(16px, 3vw, 44px);
+  margin: 0;
+  padding: 0 var(--gutter);
+  list-style: none;
+}
+.cp-lineup li {
+  --fr: var(--frame-2);
+  --eh: 4px;
+  flex: none;
+  width: clamp(64px, 8vw, 112px);
+  aspect-ratio: 1;
+  overflow: hidden;
+  background: var(--night-3);
+}
+/* up to seven on wide screens, five below 1100px, four on phones */
+.cp-lineup li:nth-child(n + 6) { display: none; }
+.cp-lineup img, .cp-lineup .sk { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+@media (min-width: 1100px) { .cp-lineup li:nth-child(n + 6) { display: block; } }
+.cp-plaque-wrap {
+  position: absolute;
+  left: 50%;
+  bottom: calc(22% - 6px);
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--s-3);
+  transform: translateX(-50%);
+}
+.cp-plaque {
+  --fr: var(--qelvin-lo);
+  --eh: 4px;
+  margin-bottom: 20px;
+  padding: 8px 14px 7px;
+  background: var(--night-1);
+  font-family: var(--font-pixel);
+  font-size: var(--fs-12);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--qelvin);
+  white-space: nowrap;
+}
+/* light top band and a short stepped fade at the very bottom; the art itself stays clear */
 .cp-banner-shade {
   position: absolute;
   inset: 0;
+  z-index: 2;
   background: linear-gradient(
     180deg,
-    rgba(7, 10, 28, 0.2) 0 8%,
-    rgba(7, 10, 28, 0) 8% 40%,
-    rgba(7, 10, 28, 0.25) 40% 52%,
-    rgba(7, 10, 28, 0.45) 52% 64%,
-    rgba(7, 10, 28, 0.65) 64% 76%,
-    rgba(7, 10, 28, 0.85) 76% 88%,
-    var(--night-0) 88% 100%
+    rgba(7, 10, 28, 0.25) 0 6%,
+    rgba(7, 10, 28, 0) 6% 84%,
+    rgba(7, 10, 28, 0.3) 84% 92%,
+    rgba(7, 10, 28, 0.55) 92% 100%
   );
   pointer-events: none;
 }
-/* snow ledge along the bottom edge of the banner */
+/* snow bank along the bottom edge (the snow-ledge tile flipped, at 2x) */
 .cp-banner::after {
   content: "";
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  height: 4px;
-  background: repeating-linear-gradient(90deg, var(--night-0) 0 12px, transparent 12px 16px, var(--night-0) 16px 28px, transparent 28px 32px);
+  z-index: 3;
+  height: 12px;
+  background: url("/ui/snow-ledge.png") 0 0 / 64px 12px repeat-x;
+  image-rendering: pixelated;
+  transform: scaleY(-1);
+  opacity: 0.85;
   pointer-events: none;
 }
-.cp-banner-load { position: absolute; inset: 0; display: grid; place-items: center; }
+.cp-banner-load { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; }
 .cp-banner-load .loading-px { padding-top: var(--s-6); }
 
 /* ---------------------------------------------------------------- identity + mint */
 .cp-head {
   position: relative;
   z-index: var(--z-raised);
-  margin-top: -96px;
+  margin-top: -60px; /* the avatar overlaps the banner by 60px in every state */
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--s-8);
-  align-items: end;
+  align-items: start;
 }
 .cp-head.with-mint { grid-template-columns: minmax(0, 1fr) 380px; }
+.cp-left { display: flex; flex-direction: column; min-width: 0; }
+/* the mint box starts under the banner; its Qelvin stands on the top frame */
+.cp-head.with-mint .cp-mint { margin-top: 96px; }
 .cp-ident { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .cp-avatar {
   --fr: var(--frame-2);
@@ -162,7 +229,12 @@
   background: var(--night-1);
   box-shadow: 0 -2px 0 0 var(--frame-2), 0 -4px 0 0 var(--ink);
 }
+.cp-mintbar { transition: transform var(--dur-2) var(--ease-step-2), visibility 0s; }
+.cp-mintbar.away { transform: translateY(calc(100% + 8px)); visibility: hidden; transition: transform var(--dur-2) var(--ease-step-2), visibility 0s var(--dur-2); }
 .cp-mintbar .qv { margin-top: -4px; }
+/* phones: the same price + Mint row inline under the description, so minting is reachable at load
+   even while the sticky bar steps aside for the toolbar */
+.cp-mint-inline { --fr: var(--qelvin-lo); --eh: 4px; display: flex; align-items: center; gap: var(--s-3); margin-top: var(--s-4); padding: 10px 12px; background: var(--night-2); }
 .cp-mintbar-p { font-weight: 700; font-variant-numeric: tabular-nums; }
 
 /* ---------------------------------------------------------------- stats: a framed strip of cells */
@@ -170,7 +242,7 @@
   --fr: var(--frame-1);
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  margin-top: 32px;
+  margin-top: 28px;
   background: var(--night-1);
   box-shadow: 0 -2px 0 0 var(--fr), 0 2px 0 0 var(--fr), -2px 0 0 0 var(--fr), 2px 0 0 0 var(--fr), 0 6px 0 0 var(--ink);
 }
@@ -284,15 +356,16 @@
   height: 38px;
   background: var(--night-3);
   color: var(--text-2);
-  font-family: var(--font-brand);
-  font-weight: 600;
-  font-size: var(--fs-14);
+  /* both options share one type style in every state; only frame, fill and colour change */
+  font: 600 var(--fs-14) / 1 var(--font-brand);
+  letter-spacing: 0;
+  padding: 0 8px 2px;
   cursor: pointer;
   transition: transform var(--dur-1) var(--ease-step-2), box-shadow var(--dur-1) var(--ease-step-2), background-color var(--dur-2);
 }
 .cp-opts button:hover { --fr: var(--frame-3); color: var(--text); }
 .cp-opts button:active { transform: translateY(2px); --eh: 0px; }
-.cp-opts button[aria-checked="true"] { --fr: var(--frame-3); --eh: 0px; --hl: rgba(207, 233, 251, 0.18); background: var(--night-4); color: var(--ice-3); transform: translateY(2px); }
+.cp-opts button[aria-checked="true"] { --fr: var(--frame-3); --eh: 0px; --hl: rgba(207, 233, 251, 0.18); background: var(--night-4); color: var(--ice-3); font-weight: 600; transform: translateY(2px); }
 .cp-opts button:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
 
 .cp-price { display: flex; flex-direction: column; gap: 10px; margin-top: var(--s-3); padding: 0 2px; }
@@ -334,6 +407,8 @@
 /* ---------------------------------------------------------------- activity tab + table */
 .cp-activity { margin-top: var(--s-5); }
 .cp-evchips { margin: 0 2px var(--s-4); }
+/* the table sits on a solid panel so the backdrop never runs behind the rows */
+.cp-act-panel { --fr: var(--frame-1); --eh: 4px; padding: var(--s-2) 0; background: var(--night-2); }
 /* event tag: a small framed label tinted by event type */
 .ev {
   --fr: var(--frame-1);
@@ -378,6 +453,10 @@ a.ev-item:hover, .ev-item a:hover { color: var(--ice); }
 .buy-price small { font-size: var(--fs-13); color: var(--text-2); font-weight: 600; }
 
 /* ---------------------------------------------------------------- responsive */
+/* next to the mint box the stats wrap into 3 x 2 */
+.cp-head.with-mint .cp-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cp-head.with-mint .cp-stats .stat:nth-child(n + 4) { box-shadow: inset 0 2px 0 var(--line); }
+.cp-head.with-mint .cp-stats .stat:nth-child(n + 5) { box-shadow: inset 2px 0 0 var(--line), inset 0 2px 0 var(--line); }
 @media (max-width: 1279px) {
   .cp-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .cp-stats .stat:nth-child(n + 4) { box-shadow: inset 0 2px 0 var(--line); }
@@ -385,13 +464,17 @@ a.ev-item:hover, .ev-item a:hover { color: var(--ice); }
 }
 @media (max-width: 1099px) {
   .cp-head.with-mint { grid-template-columns: minmax(0, 1fr); gap: var(--s-12); }
+  .cp-head.with-mint .cp-mint { margin-top: 0; }
   .cp-body { grid-template-columns: minmax(0, 1fr); }
-  .cp-mosaic { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 }
 @media (max-width: 639px) {
-  .cp-banner { height: 160px; }
-  .cp-mosaic { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  .cp-head { margin-top: -56px; }
+  .cp-banner { aspect-ratio: auto; height: 160px; }
+  .cp-banner-art { background-size: auto 100%; }
+  .cp-lineup { gap: 12px; }
+  .cp-lineup li { width: 64px; }
+  .cp-lineup li:nth-child(n + 5) { display: none; }
+  .cp-plaque-wrap .qv { display: none; }
+  .cp-head { margin-top: -40px; }
   .cp-avatar { width: 80px; height: 80px; --eh: 4px; }
   .cp-head .cp-mint { display: none; } /* replaced by the sticky mint bar + sheet */
   .cp-stats { margin-top: var(--s-6); }

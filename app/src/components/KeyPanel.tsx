@@ -5,7 +5,7 @@
  * The flow itself is unchanged from the original panel: the key file is encrypted and
  * saved before any transaction, the recovery code is shown once and zeroed after use.
  */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useApp, type Session } from "../state";
 import { explain, onTx } from "../lib/chain";
 import {
@@ -31,7 +31,6 @@ import {
   Icon,
   Input,
   Kicker,
-  Progress,
   Qelvin,
   Skeleton,
   fmtInt,
@@ -53,6 +52,42 @@ export function keyUsage(s: Session, acct: OnchainAccount) {
   const used = Math.min(LEAVES, nextSafeLeaf(s.key.keyId, acct.nextLeaf));
   const left = LEAVES - used;
   return { used, left, low: left < LEAVES * LOW_SHARE };
+}
+
+/** Blocks in the signature meter; each one stands for LEAVES / METER_BLOCKS signatures. */
+const METER_BLOCKS = 32;
+
+/**
+ * Pixel battery of one-time signatures: a framed row of blocks that empties as the key is used.
+ * Aurora while healthy, orange below LOW_SHARE. The text line under it carries the exact numbers.
+ */
+export function SigMeter({ used, total = LEAVES, low, meta, size = "md" }: { used: number; total?: number; low?: boolean; meta?: [ReactNode, ReactNode?]; size?: "md" | "lg" }) {
+  const left = Math.max(0, total - used);
+  const per = total / METER_BLOCKS;
+  const full = left === 0 ? 0 : Math.max(1, Math.ceil(left / per));
+  return (
+    <div className={`sigm ${low ? "low" : ""} ${size}`}>
+      <div
+        className="sigm-bar px-frame"
+        role="progressbar"
+        aria-label="One-time signatures left"
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={left}
+        aria-valuetext={`${fmtInt(left)} of ${fmtInt(total)} signatures left`}
+      >
+        {Array.from({ length: METER_BLOCKS }, (_, i) => (
+          <i key={i} className={i < full ? "on" : undefined} style={{ ["--d" as string]: `${Math.min(i, full) * 18}ms` } as CSSProperties} />
+        ))}
+      </div>
+      {meta && (
+        <div className="sigm-meta">
+          <span>{meta[0]}</span>
+          {meta[1] !== undefined && <span>{meta[1]}</span>}
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** Legacy entry point: onboarding when locked, the account card when unlocked. */
@@ -165,9 +200,10 @@ function UnlockCard({ file, importButton, importNote }: { file: KeyFile; importB
 
   const working = step !== null;
   return (
-    <section className="panel glass vo-unlock rise" aria-labelledby="vo-unlock-h">
+    <section className="panel vo-unlock rise" aria-labelledby="vo-unlock-h">
       <div className="vo-unlock-art" aria-hidden>
-        <Qelvin pose="shield" size={96} bob />
+        <Qelvin pose="shield" size={120} bob />
+        <span className="vo-floe" />
       </div>
       <Kicker tone="feet">Vault locked</Kicker>
       <h1 className="h-lg" id="vo-unlock-h">
@@ -317,7 +353,7 @@ function CreateAccount({ importButton, importNote }: { importButton: ReactNode; 
 
   return (
     <div className="vo-create">
-      <section className="panel glass vo-main rise" aria-labelledby="vo-create-h">
+      <section className="panel vo-main rise" aria-labelledby="vo-create-h">
         <div className="vo-head">
           <Kicker tone="aurora">Set up your vault</Kicker>
           <h1 className="h-lg" id="vo-create-h">
@@ -333,7 +369,7 @@ function CreateAccount({ importButton, importNote }: { importButton: ReactNode; 
           {["Set a password", "Save recovery code", "Open the account"].map((label, i) => {
             const state = i < stage ? "done" : i === stage ? "now" : "";
             return (
-              <li key={label} className={state} aria-current={state === "now" ? "step" : undefined}>
+              <li key={label} className={`px-frame ${state}`} aria-current={state === "now" ? "step" : undefined}>
                 <span className="n" aria-hidden>
                   {state === "done" ? <Icon name="check" size="sm" /> : i + 1}
                 </span>
@@ -345,7 +381,7 @@ function CreateAccount({ importButton, importNote }: { importButton: ReactNode; 
 
         {existing && existing.length > 0 && stage === 0 && (
           <Callout tone="feet" icon="vault">
-            This wallet already controls vault account {existing.map((id) => `#${id}`).join(", ")}. If that is yours, import its key file
+            This wallet already controls PQ account {existing.map((id) => `#${id}`).join(", ")}. If that is yours, import its key file
             to unlock it, or recover it with the recovery code. Opening a new account starts an empty vault.
           </Callout>
         )}
@@ -468,7 +504,8 @@ function CreateAccount({ importButton, importNote }: { importButton: ReactNode; 
 
       <aside className="panel vo-aside rise" style={{ ["--i" as string]: 1 }} aria-labelledby="vo-how-h">
         <div className="vo-aside-art" aria-hidden>
-          <Qelvin pose="wave" size={80} bob />
+          <Qelvin key={stage} pose={stage === 0 ? "wave" : stage === 1 ? "think" : "walk"} size={80} bob={stage !== 2} />
+          <span className="vo-aside-say">{stage === 0 ? "Hi! Let's set up your vault." : stage === 1 ? "Paper, not screenshots." : "Building your keys…"}</span>
         </div>
         <h2 className="h-sm" id="vo-how-h">
           How your vault works
@@ -508,7 +545,7 @@ function CreateAccount({ importButton, importNote }: { importButton: ReactNode; 
 function RecoveryCode({ code }: { code: string }) {
   const groups = code.split("-");
   return (
-    <div className="code vo-code" role="group" aria-label="Recovery code">
+    <div className="code vo-code px-frame" role="group" aria-label="Recovery code">
       {groups.map((g, i) => (
         <span key={i} className="g">
           <span className="w">{g}</span>
@@ -521,15 +558,16 @@ function RecoveryCode({ code }: { code: string }) {
 
 // ------------------------------------------------------------------ account card
 
-/** PQ account card for the vault header: status, signature meter, backup and lock. */
+/** PQ account card for the vault header: Qelvin on guard, signature meter, backup and lock. */
 export function AccountCard() {
   const { chain, session, setSession } = useApp();
   const acct = useOnchainAccount();
   const s = session!;
   const usage = acct ? keyUsage(s, acct) : null;
   const wrongWallet = acct && chain && acct.cosigner.toLowerCase() !== chain.account.toLowerCase();
+  const pose = wrongWallet ? "think" : usage?.low ? "sad" : "shield";
   return (
-    <section className="panel glass vh-card" aria-label="PQ key">
+    <section className={`panel vh-card ${usage?.low ? "low" : ""}`} aria-label="PQ key">
       <div className="vh-card-top">
         <span className="vh-card-k">
           <span className={`pq-dot ${wrongWallet ? "setup" : ""}`} aria-hidden />
@@ -539,19 +577,20 @@ export function AccountCard() {
       </div>
       {usage ? (
         <>
-          <div className="vh-sig">
-            <span className="vh-sig-v num">{fmtInt(usage.left)}</span>
-            <span className="vh-sig-k">signatures left</span>
+          <div className="vh-guard">
+            <span className="vh-guard-q" aria-hidden>
+              <Qelvin pose={pose} size={80} />
+            </span>
+            <div className="vh-sig">
+              <span className="vh-sig-v num">{fmtInt(usage.left)}</span>
+              <span className="vh-sig-k">signatures left</span>
+            </div>
           </div>
-          <div className={usage.low ? "meter-low" : undefined}>
-            <Progress
-              value={usage.used}
-              max={LEAVES}
-              variant="thin"
-              label="One-time signatures used"
-              meta={[`${fmtInt(usage.used)} of ${fmtInt(LEAVES)} signatures used`, `Epoch ${acct!.keyEpoch}`]}
-            />
-          </div>
+          <SigMeter
+            used={usage.used}
+            low={usage.low}
+            meta={[`${fmtInt(usage.used)} of ${fmtInt(LEAVES)} used`, `Epoch ${acct!.keyEpoch}`]}
+          />
           {usage.low && (
             <p className="hint warn">
               Running low. <a className="link" href="#/me/security">Rotate key</a>
@@ -561,7 +600,7 @@ export function AccountCard() {
       ) : (
         <div className="stack tight">
           <Skeleton h={28} w="40%" />
-          <Skeleton h={4} />
+          <Skeleton h={14} />
           <Skeleton w="60%" h={10} />
         </div>
       )}

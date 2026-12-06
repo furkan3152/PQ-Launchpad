@@ -25,7 +25,7 @@ Aşı referansları: Studio illüstrasyonu ve admin kontrol listesi için `../br
 2. **Bir bakış, bir karar.** Her bölgede tek birincil eylem (Qelvin turuncusu): Mint, Buy now, List for sale, Review and sign. Karar sayıları (fiyat, floor, ilerleme) bloktaki en büyük metindir.
 3. **Piksel kimliği taşır, Inter okutur.** Pixelify Sans: başlıklar, butonlar, nav, sekmeler, panel/modal başlıkları. Silkscreen: kicker, rozetler, rank, tablo başlıkları. Gövde metni, input ve tüm sayılar (fiyat, istatistik, bakiye) Inter: piksel rakamlarda 5/S ve 0/O küçük boyda karışıyor.
 4. **Hareket durumu anlatır.** Animasyon geri bildirim, yükleme ve sayfa başına tek bir atmosfer anı (hero/banner aurora) içindir. Okuma alanlarında döngüsel hareket yok.
-5. **Official tartışmasız.** Altın yalnızca ev koleksiyonu (Qwaddle Genesis), nadir trait ve admin içindir. Partner koleksiyonlar buz mavisi "verified" mühürü alır. Mor arayüz rengi değildir; yalnızca logo ve Qelvin'in atkısında (sanatın içinde) kalır.
+5. **Official tartışmasız.** Altın yalnızca ev koleksiyonu (Qwaddle Genesis), nadir trait ve admin içindir. Partner koleksiyonlar buz mavisi "verified" mühürü alır. Mor arayüz rengi değildir. Marka ana dosyaları (`brand/logo/`, `brand/mascot/`) moru korur; uygulamada sunulan kopyalarda (`app/public/` altındaki logo, favicon, küçük Qelvin ve tüm UI sprite'ları) atkı ve halka altına çevrilir. Mor yalnızca NFT sanatının içinde kalır.
 6. **Dürüst güven dili.** "first", "quantum-proof", "unhackable", "audited" asla yazılmaz. Davranış anlatılır: "Only your wallet plus your vault key can move them", "approved with a hash-based (LMS) signature".
 
 ## 2. Fontlar (self-host, CSP `font-src 'self'`)
@@ -53,6 +53,8 @@ import "@fontsource/jetbrains-mono/latin-500.css";
 | Marka başlığı (aşı: Pixel Pro) | Pixelify Sans | 600, 700 | Header'daki "Qwaddle" yazısı, ana sayfa hero başlığı, koleksiyon adı, Studio kapalı başlığı, boş durum başlıkları |
 | Piksel etiket (aşı: Pixel Pro/Aurora) | Silkscreen | 400 | Kicker, Official rozeti, rank çipi, adım numarası. Daima büyük harf, 10–11px |
 | Adres, hash, token id, onay ifadesi | JetBrains Mono | 400, 500 | `0x7a3…c91e`, `OPEN LAUNCHPAD` |
+
+**Ligatür yok.** Pixelify Sans "fi" çiftini "A" gibi okunan tek bir glife birleştirir ("ConArm purchase"). `base.css` `body` üzerinde `font-variant-ligatures: none` verir; başlıklar, `.btn`, `.tab`, nav linkleri, `.kicker` ve `.modal-title` ayrıca `font-feature-settings: "liga" 0, "clig" 0, "calt" 0` alır. Sayfa düzeyinde ayrı bir kural gerekmez.
 
 Neden değişti: Frost mockup'ında Press Start 2P 7–9px'te okunmuyor (header'daki wordmark "Q.WADDLE" gibi görünüyor). Silkscreen aynı piksel karakteri bu boyutta okunur tutar; Pixelify Sans büyük başlıklarda markayı taşır. Header'da metin yerine gerçek logo görseli `app/public/qwaddle-mark.png` (32px, `image-rendering: pixelated`) + Pixelify Sans 700 20px "Qwaddle" kullanılır.
 
@@ -114,7 +116,7 @@ Her vurgunun bir `-wash` (düşük opaklıkta dolgu) ve `-edge` (koyu çerçeve)
 
 ## 3b. Piksel Antarktika arka planı (`components/Backdrop.tsx`, `layout.css` → `.backdrop`)
 
-Uygulamanın arkasında `position: fixed` bir sahne: çok sönük yıldızlar, ince bir aurora şeridi, uzak buz dağları silueti, küçük bir buzdağı ve buz sahanlığı ufku. Görseller `python3 brand/src/make_ui_backdrop.py` ile çizilir ve `app/public/ui/` altına yazılır: `bg-sky.png` (320×180, iki yönde tekrar), `bg-aurora.png` (320×48, yatay tekrar), `bg-mountains.png` (320×84, yatay tekrar, alta yaslı), `icicles.png` (header altındaki buz sarkıtları). Aynı betik `app/public/hero.png`'yi X banner'ından mor gök bantları lacivert tonlara çevrilmiş olarak yeniden üretir.
+Uygulamanın arkasında `position: fixed` bir sahne: çok sönük yıldızlar, ince bir aurora şeridi, uzak buz dağları silueti, küçük bir buzdağı ve buz sahanlığı ufku. Görseller `python3 brand/src/make_ui_backdrop.py` ile çizilir ve `app/public/ui/` altına yazılır: `bg-sky.png` (320×180, iki yönde tekrar), `bg-aurora.png` (320×48, yatay tekrar), `bg-mountains.png` (320×84, yatay tekrar, alta yaslı), `icicles.png` (header altındaki buz sarkıtları). Hero ve afiş görselleri ayrı betikten gelir (bkz. 3c).
 
 - Tüm katmanlar taban rengin (`#070a1c`) birkaç adım üstündedir: en parlak sırt/sahanlık pikseli tabana göre 1.25–1.36:1, aurora 1.27:1 (yalnız iki küçük çapraz yıldız 2.6:1). Metin hiçbir zaman sahnenin kontrastıyla yarışmaz; okuma alanları yine de düz lacivert panellerdedir.
 - Ölçek tam sayıdır: `--px` = 2 (<640px), 3 (masaüstü), 4 (≥1700px); `image-rendering: pixelated`.
@@ -123,6 +125,19 @@ Uygulamanın arkasında `position: fixed` bir sahne: çok sönük yıldızlar, i
 - Aurora şeridi 120s×`--px` sürede adım adım (steps) sola kayar.
 - Reduced-motion: paralaks, kar ve aurora kayması hiç başlamaz; sahne statik kalır.
 - 1440×900 ve 390×844'te kontrol edildi: sahne yalnızca kenarlarda ve sayfa altında hissedilir.
+
+## 3c. Hero ve afişler (`python3 brand/src/make_ui_banners.py`)
+
+Hepsi native çözünürlükte çizilir ve 3x büyütülerek yazılır. Kar ay ışığında mavi-gri (`#5c7cb4`), beyaz değil: geniş alanlar gözü yormaz, penguenlerin beyaz göğsü yine öne çıkar. Aurora yalnızca 2–3 satırlık, a1 yeşilin %30'u kadar ince bir şerittir. Bayrak ve mor yok.
+
+| Dosya | Boyut | Kullanım |
+| --- | --- | --- |
+| `app/public/hero.png` | 500×166 → 1500×498 | Ana sayfa Genesis hero. CSS görseli sağa yaslar (`100% 100% / auto 100%`); dört Genesis penguen sağ çeyrekte durur, mint kutusu hiçbirini örtmez. Önlerindeki kar "Just minted" şeridine ayrılır. Animasyonlu Qelvin (buz deliği) içerik sütununun hemen sağında (`left: 552px`). |
+| `app/public/ui/genesis-banner.png` | 500×100 → 1500×300 | Genesis koleksiyon afişi: buz sahanlığında yan yana sekiz tam boy Genesis penguen. Sol %18 boş bırakılır (avatar oraya biner). |
+| `app/public/ui/shelf-strip.png` | 160×20, yatay tekrar | Partner afişlerinde tokenların durduğu buz sahanlığı. |
+| `app/public/ui/snow-ledge.png` | 32×6, yatay tekrar (2x) | Afişin alt kenarındaki kar seti (dikey çevrilmiş). |
+
+**Koleksiyon afişi** (`CollectionPage.tsx` → `Banner`): sabit 5:1 kutu (`aspect-ratio: 5 / 1`, en fazla 300px, en az 160px), yüklenirken ve yüklendikten sonra aynı yükseklik, yani başlık zıplamaz. Official: `genesis-banner.png`. Partner: `bg-sky` gökyüzü + ince aurora + buz sahanlığı üstünde tek sıra gerçek mint edilmiş token (masaüstü 7, tablet 5, telefon 4; çerçeveli). Hiç mint yoksa kapak tekrarlanmaz: ortada uyuyan Qelvin + turuncu çerçeveli levha ("Opens Dec 9" / "Nothing minted yet").
 
 ## 4. Tip ölçeği
 
@@ -177,7 +192,9 @@ Bileşen API'si (`components/Qelvin.tsx`, `ui.tsx` üzerinden):
 
 `size` 40'ın tam katına yuvarlanır (piksel kare kalsın; 72→80, 112→120). `once` döngüyü bir kez oynatıp son karede durur. Varsayılan olarak dekoratiftir (`aria-hidden`); anlam taşıyorsa `label` verin. Eski `pose="blink"` idle döngüsünü oynatır. Reduced-motion'da ilk kare sabit görünür.
 
-Paylaşılan yerlerde kullanılanlar: `EmptyState` (varsayılan `sleep`; `pose="idle"` da uyuyan Qelvin'e döner), `Toast` (pending `walk`, ok `celebrate` bir kez, err `sad`), footer'ın üst kenarında 48s'de ekranı geçen yürüyen Qelvin, 404 (`think`), admin kapısı yüklenirken `<Loading/>`.
+Paylaşılan yerlerde kullanılanlar: `EmptyState` (varsayılan `sleep`; `pose="idle"` da uyuyan Qelvin'e döner), `Toast` (pending `walk`, ok `celebrate` bir kez, err `sad`), footer'ın üst kenarında yürüyen Qelvin, 404 (`think`), admin kapısı yüklenirken `<Loading/>`, mint kutularında cüzdan limiti notu (`shield`, `WalletCapNote`), item fiyat panelinde eylem butonlarının solunda kar çıkıntısı üstünde 40px Qelvin, ana sayfa partner notunun üst kenarında düşünen Qelvin.
+
+**Footer yürüyüşü:** Qelvin yalnız footer ekrana girdiğinde yürümeye başlar, soldan 24px ile sağdan 24px arasında gidip gelir (ekrandan taşmaz). Footer göründüğünde sayfada ekranda başka bir Qelvin varsa (boş durum, yükleniyor, 404) yürüyen Qelvin gizlenir; iki maskot aynı anda yarışmaz.
 
 Sayfaların ekleyebileceği maskot anları (sayfa sahipleri için öneri):
 - **Ana sayfa / Koleksiyon mint kutusu:** mint onaylanınca önizlemeyi `<Celebrate qelvin>` ile sarın (`key` değiştirerek tekrar oynatılır).
@@ -224,7 +241,7 @@ Durumlar: varsayılan · hover/focus-within (`lift` + `zoom` + `quick-buy` çubu
 
 **Modal** — 480px, `--night-2`, `--frame-2` çerçeve + 6px sert kenar. Başlık şeridi `--night-3` (Pixelify 20 + kapatma IconButton) · gövde · alt (Cancel secondary + primary, eşit genişlik). Scrim: bulanıklık yok, 2×2 ordered dither; açılış 4 adımda. Esc ve scrim tıklaması kapatır (imza beklerken scrim kapatmaz); odak hapsi; açılışta ilk odak fiyat inputu (list) veya birincil buton (buy); kapanınca odak tetikleyiciye döner. `role="dialog"`, `aria-modal`, `aria-labelledby`. Mobilde tam genişlik alt Sheet.
 
-**Toast** — sağ alt yığın (mobilde altta tam genişlik, bottom bar'ın üstünde), 360px, piksel çerçeveli `--night-2` (çerçeve türe göre buz/aurora/kırmızı), solda 40px Qelvin (pending `walk`, ok `celebrate`, err `sad`). Tipler: pending (spinner, buz; 3 parçalı adım ölçeri: Waiting for wallet → Submitted → Confirmed — aşı: Pixel Pro), success (aurora tik, explorer linki, 6s `drain` ile kapanır), error (kırmızı, sade neden + Retry, kendiliğinden kapanmaz). Aynı tx toast'u yerinde güncellenir. İçerik alanını kapatmaz: header/ana CTA'nın üstüne gelmez. `aria-live="polite"` (error: `assertive`).
+**Toast** — yalnız işlemler için (cüzdan bağlama, anahtar açma gibi tx'siz eylemler toast göstermez, header hapı güncellenir; 1.5s'den uzun süren PQ hazırlığı ve tüm hatalar yine görünür). Masaüstünde sağ üstte header'ın altında (`top: header + 16px`), içerik panellerinin alt köşesini örtmez; mobilde altta tam genişlik, bottom bar'ın üstünde, 360px, piksel çerçeveli `--night-2` (çerçeve türe göre buz/aurora/kırmızı), solda 40px Qelvin (pending `walk`, ok `celebrate`, err `sad`). Tipler: pending (spinner, buz; 3 parçalı adım ölçeri: Wallet → Submitted → Confirmed, Silkscreen 9px, tek satır), success (aurora tik, explorer linki, 6s `drain` ile kapanır), error (kırmızı, sade neden + Retry, kendiliğinden kapanmaz). Aynı tx toast'u yerinde güncellenir. İçerik alanını kapatmaz: header/ana CTA'nın üstüne gelmez. `aria-live="polite"` (error: `assertive`).
 
 **Skeleton** — `--night-3` blok + 1.6s, 10 adımlı buz `shimmer`. Sayfa ya da panel çapında bekleme için `<Loading/>` (yürüyen Qelvin). 300ms'den uzun her ağ okuması için. İçerik alanında spinner yok. Tablolar 5 hayalet satır.
 
@@ -250,7 +267,8 @@ Durumlar: varsayılan · hover/focus-within (`lift` + `zoom` + `quick-buy` çubu
 | `stripes` + `fill` | progress | şerit 1.6s döngü, dolum 600ms | `steps(8)` / `steps(4)` | dolum adım adım büyür, şeritler kayar | statik dolum |
 | `tab-in` | aktif sekme çubuğu | 160ms | `steps(4)` | turuncu çubuk ortadan açılır | yok |
 | `qv-play` | Qelvin sprite'ları | pozdan poza 0.64–2.4s | `steps(n)` | kare kare sprite animasyonu | ilk kare sabit |
-| `waddle-across` | footer | 48s döngü | linear | Qelvin footer'ın üstünde ekranı yürüyerek geçer | solda sabit durur |
+| `waddle-across` | footer | 40s, gidip gelir | linear | Qelvin footer'ın üstünde 24px kenar boşlukları arasında yürür; footer görünmeden başlamaz | solda sabit durur |
+| `official-shine` | OfficialBadge | 8s'de bir, 600ms | `steps(1)`, 6 konum | 2 sütunluk ışık çubuğu rozetin üstünden geçer; beklerken solda ve görünmez, metnin üstünde hiç durmaz | gizli |
 | `drift` | arka plan + hero/banner `.aurora` | 120s×`--px` | `steps()` | aurora şeridi piksel piksel kayar | statik |
 | snowfall (JS) | arka plan | 20 fps, ≤26 tane | — | 1px kar taneleri yavaşça düşer, sekme gizliyken durur | başlatılmaz |
 | parallax (JS) | kaydırma | rAF | — | yıldız/aurora/dağ katmanları farklı hızda | kapalı |
@@ -281,7 +299,7 @@ Kırılım noktaları: **masaüstü ≥1100**, **tablet 640–1099**, **mobil <6
 
 ### Ana sayfa (`/`)
 1. **Satır 1**: `1fr | 384px`.
-   - Sol, **Official Genesis hero** (468px yükseklik, `--r-2xl`): `hero.png` arka plan + `aurora` + soldan sağa koyulaşan gölge. Kicker "OFFICIAL COLLECTION", Pixelify başlık "Qwaddle Genesis", OfficialBadge + "by Qwaddle · 32×32 on-chain", 2 satır açıklama; glass **mint kutusu**: Mint price · Minted (ticker) · Per wallet, phase etiketi + progress + yüzde, miktar stepper + "Mint 2 · 0.02 ETH" (primary) + "View collection" (secondary). Sağ üst "Minting now" live rozeti; sağ alt "Just minted" şeridi (son 5 mint thumb, `just-minted`).
+   - Sol, **Official Genesis hero** (468px yükseklik, `--r-2xl`): `hero.png` arka plan + `aurora` + soldan sağa koyulaşan gölge. Kicker "OFFICIAL COLLECTION", Pixelify başlık "Qwaddle Genesis", OfficialBadge + "by Qwaddle · 32×32 on-chain", 2 satır açıklama; glass **mint kutusu**: Mint price · Minted (ticker) · Per wallet, phase etiketi + progress + yüzde, miktar stepper + "Mint 2 · 0.02 ETH" (primary) + "View collection" (secondary). Sağ üst "Minting now" live rozeti; sağ alt "Just minted" şeridi penguenlerin önündeki karda (son 4 mint thumb, `just-minted`; yalnız en az bir mint varsa, thumb yüklenirken çerçeveli iskelet).
    - Sağ, **yan panel**: başlık "Partner drops" + See all. Satırlar: 48px thumb, ad + verified, yaratıcı · fiyat, durum rozeti, ince progress ya da başlangıç zamanı. Altta kilitli not: "Creator Studio opens to everyone after the Genesis mint."
    - **Açılış öncesi (henüz partner yok) durum** (aşı: Aurora/Pixel Pro): panel boş liste göstermez; Qelvin idle + "Community drops open after Genesis" + 3 adımlı mini zaman çizelgesi (Genesis mint [now] → Creator list → Open to everyone) + Genesis istatistikleri (Owners, Floor, Listed). Partner eklendikçe satırlar üstte belirir.
 2. **Trending / Top tablosu**: Seg (Trending | Top) + zaman (1h, 6h, 24h, 7d, All) + View all. Tek tablo (bölünmüş iki tablo değil): #, Collection, Floor, 24h change, Volume, Owners, Items, Listed %, Last 7 days. Genesis satırında Official seal.
@@ -291,12 +309,15 @@ Kırılım noktaları: **masaüstü ≥1100**, **tablet 640–1099**, **mobil <6
 - Tablet: yan panel hero'nun altına, DropCard 2 sütun, listing 3 sütun. Mobil: hero yığılır (sanat üstte %40, içerik altta), mint butonu tam genişlik; yan panel tam genişlik; tablo yalnız Collection/Floor/24h; DropCard yatay snap karusel; listing 2 sütun.
 
 ### Koleksiyon (`/collection/:address`)
-- Banner 300px (`aurora` + `hero-in`), mobil 160px. Kimlik banner'a 96px biner: 120px avatar (mobil 88), Pixelify ad + seal + OfficialBadge, meta satırı (By Qwaddle · Robinhood Chain · Fully on-chain art · Creator earnings X%), 3 satır açıklama + "See more".
+- Banner sabit 5:1 (en fazla 300px), mobil 160px; ayrıntı 3c. Kimlik banner'a her durumda 60px biner (mobil 40px), başlık satırı `align-items: start` (mint başarısı kutuyu uzatınca avatar kaymaz): 120px avatar (mobil 88), Pixelify ad + seal + OfficialBadge, meta satırı (By Qwaddle · Robinhood Chain · Fully on-chain art · Creator earnings X%), 3 satır açıklama + "See more".
 - Sağda **mint kutusu** (yalnız mint canlıyken; glass, 340px): Minting now rozeti + phase, fiyat, progress, "You minted 1 / 5", stepper + "Mint N · X ETH", faz şeridi (Allowlist Ended / Public Live — aşı: Pixel Pro), not "Minted straight into your vault." Mint bitince kutu kalkar, istatistik satırı genişler.
-- **İstatistik satırı**: Floor price · Total volume · 24h volume · Listed % · Owners (unique %) · Items.
+- **İstatistik satırı**: Floor price · Total volume · Listed % · Owners (unique %) · Items · Creator earnings. Mint kutusu varken sol sütunda, açıklamanın altında 3×2; yoksa tam genişlik 6 sütun.
+- **Cüzdan limiti**: limit dolunca stepper ve pasif buton yerine çökük çerçeveli not: kalkanlı Qelvin 40px + "You minted the max 3 per wallet" + "Open vault" (secondary). Ana sayfa mint kutusu aynı bileşeni (`WalletCapNote`) kullanır.
+- **Yüzde**: tek biçimlendirici `mintedPct` (`components/core.tsx`): 0.1'in altı "<0.1%", üstü tek ondalık. Home, Collection, Admin ve Studio aynı değeri gösterir. `Progress` sıfırdan büyük her değere en az bir piksel hücresi (4px) dolgu verir.
+- **Mobil**: tabs/toolbar çubuğu ekranın alt 200px'inden geçerken sticky mint çubuğu aşağı çekilir; altta en fazla iki sabit katman kalır.
 - **Sticky çubuk**: tabs Items (sayı) / Activity / About + Toolbar.
 - **Gövde**: `272px | 1fr` → FilterSidebar + aktif çipler + grid (5 sütun; sidebar kapalıyken 6; dense 7; liste modu tablo). Sonsuz kaydırma: alt satıra skeleton kartlar.
-- **Activity tab**: `lined` tablo (Event ikonu+adı, Item, Price, From, To, Time, explorer linki) + olay tipi çipleri (Sales, Listings, Transfers, Mints).
+- **Activity tab**: düz `--night-2` panel içinde (arka plan satırların arkasından görünmez) `lined` tablo; "Cancelled" olayı nötr (kırmızı değil) (Event ikonu+adı, Item, Price, From, To, Time, explorer linki) + olay tipi çipleri (Sales, Listings, Transfers, Mints).
 - Tablet: grid 3 sütun, mint kutusu kimliğin altında. Mobil: istatistikler 3×2, toolbar → Filters + Sort butonları, sidebar alt sheet, grid 2 sütun, mint kutusu sticky alt çubuk ("0.01 ETH · Mint") → sheet açar (aşı: Aurora).
 
 ### Item (`/item/:address/:id`)
@@ -309,7 +330,8 @@ Kırılım noktaları: **masaüstü ≥1100**, **tablet 640–1099**, **mobil <6
     - Sahip + listelenmiş: fiyat, Edit price (secondary) + **Cancel listing** (danger-ghost).
     - Ziyaretçi + listelenmemiş: "Not listed" + Favorite.
     - Bekleyen tx: butonlar loading, panel üstünde ince ilerleme.
-  - **Traits**: 5 sütunlu karo (tablet 3, mobil 2): katman (12 `--text-3`), değer (14/600), "9.4% have this" + meter, trait floor (aşı: Aurora); %9 altı "Rare" altın etiket. Başlıkta "Rarity rank #77 of 2,048".
+  - **Fiyat paneli düzeni**: başlık şeridinden hemen fiyat satırına (16px). Floor yoksa büyük fiyat yerine tek satır: "No active listings in this collection yet." Qelvin (40px) butonların solunda kar çıkıntısının üstünde durur.
+  - **Traits**: 5 sütunlu karo (tablet 3, mobil 2): katman (12 `--text-3`), değer (14/600), "9.4% have this" + meter, trait floor (aşı: Aurora); %9 altı "Rare" altın etiket. Başlıkta "Rarity rank #77 of 2,048". **Erken mint kuralı** (`rarityReady`): en az 100 item ve arzın %10'u mint edilene kadar rank çipleri ve "Rare" etiketleri gizli, paylar "1 of 3 minted" biçiminde, başlıkta "Rarity settles as more mint".
   - **Activity**: seg (All, Sales, Listings, Transfers) + `lined` tablo.
 - Tam genişlik: "More from this collection" 6 kart.
 - Mobil: tek sütun, sanat önce; altta sticky eylem çubuğu (fiyat + birincil buton).
@@ -326,17 +348,18 @@ Kırılım noktaları: **masaüstü ≥1100**, **tablet 640–1099**, **mobil <6
 ### Satın alma modalı (Buy)
 1. Item özeti: thumb, ad, koleksiyon + seal, "Seller 0x…", fiyat, rank.
 2. **Toplamlar**: Item price · Market fee & royalty: "Paid by seller" · Network fee (est.) · kesikli çizgi · **You pay** / Total.
-3. **Teslimat** (aşı: Aurora): Delivered to "Your vault · account 12" · Paying from `0x3f2a…9c41 · 0.84 ETH` (mono).
+3. **Teslimat** (aşı: Aurora): Delivered to "Your PQ account #12" · Paying from `0x3f2a…9c41 · 0.84 ETH` (mono).
 4. Onay kutusu: "I understand on-chain purchases are final." (işaretlenmeden birincil pasif).
 5. Ne olacak: 1 Confirm the payment in your wallet → 2 Item lands in your vault after 1 confirmation.
-6. Alt: Cancel · **Confirm purchase**. Yetersiz bakiye: buton "Not enough ETH" pasif + ipucunda eksik tutar. Fiyat değişmiş/satılmışsa: turuncu uyarı + yeni fiyat, onay tekrar istenir.
+6. Alt: [Cancel, ghost] [**Confirm purchase**, primary, genişler]. Onay kutusu işaretlenmeden Confirm turuncu kalır (%45 opaklık, çerçeve var, kenar yok); hiyerarşi tersine dönmez. Tüm diyaloglarda aynı sıra.
+- **Hesap adı**: her yerde tek biçim "PQ account #N" (izleyicinin kendisiyse "your PQ account #N"): koleksiyon "By PQ account #2", item "Owned by PQ account #4", diyalog "Seller · PQ account #4". Yetersiz bakiye: buton "Not enough ETH" pasif + ipucunda eksik tutar. Fiyat değişmiş/satılmışsa: turuncu uyarı + yeni fiyat, onay tekrar istenir.
 
 ### Studio — kapalı (`/create`)
 Görünürlük kuralı: bağlı cüzdan admin veya allowlist'teyse editör yüklenir; değilse bu kapı gösterilir; cüzdan bağlı değilse aynı kapı + "Connect wallet".
 - Arka planda gerçek Studio düzeni bulanık ve etkileşimsiz hayalet olarak durur (Frost'taki gibi, ama okunur parlaklıkta: blur 6px, opaklık .55).
 - Ortada 760px glass kapı kartı, iki sütun (aşı: Pixel Pro/Aurora):
   - Sol 300px illüstrasyon: aurora gökyüzü, buz duvarı + kilit, Qelvin (`qelvin-idle` + `bob`), `snowfall`.
-  - Sağ: rozetler "Studio is closed" (scarf) + "Genesis minting" (live); Pixelify başlık **"The launchpad opens after the Genesis mint"**; tek satır neden ("We're minting our own collection first, so the marketplace, the vault and the fees are proven with real use before other projects launch here."); `pixel` progress "1,284 / 2,048 minted"; 3 adımlı zaman çizelgesi (Genesis mint [Now] → Creator list goes first [Next] → Open to everyone [Later]); Mint Genesis (primary) + Browse the marketplace (secondary).
+  - Sağ: rozetler "Studio is closed" (scarf) + "Genesis minting" (live); Pixelify başlık **"The launchpad opens after the Genesis mint"**; tek satır neden ("We're minting our own collection before anyone else launches, so the marketplace, the vault and the fees are proven with real use."); `pixel` progress "1,284 / 2,048 minted"; 3 adımlı zaman çizelgesi (Genesis mint [Now] → Allowlisted creators [Allowlist, buz mavisi + kilit, "Running alongside"] → Open to everyone [Later]; yalnız bir adım "Now"); Mint Genesis (primary) + Browse the marketplace (secondary).
 - Kartın altında **cüzdan durum satırı** (aşı: Pixel Pro): avatar + "Connected as 0x7a3…c91e · not on the creator allowlist yet" + Apply for the creator list + Switch wallet.
 - Altında "Coming to Studio" 3 özellik kartı (Draw or upload layers · Set supply, price, earnings · Mint into vaults).
 - Mobil: kart tam genişlik, illüstrasyon üstte 200px, zaman çizelgesi dikey.

@@ -21,6 +21,7 @@ import {
 } from "../lib/market";
 import { mint } from "../lib/session";
 import {
+  WalletCapNote,
   AccountRef,
   Badge,
   Button,
@@ -56,6 +57,8 @@ import {
   colLink,
   eth,
   fmtInt,
+  mintedPct,
+  rarityReady,
   itemLink,
   useInView,
   useReducedMotion,
@@ -153,32 +156,47 @@ function CollectionView({ data, tab }: { data: PageData; tab: "items" | "activit
   const stats = statsFor(col.address, acts, listings);
   const minted = Number(col.totalMinted);
   const uniqueOwners = owners ? new Set(owners.values()).size : null;
+  const [sheet, setSheet] = useState(false);
 
   return (
     <div className="cp">
       <Banner col={col} />
       <div className="page">
         <section className={`cp-head ${showMint ? "with-mint" : ""}`}>
-          <Identity col={col} state={state} />
+          <div className="cp-left">
+            <Identity col={col} state={state} />
+            {state === "live" && (
+              <div className="cp-mint-inline px-frame show-m">
+                <div className="grow">
+                  <div className="cp-mintbar-p">{eth(col.price)} ETH</div>
+                  <div className="hint">
+                    {fmtInt(col.totalMinted)} / {fmtInt(col.maxSupply)} minted · {mintedPct(col.totalMinted, col.maxSupply)}
+                  </div>
+                </div>
+                <Button variant="primary" onClick={() => setSheet(true)}>
+                  Mint
+                </Button>
+              </div>
+            )}
+            <div className="cp-stats rise" style={{ ["--i" as string]: 3 }}>
+              <Stat
+                label="Floor price"
+                value={stats.floor === null ? "—" : <Ticker value={Number(formatEther(stats.floor))} format={(n) => trimEth(n)} />}
+                unit={stats.floor === null ? undefined : "ETH"}
+              />
+              <Stat label="Total volume" value={<Ticker value={Number(formatEther(stats.volume))} format={(n) => trimEth(n)} />} unit="ETH" />
+              <Stat label={`Listed${minted ? ` · ${stats.listed} of ${fmtInt(minted)}` : ""}`} value={minted ? fmtPct((stats.listed / minted) * 100) : "—"} />
+              <Stat
+                label="Owners (unique)"
+                value={uniqueOwners === null ? (minted ? <Skeleton w={48} h={20} /> : "—") : <Ticker value={uniqueOwners} />}
+                unit={uniqueOwners && minted ? `${Math.round((uniqueOwners / minted) * 100)}%` : undefined}
+              />
+              <Stat label="Items" value={<Ticker value={minted} />} unit={`/ ${fmtInt(col.maxSupply)}`} />
+              <Stat label="Creator earnings" value={`${col.royaltyBps / 100}%`} />
+            </div>
+          </div>
           {showMint && <MintBox col={col} state={state} />}
         </section>
-
-        <div className="cp-stats rise" style={{ ["--i" as string]: 3 }}>
-          <Stat
-            label="Floor price"
-            value={stats.floor === null ? "—" : <Ticker value={Number(formatEther(stats.floor))} format={(n) => trimEth(n)} />}
-            unit={stats.floor === null ? undefined : "ETH"}
-          />
-          <Stat label="Total volume" value={<Ticker value={Number(formatEther(stats.volume))} format={(n) => trimEth(n)} />} unit="ETH" />
-          <Stat label={`Listed${minted ? ` · ${stats.listed} of ${fmtInt(minted)}` : ""}`} value={minted ? fmtPct((stats.listed / minted) * 100) : "—"} />
-          <Stat
-            label="Owners (unique)"
-            value={uniqueOwners === null ? (minted ? <Skeleton w={48} h={20} /> : "—") : <Ticker value={uniqueOwners} />}
-            unit={uniqueOwners && minted ? `${Math.round((uniqueOwners / minted) * 100)}%` : undefined}
-          />
-          <Stat label="Items" value={<Ticker value={minted} />} unit={`/ ${fmtInt(col.maxSupply)}`} />
-          <Stat label="Creator earnings" value={`${col.royaltyBps / 100}%`} />
-        </div>
       </div>
 
       {tab === "items" ? (
@@ -191,7 +209,7 @@ function CollectionView({ data, tab }: { data: PageData; tab: "items" | "activit
           </div>
         </>
       )}
-      {showMint && <MintMobile col={col} state={state} />}
+      {showMint && <MintMobile col={col} state={state} sheet={sheet} setSheet={setSheet} />}
     </div>
   );
 }
@@ -200,25 +218,44 @@ const trimEth = (n: number) => (n === 0 ? "0" : n.toLocaleString("en-US", { maxi
 
 // ------------------------------------------------------------------ banner + identity
 
-/** Official collection: hero art. Others: a mosaic of real minted tokens. Aurora drifts over both. */
+/**
+ * Fixed 5:1 banner so the header never jumps between loading and loaded.
+ * Official: the Genesis crew art. Partners: one row of real minted tokens standing
+ * on the ice shelf. Nothing minted yet: the night sky with a plaque and a sleeping Qelvin.
+ */
 function Banner({ col }: { col: Collection }) {
   const [ref, visible] = useInView<HTMLDivElement>();
   const reduce = useReducedMotion();
   const minted = Number(col.totalMinted);
-  const tiles = 20;
-  const ids = minted ? Array.from({ length: tiles }, (_, i) => BigInt((i % Math.min(minted, tiles)) + 1)) : [];
+  const state = mintState(col);
+  const shown = Math.min(minted, 7);
+  const ids = Array.from({ length: shown }, (_, i) => BigInt(i + 1));
   return (
-    <div className="cp-banner" ref={ref} aria-hidden>
+    <div className={`cp-banner ${col.official ? "is-official" : "is-partner"}`} ref={ref} aria-hidden>
       {col.official ? (
-        <div className="cp-banner-art hero-in" style={{ backgroundImage: "url(/hero.png)" }} />
+        <div className="cp-banner-art hero-in" style={{ backgroundImage: "url(/ui/genesis-banner.png)" }} />
       ) : (
-        <div className="cp-mosaic hero-in">
-          {ids.length
-            ? ids.map((id, i) => <TokenImg key={i} col={col} id={id} />)
-            : Array.from({ length: tiles }, (_, i) => <CollectionImg key={i} col={col} />)}
+        <div className="cp-scene">
+          {!reduce && <div className={`aurora ${visible ? "" : "paused"}`} />}
+          {ids.length > 0 ? (
+            <ul className="cp-lineup hero-in">
+              {ids.map((id, i) => (
+                <li key={String(id)} className="px-frame" style={{ ["--i" as string]: i }}>
+                  <TokenImg col={col} id={id} />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="cp-plaque-wrap">
+              {state !== "live" && <Qelvin pose="sleep" size={80} />}
+              <span className="cp-plaque px-frame">
+                {state === "soon" ? `Opens ${when(col.startTime)}` : state === "live" ? "Nothing minted yet" : "No items"}
+              </span>
+            </div>
+          )}
+          <div className="cp-shelf" />
         </div>
       )}
-      {!reduce && <div className={`aurora ${visible ? "" : "paused"}`} />}
       <div className="cp-banner-shade" />
     </div>
   );
@@ -255,7 +292,7 @@ function Identity({ col, state }: { col: Collection; state: ReturnType<typeof mi
             <b>Qwaddle</b>
           ) : (
             <>
-              <b>Vault #{col.creatorAccountId.toString()}</b> <CopyAddress address={col.creator} label="Copy creator address" />
+              <b>PQ account #{col.creatorAccountId.toString()}</b> <CopyAddress address={col.creator} label="Copy creator address" />
             </>
           )}
         </span>
@@ -319,7 +356,6 @@ function MintBody({ col, state, onDone }: { col: Collection; state: "live" | "so
   const max = Math.max(0, Number(cap));
   const q = Math.max(1, Math.min(qty, max || 1));
   const total = col.price * BigInt(q);
-  const pct = col.maxSupply ? (Number(col.totalMinted) / Number(col.maxSupply)) * 100 : 0;
 
   const doMint = async () => {
     if (!chain || !session) return;
@@ -349,7 +385,7 @@ function MintBody({ col, state, onDone }: { col: Collection; state: "live" | "so
           <>
             <b className="tx">{fmtInt(col.totalMinted)}</b> / {fmtInt(col.maxSupply)} minted
           </>,
-          <b className="tx">{pct.toFixed(1)}%</b>,
+          <b className="tx">{mintedPct(col.totalMinted, col.maxSupply)}</b>,
         ]}
       />
       {state === "live" && minted && (
@@ -378,7 +414,9 @@ function MintBody({ col, state, onDone }: { col: Collection; state: "live" | "so
           </div>
         </div>
       )}
-      {state === "live" && !minted && (
+      {state === "live" && !minted && chain && session && info?.mine != null && walletLeft <= 0n && left > 0n ? (
+        <WalletCapNote max={col.maxPerWallet} />
+      ) : state === "live" && !minted && (
         <div className="cp-mint-act">
           <StepperQty value={q} max={max} onChange={setQty} disabled={max === 0} />
           {!chain ? (
@@ -396,7 +434,6 @@ function MintBody({ col, state, onDone }: { col: Collection; state: "live" | "so
               className="grow"
               loading={pending}
               disabled={max === 0 || (!!busy && !pending)}
-              disabledReason={max === 0 ? "Wallet limit reached" : undefined}
               onClick={() => void doMint()}
             >
               Mint {q} · {eth(total)} ETH
@@ -435,22 +472,42 @@ function StepperQty({ value, max, onChange, disabled }: { value: number; max: nu
 function MintBox({ col, state }: { col: Collection; state: "live" | "soon" }) {
   return (
     <aside className={`cp-mint panel rise ${col.official ? "is-official" : ""}`} style={{ ["--i" as string]: 2 }} aria-label="Mint">
-      <Qelvin pose={state === "live" ? "idle" : "sleep"} size={80} className="cp-mint-q" />
+      {/* upcoming drops: the sleeping Qelvin lives on the banner plaque instead */}
+      {state === "live" && <Qelvin pose="idle" size={80} className="cp-mint-q" />}
       <MintBody col={col} state={state} />
     </aside>
   );
 }
 
 /**
- * Phone mint: sticky bar above the tab bar plus a sheet. Rendered outside .cp-head,
+ * Phone mint: an inline row under the description, a sticky bar above the tab bar, and a sheet. Rendered outside .cp-head,
  * whose z-index would otherwise keep the fixed bar under the sticky toolbar.
  */
-function MintMobile({ col, state }: { col: Collection; state: "live" | "soon" }) {
-  const [sheet, setSheet] = useState(false);
+function MintMobile({ col, state, sheet, setSheet }: { col: Collection; state: "live" | "soon"; sheet: boolean; setSheet: (v: boolean) => void }) {
+  // While the tabs/toolbar bar scrolls through the bottom of the screen, the mint bar steps
+  // aside, so the bottom never stacks three layers (toolbar, mint bar, tab bar).
+  const [crowded, setCrowded] = useState(false);
+  useEffect(() => {
+    const bar = document.querySelector(".cp-bar");
+    if (!bar || typeof IntersectionObserver === "undefined") return;
+    let io: IntersectionObserver | null = null;
+    const watch = () => {
+      io?.disconnect();
+      const band = 200; // px at the bottom of the viewport
+      io = new IntersectionObserver(([e]) => setCrowded(!!e?.isIntersecting), { rootMargin: `-${Math.max(0, window.innerHeight - band)}px 0px 0px 0px` });
+      io.observe(bar);
+    };
+    watch();
+    window.addEventListener("resize", watch);
+    return () => {
+      io?.disconnect();
+      window.removeEventListener("resize", watch);
+    };
+  }, []);
   return (
     <>
       {state === "live" && (
-        <div className="cp-mintbar show-m">
+        <div className={`cp-mintbar show-m ${crowded ? "away" : ""}`} aria-hidden={crowded || undefined}>
           <Qelvin pose="idle" size={40} />
           <div className="grow">
             <div className="cp-mintbar-p">{eth(col.price)} ETH</div>
@@ -525,7 +582,9 @@ function ActivityPanel({ col, acts }: { col: Collection; acts: Activity[] }) {
         <span className="grow" />
         <span className="hint">{fmtInt(shown.length)} events</span>
       </div>
-      <ActivityTable key={[...kinds].join()} acts={shown} cols={new Map([[lc(col.address), col]])} />
+      <div className="panel cp-act-panel">
+        <ActivityTable key={[...kinds].join()} acts={shown} cols={new Map([[lc(col.address), col]])} />
+      </div>
     </section>
   );
 }
@@ -609,6 +668,8 @@ function Items({ data }: { data: PageData }) {
     const sorted = [...traits.entries()].map(([id, t]) => [id, score(t)] as const).sort((a, b) => b[1] - a[1] || Number(a[0] - b[0]));
     return new Map(sorted.map(([id], i) => [id, i + 1]));
   }, [traitsDone, traits, schema]);
+  // ranks stay hidden until enough of the supply exists (sorting by rarity still works)
+  const rankShown = rarityReady(data.col.totalMinted, data.col.maxSupply) ? rank : null;
 
   const active = Object.entries(filter).filter(([, s]) => s.size) as [string, Set<number>][];
   const priceOn = range.min !== null || range.max !== null;
@@ -815,7 +876,7 @@ function Items({ data }: { data: PageData }) {
                 Try fewer traits or a wider price range.
               </EmptyState>
             ) : density === "list" ? (
-              <ItemList col={col} ids={shown.slice(0, limit)} listingOf={listingOf} lastSale={lastSale} rank={rank} owners={owners} onBuy={setBuying} mine={mine} />
+              <ItemList col={col} ids={shown.slice(0, limit)} listingOf={listingOf} lastSale={lastSale} rank={rankShown} owners={owners} onBuy={setBuying} mine={mine} />
             ) : (
               <div className={`grid-cards ${density === "dense" ? "dense" : side ? "" : "cols-6"}`}>
                 {shown.slice(0, limit).map((id, i) => {
@@ -828,7 +889,7 @@ function Items({ data }: { data: PageData }) {
                       tokenId={id}
                       price={l ? l.price : null}
                       lastSale={lastSale.get(id)}
-                      rank={rank?.get(id)}
+                      rank={rankShown?.get(id)}
                       index={i < PAGE ? i : undefined}
                       action={
                         own ? (
@@ -1107,23 +1168,25 @@ function CollectionSkeleton() {
       </div>
       <div className="page">
         <section className="cp-head">
-          <div className="cp-ident">
-            <div className="cp-avatar px-frame">
-              <Skeleton h="100%" radius={0} />
+          <div className="cp-left">
+            <div className="cp-ident">
+              <div className="cp-avatar px-frame">
+                <Skeleton h="100%" radius={0} />
+              </div>
+              <Skeleton w={320} h={36} />
+              <Skeleton w={420} h={14} />
+              <SkeletonText lines={2} widths={["90%", "60%"]} />
             </div>
-            <Skeleton w={320} h={36} />
-            <Skeleton w={420} h={14} />
-            <SkeletonText lines={2} widths={["90%", "60%"]} />
+            <div className="cp-stats">
+              {Array.from({ length: 6 }, (_, i) => (
+                <div className="stat" key={i}>
+                  <Skeleton w={72} h={22} />
+                  <Skeleton w={56} h={10} style={{ marginTop: 8 }} />
+                </div>
+              ))}
+            </div>
           </div>
         </section>
-        <div className="cp-stats">
-          {Array.from({ length: 6 }, (_, i) => (
-            <div className="stat" key={i}>
-              <Skeleton w={72} h={22} />
-              <Skeleton w={56} h={10} style={{ marginTop: 8 }} />
-            </div>
-          ))}
-        </div>
       </div>
       <div className="cp-bar">
         <div className="page">

@@ -10,7 +10,7 @@ import { useApp } from "../state";
 import { OpType } from "../lib/digest";
 import { encryptSecret, fromHex, newSecret, saveKeyFile, downloadKeyFile, toHex } from "../lib/keystore";
 import { LEAVES, execute, finalizeRecovery, pendingRecovery, readAccount, rotateKey, startRecovery } from "../lib/session";
-import { KeyId, keyUsage, useOnchainAccount } from "./KeyPanel";
+import { KeyId, SigMeter, keyUsage, useOnchainAccount } from "./KeyPanel";
 import {
   Badge,
   Button,
@@ -22,7 +22,7 @@ import {
   Input,
   KeyValues,
   Modal,
-  Progress,
+  Qelvin,
   SkeletonText,
   fmtInt,
   useLoad,
@@ -93,7 +93,9 @@ function PendingRecoveryAlert() {
   return (
     <section className="panel danger vs-alert" role="alert" aria-labelledby="vs-alert-h">
       <div className="panel-b vs-alert-b">
-        <Icon name="alert" size="lg" className="vs-alert-ic" />
+        <span className="vs-alert-q" aria-hidden>
+          <Qelvin pose="sad" size={80} />
+        </span>
         <div className="grow">
           <h2 className="h-sm" id="vs-alert-h">
             Recovery pending on this account
@@ -116,7 +118,7 @@ function PendingRecoveryAlert() {
 }
 
 function KeyDetails() {
-  const { chain, session, notify } = useApp();
+  const { chain, session, notify, setSession } = useApp();
   const s = session!;
   const acct = useOnchainAccount();
   const usage = acct ? keyUsage(s, acct) : null;
@@ -132,14 +134,12 @@ function KeyDetails() {
       <div className="panel-b stack">
         {acct && usage ? (
           <>
-            <div className={usage.low ? "meter-low" : undefined}>
-              <Progress
-                value={usage.used}
-                max={LEAVES}
-                label="One-time signatures used"
-                meta={[`${fmtInt(usage.used)} of ${fmtInt(LEAVES)} signatures used`, `${fmtInt(usage.left)} left`]}
-              />
-            </div>
+            <SigMeter
+              used={usage.used}
+              low={usage.low}
+              size="lg"
+              meta={[`${fmtInt(usage.used)} of ${fmtInt(LEAVES)} signatures used`, `${fmtInt(usage.left)} left`]}
+            />
             <KeyValues
               rows={[
                 { k: "Account", v: <span className="mono">#{s.accountId.toString()}</span> },
@@ -169,6 +169,9 @@ function KeyDetails() {
         <Button size="sm" variant="ghost" icon="copy" onClick={copyPub}>
           Copy public key
         </Button>
+        <Button size="sm" variant="ghost" icon="lock" onClick={() => setSession(null)}>
+          Lock vault
+        </Button>
       </div>
     </section>
   );
@@ -179,7 +182,10 @@ function RecoveryNotes() {
   return (
     <section className="panel" aria-labelledby="vs-rec-h">
       <PanelHead icon="shield" title="Recovery code" id="vs-rec-h" />
-      <div className="panel-b">
+      <div className="panel-b vs-rec-b">
+        <span className="vs-rec-q" aria-hidden>
+          <Qelvin pose="shield" size={80} still />
+        </span>
         <ul className="vs-notes">
           <li>The recovery code you wrote down when you opened the account is the only way back if you lose both this key file and its password, or your wallet.</li>
           <li>
@@ -342,13 +348,13 @@ export function RecoverAccount() {
           moves to the new wallet and key. Until then the old key can cancel.
         </p>
         <ol className="vs-rsteps" aria-label="Recovery steps">
-          <li>
+          <li className="px-frame">
             <span className="n">1</span> Start recovery from the new wallet
           </li>
-          <li>
+          <li className="px-frame">
             <span className="n">2</span> Wait {delay !== undefined ? fmtDuration(delay) : "for the delay"}
           </li>
-          <li>
+          <li className="px-frame">
             <span className="n">3</span> Finalize, then unlock with the new password
           </li>
         </ol>

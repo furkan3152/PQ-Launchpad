@@ -39,6 +39,7 @@ import {
   Button,
   ButtonLink,
   Callout,
+  Celebrate,
   EmptyState,
   Field,
   Icon,
@@ -57,6 +58,7 @@ import {
   btnClass,
   colLink,
   fmtInt,
+  mintedPct,
   riseStyle,
   short,
   useInView,
@@ -111,7 +113,7 @@ function StudioSkeleton() {
 
 // =================================================================== gate
 
-/** The first official collection: Qwaddle Genesis. */
+/** The house collection: Qwaddle Genesis. */
 function useGenesis() {
   const { reader, version } = useApp();
   const { data, error } = useLoad(() => (reader ? listCollections(reader) : null), [reader, version]);
@@ -123,7 +125,7 @@ async function switchWallet() {
   await window.ethereum?.request({ method: "wallet_requestPermissions", params: [{ eth_accounts: {} }] } as never).catch(() => undefined);
 }
 
-type MilestoneState = "done" | "now" | "next" | "later";
+type MilestoneState = "done" | "now" | "along" | "next" | "later";
 
 function StudioGate({ gate }: { gate: GateState }) {
   const { chain, connectWallet, busy } = useApp();
@@ -140,9 +142,14 @@ function StudioGate({ gate }: { gate: GateState }) {
       state: soldOut || open ? "done" : "now",
     },
     {
-      title: "Creator list goes first",
-      desc: open ? "Allowlisted creators launched first" : creators > 0 ? `${fmtInt(creators)} allowlisted ${creators === 1 ? "creator" : "creators"} can launch` : "Allowlisted creators launch first",
-      state: open ? "done" : creators > 0 ? "now" : "next",
+      title: "Allowlisted creators",
+      desc: open
+        ? "Allowlisted creators launched before the doors opened"
+        : creators > 0
+          ? `Running alongside: ${fmtInt(creators)} allowlisted ${creators === 1 ? "creator" : "creators"} can launch`
+          : "Allowlisted creators launch next",
+      // only one step is "now": while Genesis mints, the allowlist runs alongside it
+      state: open ? "done" : creators > 0 ? (soldOut ? "now" : "along") : "next",
     },
     { title: "Open to everyone", desc: "Any wallet can create a collection", state: open ? "now" : "later" },
   ];
@@ -159,7 +166,7 @@ function StudioGate({ gate }: { gate: GateState }) {
                 <Badge tone="live">Open to everyone</Badge>
               ) : (
                 <>
-                  <Badge tone="violet" icon="lock">
+                  <Badge tone="ice" icon="lock">
                     Studio is closed
                   </Badge>
                   {genesisLive && <Badge tone="live">Genesis minting</Badge>}
@@ -172,14 +179,14 @@ function StudioGate({ gate }: { gate: GateState }) {
             <p className="sg-lead">
               {open
                 ? "Any wallet can launch a collection now. Connect the wallet that will run it: mint revenue and royalties are paid into its PQ vault account."
-                : "We're minting our own collection first, so the marketplace, the vault and the fees are proven with real use before other projects launch here."}
+                : "We're minting our own collection before anyone else launches, so the marketplace, the vault and the fees are proven with real use."}
             </p>
 
             <GenesisMeter genesis={genesis} />
 
             <ol className="sg-steps" aria-label="Launch milestones">
               {steps.map((s, i) => (
-                <li key={s.title} className={`sg-step is-${s.state}`} aria-current={s.state === "now" ? "step" : undefined}>
+                <li key={s.title} className={`sg-step px-frame is-${s.state}`} aria-current={s.state === "now" ? "step" : undefined}>
                   <div className="sg-step-top">
                     <span className="sg-step-n">Step {i + 1}</span>
                     <MilestoneBadge state={s.state} />
@@ -209,8 +216,8 @@ function StudioGate({ gate }: { gate: GateState }) {
 
         {!(open && !chain) && (
           <div className="sg-wallet panel glass rise" style={riseStyle(2)}>
-            <span className="sg-wallet-av" aria-hidden>
-              <img src="/qelvin-32.png" alt="" width={32} height={32} />
+            <span className="sg-wallet-av px-frame" aria-hidden>
+              <Qelvin pose={chain ? "think" : "sleep"} size={40} />
             </span>
             <div className="grow">
               {chain ? (
@@ -247,7 +254,7 @@ function StudioGate({ gate }: { gate: GateState }) {
         <div className="grid-3">
           {FEATURES.map((f, i) => (
             <div key={f.title} className={`panel pad sg-feat rise tone-${f.tone}`} style={riseStyle(i + 1)}>
-              <span className="sg-feat-ic" aria-hidden>
+              <span className="sg-feat-ic px-frame" aria-hidden>
                 <Icon name={f.icon} />
               </span>
               <h3 className="h-sm">{f.title}</h3>
@@ -260,7 +267,7 @@ function StudioGate({ gate }: { gate: GateState }) {
   );
 }
 
-const FEATURES: { icon: IconName; title: string; text: string; tone: "ice" | "violet" | "aurora" }[] = [
+const FEATURES: { icon: IconName; title: string; text: string; tone: "ice" | "gold" | "aurora" }[] = [
   {
     icon: "pen",
     title: "Draw or upload layers",
@@ -271,7 +278,7 @@ const FEATURES: { icon: IconName; title: string; text: string; tone: "ice" | "vi
     icon: "sliders",
     title: "Set supply, price, earnings",
     text: "Choose max supply, mint price, per-wallet limit and creator royalty before you launch.",
-    tone: "violet",
+    tone: "gold",
   },
   {
     icon: "vault",
@@ -284,6 +291,7 @@ const FEATURES: { icon: IconName; title: string; text: string; tone: "ice" | "vi
 function MilestoneBadge({ state }: { state: MilestoneState }) {
   if (state === "done") return <Badge tone="ice" icon="check">Done</Badge>;
   if (state === "now") return <Badge tone="live">Now</Badge>;
+  if (state === "along") return <Badge tone="ice" icon="lock">Allowlist</Badge>;
   if (state === "next") return <Badge>Next</Badge>;
   return <Badge>Later</Badge>;
 }
@@ -311,7 +319,7 @@ function GenesisMeter({ genesis }: { genesis: Collection | null | undefined }) {
           <b>
             <Ticker value={minted} />
           </b>{" "}
-          / {fmtInt(max)} minted
+          / {fmtInt(max)} minted · {mintedPct(minted, max)}
         </span>
       </div>
       <Progress value={minted} max={max} variant="pixel" label={`${genesis.name} minted`} />
@@ -319,49 +327,104 @@ function GenesisMeter({ genesis }: { genesis: Collection | null | undefined }) {
   );
 }
 
-/** Blurred, non-interactive outline of the editor behind the gate. */
+/** The backdrop's ice shelf along the bottom of the gate stage (decorative). */
 function GhostStudio() {
+  return <div className="sg-ice" aria-hidden="true" />;
+}
+
+/** Stepped ridge as a path: one height per `w`-wide column, so every slope is a pixel stair. */
+function ridge(heights: number[], w: number, base: number, x0 = 0) {
+  let d = `M${x0} ${base}`;
+  heights.forEach((y, i) => {
+    d += `V${y}H${x0 + (i + 1) * w}`;
+  });
+  return `${d}V${base}Z`;
+}
+
+const FAR = [74, 72, 70, 66, 62, 60, 62, 66, 68, 70, 68, 64, 60, 56, 54, 56, 60, 64, 68, 70, 72, 70, 68, 70, 72];
+const NEAR = [92, 90, 88, 84, 82, 80, 82, 86, 88, 90, 92, 90, 86, 82, 78, 76, 78, 82, 86, 88, 90, 92, 92, 94, 94];
+/** The scene is drawn 260 units wide (x -80..180) so wide, short frames (phones) still show all of it. */
+const wide = (a: number[]) => [...a.slice(5), ...a, ...a.slice(0, 20)];
+const STARS: [number, number, number][] = [
+  [-70, 10, 0], [-52, 26, 1], [-34, 6, 0], [-18, 40, 0], [-8, 18, 0], [106, 12, 0], [118, 30, 1], [134, 8, 0], [150, 42, 0], [168, 20, 0],
+  [8, 6, 1], [21, 14, 0], [34, 4, 0], [47, 19, 1], [58, 8, 0], [71, 15, 0], [86, 5, 1], [93, 22, 0],
+  [14, 30, 0], [39, 34, 0], [64, 30, 1], [80, 38, 0], [5, 44, 0], [52, 46, 0], [96, 48, 0], [27, 50, 0],
+];
+// aurora: a faint stepped ribbon, low in contrast so it never takes over the scene
+const AURORA = [26, 25, 24, 24, 23, 22, 22, 23, 24, 25, 26, 26, 25, 24, 23, 22, 21, 21, 22, 23, 24, 25, 25, 24, 23];
+
+/** Pixel padlock, 12x14, in the brand gold. Open: the shackle lifts and swings free on the left. */
+function PixelLock({ open }: { open: boolean }) {
+  const left = open ? 2 : 4;
+  const right = open ? 7 : 4;
   return (
-    <div className="sg-ghost" aria-hidden="true" inert>
-      <div className="sg-ghost-col">
-        <i className="ln" style={{ width: "55%" }} />
-        {Array.from({ length: 6 }, (_, i) => (
-          <i key={i} className="lyr" />
-        ))}
-      </div>
-      <div className="sg-ghost-canvas">
-        <img src="/qelvin/idle.png" alt="" />
-      </div>
-      <div className="sg-ghost-col">
-        <i className="ln" style={{ width: "40%" }} />
-        <i className="ln" />
-        <i className="ln" style={{ width: "80%" }} />
-        <i className="lyr" />
-        <i className="lyr" />
-        <i className="ln" style={{ width: "60%", marginTop: 16 }} />
-        <i className="lyr" />
-        <i className="lyr cta" />
-      </div>
-    </div>
+    <g transform="translate(44 76)">
+      <g transform={open ? "translate(0 -3)" : undefined}>
+        <path d={`M3 0h6v1h-6zM2 1h1v${left + 1}h-1zM9 1h1v${right + 1}h-1zM5 2h2v1h-2z`} fill="#0a0e24" />
+        <path d={`M3 1h6v1h-6zM3 2h2v${left}h-2zM7 2h2v${right}h-2z`} fill="#8a93b8" />
+        <path d="M3 1h6v1h-6z" fill="#cfe9fb" opacity="0.6" />
+      </g>
+      <path d="M0 6h12v8h-12z" fill="#0a0e24" />
+      <path d="M1 7h10v6h-10z" fill="#ffd24a" />
+      <path d="M1 12h10v1h-10zM10 7h1v6h-1z" fill="#b8891e" />
+      <path d="M1 7h9v1h-9z" fill="#fff0b8" />
+      <path d="M5 9h2v2h-2zM5 11h1v1h-1z" fill="#0a0e24" />
+    </g>
   );
 }
 
-/** Aurora sky, ice wall with a lock, Qelvin (idle + blink, bob) and snowfall. */
+/** Pixel Antarctica: night sky, faint aurora, ice ridges, an ice wall with a padlock and Qelvin. */
 function GateArt({ open }: { open: boolean }) {
+  const bricks: string[] = [];
+  for (let row = 0; row < 7; row++) {
+    const y = 66 + row * 6;
+    bricks.push(`M20 ${y}h60v1h-60z`);
+    for (let x = 20 + (row % 2 ? 6 : 0); x < 80; x += 12) bricks.push(`M${x} ${y}h1v6h-1z`);
+  }
   return (
-    <div className="sg-art" role="img" aria-label={open ? "Qelvin by an unlocked ice wall" : "Qelvin waiting by a locked ice wall"}>
-      <div className="sg-sky" />
+    <div className="sg-art" role="img" aria-label={open ? "Qelvin waving by an unlocked ice wall" : "Qelvin waiting by a locked ice wall"}>
+      <svg className="sg-scene" viewBox="-80 0 260 140" preserveAspectRatio="xMidYMax slice" shapeRendering="crispEdges" aria-hidden focusable="false">
+        <rect x="-80" width="260" height="140" fill="#070a1c" />
+        <rect x="-80" y="36" width="260" height="24" fill="#0a0e24" />
+        <rect x="-80" y="50" width="260" height="14" fill="#0e1438" />
+        <rect x="-80" y="58" width="260" height="40" fill="#121a40" />
+        <g className="sg-aurora">
+          {wide(AURORA).map((y, i) => (
+            <rect key={i} x={i * 4 - 80} y={y} width="4" height="2" fill="#2bffb0" opacity="0.22" />
+          ))}
+          {wide(AURORA).map((y, i) => (
+            <rect key={`b${i}`} x={i * 4 - 80} y={y + 2} width="4" height="2" fill="#29c7ff" opacity="0.12" />
+          ))}
+        </g>
+        <g className="sg-stars">
+          {STARS.map(([x, y, big], i) => (
+            <rect key={i} className={i % 4 === 0 ? "tw" : undefined} x={x} y={y} width={big ? 2 : 1} height={big ? 2 : 1} fill={i % 3 ? "#cfe9fb" : "#f5fbff"} opacity={big ? 0.9 : 0.6} />
+          ))}
+        </g>
+        <path d={ridge(wide(FAR), 4, 112, -80)} fill="#1a2756" />
+        <path d="M48 56h8v2h-8zM50 54h4v2h-4zM20 62h4v2h-4zM12 66h4v2h-4zM-28 60h6v2h-6zM-26 58h2v2h-2zM120 58h8v2h-8zM122 56h4v2h-4z" fill="#6cb4ec" opacity="0.55" />
+        <path d={ridge(wide(NEAR), 4, 112, -80)} fill="#22336a" />
+        <path d="M60 76h4v2h-4zM56 78h4v2h-4zM20 80h4v2h-4z" fill="#cfe9fb" opacity="0.5" />
+        <path d="M-60 82h4v2h-4zM140 80h6v2h-6zM96 84h4v2h-4z" fill="#cfe9fb" opacity="0.4" />
+        {/* ice wall */}
+        <rect x="18" y="62" width="64" height="48" fill="#0a0e24" />
+        <rect x="20" y="64" width="60" height="44" fill="#6cb4ec" />
+        <path d={bricks.join("")} fill="#2d5aa8" opacity="0.55" />
+        <path d="M22 68h4v1h-4zM44 74h6v1h-6zM64 86h4v1h-4zM28 92h5v1h-5zM54 100h4v1h-4z" fill="#cfe9fb" />
+        <rect x="76" y="64" width="4" height="44" fill="#2d5aa8" opacity="0.7" />
+        {/* snow cap and icicles */}
+        <rect x="18" y="60" width="64" height="4" fill="#f5fbff" />
+        <rect x="18" y="63" width="64" height="1" fill="#cfe9fb" />
+        <path d="M22 64h2v3h-2zM30 64h1v2h-1zM37 64h2v4h-2zM47 64h1v2h-1zM58 64h2v3h-2zM66 64h1v2h-1zM73 64h2v4h-2z" fill="#f5fbff" />
+        <PixelLock open={open} />
+        {/* snow field */}
+        <rect x="-80" y="106" width="260" height="34" fill="#cfe9fb" />
+        <rect x="-80" y="106" width="260" height="2" fill="#f5fbff" />
+        <path d="M4 114h6v1h-6zM30 118h4v1h-4zM52 113h8v1h-8zM78 120h6v1h-6zM14 126h4v1h-4zM62 128h6v1h-6zM88 112h4v1h-4zM-60 116h6v1h-6zM-30 124h4v1h-4zM110 118h6v1h-6zM140 126h8v1h-8zM164 114h4v1h-4z" fill="#6cb4ec" opacity="0.6" />
+      </svg>
       <Snowfall />
-      <div className="sg-hills" />
-      <div className="sg-wall">
-        <span className="sg-lock">
-          <Icon name={open ? "unlock" : "lock"} size="lg" />
-        </span>
-      </div>
-      <div className="sg-ground" />
-      <div className="sg-qelvin bob">
-        <img src="/qelvin/idle.png" alt="" width={128} height={128} />
-        <img className="sg-blink" src="/qelvin/blink.png" alt="" width={128} height={128} />
+      <div className="sg-qelvin">
+        <Qelvin pose={open ? "wave" : "idle"} size={120} />
       </div>
     </div>
   );
@@ -376,7 +439,7 @@ interface Flake {
   a: number;
 }
 
-/** ~60 square snowflakes on a canvas (rAF). Not started under reduced motion; paused off screen. */
+/** ~36 square snowflakes on a canvas (rAF). Not started under reduced motion; paused off screen. */
 function Snowfall() {
   const reduce = useReducedMotion();
   const [ref, visible] = useInView<HTMLCanvasElement>();
@@ -391,13 +454,13 @@ function Snowfall() {
     const h = (cv.height = cv.clientHeight);
     if (!w || !h) return;
     if (flakes.current.length === 0) {
-      flakes.current = Array.from({ length: 60 }, () => ({
+      flakes.current = Array.from({ length: 36 }, () => ({
         x: Math.random() * w,
         y: Math.random() * h,
         s: Math.random() < 0.4 ? 3 : 2,
         v: 0.25 + Math.random() * 0.55,
         p: Math.random() * Math.PI * 2,
-        a: 0.45 + Math.random() * 0.5,
+        a: 0.4 + Math.random() * 0.45,
       }));
     }
     let raf = 0;
@@ -412,7 +475,7 @@ function Snowfall() {
         }
         if (f.x < -4) f.x = w;
         if (f.x > w + 4) f.x = 0;
-        ctx.fillStyle = `rgba(238, 244, 255, ${f.a})`;
+        ctx.fillStyle = `rgba(245, 251, 255, ${f.a})`;
         ctx.fillRect(Math.round(f.x), Math.round(f.y), f.s, f.s);
       }
       raf = requestAnimationFrame(tick);
@@ -460,7 +523,7 @@ function StudioEditor({ gate }: { gate: GateState }) {
     <div className="page studio" ref={topRef}>
       <div className="section-head st-head">
         <div className="ttl">
-          <Kicker tone={gate.isAdmin ? "violet" : "ice"}>Creator Studio</Kicker>
+          <Kicker tone={gate.isAdmin ? "gold" : "ice"}>Creator Studio</Kicker>
           <h1 className="h-lg">{draft.details.name || "New collection"}</h1>
           <p className="muted">
             Drafts are saved in this browser.
@@ -496,7 +559,7 @@ function StudioEditor({ gate }: { gate: GateState }) {
           const state = i < cur ? "done" : i === cur ? "current" : "todo";
           return (
             <li key={s.id} className={`st-step is-${state}`}>
-              <button type="button" onClick={() => goto(s.id)} aria-current={i === cur ? "step" : undefined}>
+              <button type="button" className="px-frame" onClick={() => goto(s.id)} aria-current={i === cur ? "step" : undefined}>
                 <span className="st-step-n" aria-hidden>
                   {state === "done" ? <Icon name="check" size="sm" /> : i + 1}
                 </span>
@@ -618,17 +681,17 @@ function DetailsStep({ draft, setDraft, next }: { draft: Draft; setDraft: (d: Dr
         <div className="panel-b stack loose">
           <fieldset className="st-modes" disabled={locked}>
             <legend className="field-label">Art</legend>
-            <label className="st-mode">
+            <label className="st-mode px-frame">
               <input type="radio" name="st-mode" className="sr-only" checked={f.mode === "onchain"} onChange={() => setMode("onchain")} />
-              <span className="st-mode-ic" aria-hidden>
+              <span className="st-mode-ic px-frame" aria-hidden>
                 <Icon name="layers" />
               </span>
               <span className="st-mode-t">On-chain pixel traits</span>
               <span className="st-mode-d">Draw or import 32×32 layers. Art, traits and metadata are stored on-chain.</span>
             </label>
-            <label className="st-mode">
+            <label className="st-mode px-frame">
               <input type="radio" name="st-mode" className="sr-only" checked={f.mode === "uri"} onChange={() => setMode("uri")} />
-              <span className="st-mode-ic" aria-hidden>
+              <span className="st-mode-ic px-frame" aria-hidden>
                 <Icon name="ext" />
               </span>
               <span className="st-mode-t">Hosted metadata</span>
@@ -797,7 +860,7 @@ function TraitsStep({ draft, setDraft, back, next }: { draft: Draft; setDraft: (
             meta={[<span className={tooMany ? "err" : undefined}>{fmtInt(pal.length)} / {LIMITS.colours} colours</span>]}
           />
           {tooMany && (
-            <Button size="sm" variant="violet" block onClick={() => setDraft(reduceColours(draft))}>
+            <Button size="sm" variant="secondary" block onClick={() => setDraft(reduceColours(draft))}>
               Reduce colours
             </Button>
           )}
@@ -861,7 +924,7 @@ function TraitsStep({ draft, setDraft, back, next }: { draft: Draft; setDraft: (
                 {cat.traits.map((t, ti) => {
                   const on = t.id === traitId;
                   return (
-                    <li key={t.id} className={`st-trait ${on ? "on" : ""}`}>
+                    <li key={t.id} className={`st-trait px-frame ${on ? "on" : ""}`}>
                       <button
                         type="button"
                         className="st-trait-pick"
@@ -942,7 +1005,7 @@ function TraitsStep({ draft, setDraft, back, next }: { draft: Draft; setDraft: (
             />
           ) : (
             <div className="st-edit-hint">
-              <Qelvin pose="wave" size={80} bob />
+              <Qelvin pose="wave" size={80} />
               <p className="muted small">
                 Pick a trait to edit it. Layers stack in order, so draw the body in a lower layer and hats or items above it. Weights set how often each
                 trait is drawn when someone mints.
@@ -1052,7 +1115,7 @@ function LaunchStep({ draft, setDraft, official, back }: { draft: Draft; setDraf
             {samples.length ? (
               <ul className="st-samples" aria-label="Preview of 12 random mints">
                 {samples.map((layers, i) => (
-                  <li key={`${seed}-${i}`} className="rise" style={riseStyle(i)}>
+                  <li key={`${seed}-${i}`} className="px-frame rise" style={riseStyle(i)}>
                     <Thumb layers={layers} />
                   </li>
                 ))}
@@ -1070,7 +1133,7 @@ function LaunchStep({ draft, setDraft, official, back }: { draft: Draft; setDraf
         <div className="panel-h">
           <h2 id="st-launch-h">Launch</h2>
           {official && (
-            <Badge tone="violet" icon="shield">
+            <Badge tone="gold" icon="shield">
               Official
             </Badge>
           )}
@@ -1078,9 +1141,7 @@ function LaunchStep({ draft, setDraft, official, back }: { draft: Draft; setDraf
         <div className="panel-b stack loose">
           {launched ? (
             <div className="st-done">
-              <span className="burst">
-                <Qelvin pose="happy" size={96} />
-              </span>
+              <Celebrate qelvin size={120} />
               <h3 className="t-brand-md">Your collection is live</h3>
               <p className="muted small">Traits are sealed on-chain. Share the mint page with your collectors.</p>
               <ButtonLink to={colLink(launched)} variant="primary" block iconRight="right">
@@ -1090,7 +1151,7 @@ function LaunchStep({ draft, setDraft, official, back }: { draft: Draft; setDraf
           ) : (
             <>
               {issues.length ? (
-                <div className="st-issues" role="status">
+                <div className="st-issues px-frame" role="status">
                   <div className="st-issues-h">
                     <Icon name="alert" /> {issues.length} {issues.length === 1 ? "thing" : "things"} to fix
                   </div>
@@ -1126,6 +1187,7 @@ function LaunchStep({ draft, setDraft, official, back }: { draft: Draft; setDraf
                     max={progress.total}
                     label="Launch progress"
                     indeterminate={progress.done === 0 && running}
+                    variant="pixel"
                     meta={[progress.label, `${progress.done} / ${progress.total} transactions`]}
                   />
                 </div>
@@ -1141,7 +1203,7 @@ function LaunchStep({ draft, setDraft, official, back }: { draft: Draft; setDraf
                 </ButtonLink>
               ) : (
                 <Button
-                  variant={official ? "violet" : "primary"}
+                  variant={official ? "gold" : "primary"}
                   size="lg"
                   block
                   icon="sparkle"

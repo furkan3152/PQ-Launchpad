@@ -5,7 +5,7 @@
 import type { ReactNode } from "react";
 import { EmptyState } from "./Feedback";
 
-export { eth, short, fmtInt, useLoad, Frost, TokenImg, CollectionImg, Link, colLink, itemLink } from "./core";
+export { eth, short, fmtInt, mintedPct, rarityReady, useLoad, Frost, TokenImg, CollectionImg, Link, colLink, itemLink } from "./core";
 export { Icon, Seal, ICON_NAMES, type IconName, type IconProps } from "./Icon";
 export { Button, ButtonLink, IconButton, btnClass, type ButtonProps, type ButtonLinkProps, type IconButtonProps, type ButtonVariant, type ButtonSize } from "./Button";
 export { Badge, OfficialBadge, RankChip, Chip, Kicker, StatusPill, type BadgeTone } from "./Badge";
@@ -13,6 +13,7 @@ export { Tooltip } from "./Tooltip";
 export { Modal, Sheet, Menu, useFocusTrap, type ModalProps, type SheetProps, type MenuItem } from "./Overlay";
 export { Skeleton, SkeletonText, SkeletonRows, EmptyState, Qelvin, Loading, Celebrate, QELVIN_POSES, Spinner, Progress, Callout, type QelvinPose, type QelvinProps } from "./Feedback";
 export { Backdrop } from "./Backdrop";
+export { WalletCapNote } from "./WalletCap";
 export { Stat, Ticker, Change, Sparkline, Tabs, Seg, Table, Th, Td, SectionHead, CopyAddress, KeyValues, type TabItem } from "./Data";
 export { Field, Input, PriceInput, Textarea, Select, Checkbox, Toggle, Stepper, type InputProps } from "./Form";
 export { NftCard, NftCardSkeleton, CollectionAvatar, CollectionName, AccountRef, type NftCardProps } from "./NftCard";

@@ -110,6 +110,16 @@
   cursor: not-allowed;
   transform: none;
 }
+/* filled actions keep their colour when disabled, so the dialog hierarchy never flips:
+   45% opacity, frame kept, no edge, no lift */
+.btn:is(.primary, .gold, .violet, .danger):disabled:not(.loading), .btn:is(.primary, .gold, .violet, .danger)[aria-disabled="true"] {
+  --fr: var(--px-K); --eh: 0px; --hl: transparent;
+  background: var(--qelvin);
+  color: var(--text-inv);
+  opacity: 0.45;
+}
+.btn:is(.gold, .violet):disabled:not(.loading) { background: var(--gold); }
+.btn.danger:disabled:not(.loading) { background: var(--danger-btn); }
 .btn.loading { cursor: progress; pointer-events: none; }
 .btn.loading:disabled { --fr: var(--frame-2); color: var(--text-2); }
 .btn.primary.loading:disabled { --fr: var(--px-K); background: var(--qelvin-lo); color: var(--text-inv); }
@@ -213,17 +223,20 @@
   vertical-align: middle;
 }
 .official .seal { width: 14px; height: 14px; }
+/* shine: a 2-column light bar that sweeps across in 6 steps (600ms) once every 8s.
+   Between sweeps it waits off the left edge at opacity 0, so it never rests on the label. */
 .official::after {
   content: "";
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
+  top: 2px;
+  bottom: 2px;
+  left: -20%;
   width: 4px;
-  background: rgba(255, 240, 184, 0.55);
-  box-shadow: 6px 0 0 rgba(255, 240, 184, 0.3);
-  transform: translateX(-12px);
-  animation: glint-px 4.8s steps(12, end) infinite 1.2s;
+  background: rgba(255, 240, 184, 0.5);
+  box-shadow: 6px 0 0 rgba(255, 240, 184, 0.28);
+  clip-path: inset(0 -8px 0 0);
+  opacity: 0;
+  animation: official-shine 8s steps(1, end) infinite 1.2s;
   pointer-events: none;
 }
 
@@ -808,6 +821,10 @@ button.chip:hover { --fr: var(--frame-2); }
 .modal-b { padding: var(--s-5) var(--s-6); display: flex; flex-direction: column; gap: 18px; overflow-y: auto; }
 .modal-f { padding: var(--s-4) var(--s-6) var(--s-6); display: flex; gap: 12px; }
 .modal-f .btn { flex: 1; }
+/* [Cancel ghost] [Confirm primary, grows] */
+.modal-f > .btn.ghost { flex: 0 0 auto; min-width: 112px; }
+.modal-f > .tip-wrap { flex: 1; display: flex; }
+.modal-f > .tip-wrap > .btn { flex: 1; }
 /* sheet: bottom on mobile (modals become sheets), or a full-screen panel */
 .scrim.sheet-scrim { place-items: end center; padding: 0; }
 .sheet {
@@ -833,10 +850,11 @@ button.chip:hover { --fr: var(--frame-2); }
 }
 
 /* ================================================================ toast */
+/* desktop: top-right under the header, so toasts never cover the bottom of content panels */
 .toasts {
   position: fixed;
   right: max(var(--s-6), calc((100vw - var(--page-max)) / 2));
-  bottom: var(--s-6);
+  top: calc(var(--header-h) + 16px);
   z-index: var(--z-toast);
   width: var(--toast-w);
   display: flex;
@@ -870,16 +888,16 @@ button.chip:hover { --fr: var(--frame-2); }
 .toast .acts a, .toast .acts button { padding: 0; border: 0; background: none; color: var(--ice); display: inline-flex; align-items: center; gap: 4px; }
 .toast .close { align-self: flex-start; margin: -2px -2px 0 0; }
 .toast .bar { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--aurora); animation: drain 6s steps(30, end) both; }
-/* step meter: Waiting for wallet -> Submitted -> Confirmed */
+/* step meter: Wallet -> Submitted -> Confirmed */
 .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: 4px; }
-.steps li { list-style: none; display: flex; flex-direction: column; gap: 5px; font-size: var(--fs-11); font-weight: 500; color: var(--text-3); }
+.steps li { list-style: none; display: flex; flex-direction: column; gap: 5px; font-family: var(--font-pixel); font-size: 9px; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; color: var(--text-3); }
 .steps li::before { content: ""; height: 4px; background: var(--night-1); box-shadow: inset 0 0 0 1px var(--line-2); transition: background-color var(--dur-3) var(--ease-out); }
 .steps li.done { color: var(--text-2); }
 .steps li.done::before { background: var(--aurora); box-shadow: none; }
 .steps li.now { color: var(--text); }
 .steps li.now::before { background: var(--ice); box-shadow: none; animation: blink-px 1s steps(1, end) infinite; }
 @media (max-width: 639px) {
-  .toasts { left: var(--s-4); right: var(--s-4); width: auto; bottom: calc(var(--bottom-bar-h) + var(--s-3) + env(safe-area-inset-bottom, 0px)); }
+  .toasts { left: var(--s-4); right: var(--s-4); width: auto; top: auto; bottom: calc(var(--bottom-bar-h) + var(--s-3) + env(safe-area-inset-bottom, 0px)); }
 }
 
 /* collection name + seal */
@@ -895,3 +913,14 @@ a.cname:hover { color: var(--ice); }
  */
 .celebrate { position: relative; display: inline-grid; place-items: center; }
 .celebrate .flake { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; background: var(--c, var(--px-W)); opacity: 0; animation: flake-out 900ms steps(9, end) both; animation-delay: var(--d, 0ms); }
+
+/* ================================================================ wallet cap note (mint boxes) */
+.cap-note { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 10px var(--s-3); padding: 10px 12px 10px 8px; min-width: 0; }
+.cap-note .qv { flex: none; }
+.cap-note-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cap-note-t b { font-family: var(--font-brand); font-weight: 600; font-size: var(--fs-14); line-height: 1.25; color: var(--text); }
+.cap-note-t span { font-size: var(--fs-12); color: var(--text-2); }
+/* narrow boxes (collection mint box, phones): the button drops under the text */
+.cp-mint .cap-note, .cap-note.compact { grid-template-columns: 40px minmax(0, 1fr); }
+.cp-mint .cap-note .btn, .cap-note.compact .btn { grid-column: 2; justify-self: start; }
+@media (max-width: 480px) { .cap-note { grid-template-columns: 40px minmax(0, 1fr); } .cap-note .btn { grid-column: 2; justify-self: start; } }

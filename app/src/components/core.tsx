@@ -18,6 +18,24 @@ export const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 /** Integer with thousands separators ("2,048"). */
 export const fmtInt = (n: bigint | number) => Number(n).toLocaleString("en-US");
 
+/** Share of a total as a percent string: "<0.1%" below 0.1, otherwise one decimal ("12.5%"). */
+export function mintedPct(part: bigint | number, total: bigint | number) {
+  const t = Number(total);
+  if (!(t > 0)) return "—";
+  const p = (Number(part) / t) * 100;
+  if (p <= 0) return "0%";
+  if (p < 0.1) return "<0.1%";
+  return `${(Math.floor(p * 10) / 10).toFixed(1)}%`;
+}
+
+/**
+ * Rarity ranks only mean something once enough of the supply exists: hide ranks and
+ * "rare" tags until at least 100 items and 10% of the supply are minted (or the whole
+ * supply is out, when the shares are final).
+ */
+export const rarityReady = (minted: bigint | number, supply: bigint | number) =>
+  (Number(supply) > 0 && Number(minted) >= Number(supply)) || (Number(minted) >= 100 && Number(minted) * 10 >= Number(supply));
+
 /** Loads a promise-returning getter and re-runs it when deps change. */
 export function useLoad<T>(fn: () => Promise<T> | null, deps: unknown[]): { data: T | undefined; error: string | null } {
   const [data, setData] = useState<T>();

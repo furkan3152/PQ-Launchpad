@@ -6,7 +6,7 @@ import { IconButton } from "./Button";
 import { Icon } from "./Icon";
 import { Qelvin } from "./Qelvin";
 
-const STEPS = ["Waiting for wallet", "Submitted", "Confirmed"] as const;
+const STEPS = ["Wallet", "Submitted", "Confirmed"] as const;
 const PHASE_INDEX: Record<Toast["phase"], number> = { prepare: -1, wallet: 0, submitted: 1, confirmed: 3 };
 
 function StepMeter({ phase }: { phase: Toast["phase"] }) {
@@ -57,7 +57,7 @@ function ToastItem({ t, onDismiss }: { t: Toast; onDismiss: () => void }) {
 }
 
 /**
- * Bottom-right toast stack (full width above the tab bar on mobile). It publishes its
+ * Top-right toast stack under the header on desktop (full width above the tab bar on mobile). It publishes its
  * height as --toast-space so the page can scroll its last content clear of it.
  */
 export function ToastRegion() {
@@ -79,7 +79,7 @@ export function ToastRegion() {
 
   return createPortal(
     <div className="toasts" ref={ref} aria-live="polite" aria-label="Notifications">
-      {toasts.map((t) => (
+      {toasts.filter((t) => !t.hidden).map((t) => (
         <ToastItem key={t.id} t={t} onDismiss={() => dismissToast(t.id)} />
       ))}
     </div>,

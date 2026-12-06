@@ -410,14 +410,44 @@ export function BottomTabBar({ route }: { route: Route }) {
 
 // ---------------------------------------------------------------- footer
 
+/**
+ * The footer walker starts when the footer scrolls into view, and stays home when the
+ * page already shows a Qelvin on screen (empty states, loading, 404), so two never compete.
+ */
+function useFooterWalker() {
+  const ref = useRef<HTMLElement>(null);
+  const [state, setState] = useState<"off" | "walk" | "hide">("off");
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(([e]) => {
+      if (!e?.isIntersecting) return setState((s) => (s === "hide" ? s : "off"));
+      const vh = window.innerHeight;
+      const other = [...document.querySelectorAll(".main .qv")].some((q) => {
+        const r = q.getBoundingClientRect();
+        return r.width > 0 && r.bottom > 0 && r.top < vh;
+      });
+      setState(other ? "hide" : "walk");
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  return [ref, state] as const;
+}
+
 export function Footer() {
   const { reader } = useApp();
   const contracts = reader ? explorerAddress(reader.deployment.vault) : null;
+  const [ref, walker] = useFooterWalker();
   return (
-    <footer className="ftr">
-      <div className="ftr-walk" aria-hidden>
-        <Qelvin pose="walk" size={80} />
-      </div>
+    <footer className="ftr" ref={ref}>
+      {walker !== "hide" && (
+        <div className={`ftr-walk ${walker === "walk" ? "on" : ""}`} aria-hidden>
+          <div className="ftr-step">
+            <Qelvin pose="walk" size={80} />
+          </div>
+        </div>
+      )}
       <div className="wrap ftr-in">
         <span className="ftr-brand">
           <img src="/qwaddle-mark.png" alt="" width={24} height={24} />

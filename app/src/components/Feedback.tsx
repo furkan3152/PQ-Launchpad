@@ -117,7 +117,8 @@ export function Progress({
       aria-valuemax={indeterminate ? undefined : max}
       aria-valuenow={indeterminate ? undefined : value}
     >
-      <i style={{ ["--p" as string]: `${pct}%` } as CSSProperties} />
+      {/* any value above zero fills at least one 4px pixel cell, so a fresh drop never looks empty */}
+      <i style={{ ["--p" as string]: pct > 0 ? `max(4px, ${pct}%)` : "0%" } as CSSProperties} />
     </div>
   );
   if (!meta) return bar;

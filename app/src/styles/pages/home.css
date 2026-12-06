@@ -32,10 +32,11 @@
   position: absolute;
   inset: 0;
   z-index: -3;
-  background: url("/hero.png") 70% 100% / cover no-repeat;
+  /* anchored right: the penguins live in the right quarter of hero.png, clear of the mint box */
+  background: #070a1c url("/hero.png") 100% 100% / auto 100% no-repeat;
   image-rendering: pixelated;
 }
-.hm-hero .hm-hero-aurora { z-index: -2; top: 0; bottom: auto; height: 96px; opacity: 0.7; }
+.hm-hero .hm-hero-aurora { z-index: -2; top: 0; bottom: auto; height: 56px; opacity: 0.35; }
 /* stepped shade: hard bands instead of a smooth gradient, so the art fades out in pixel steps */
 .hm-hero-shade {
   position: absolute;
@@ -133,7 +134,7 @@
  */
 .hm-peek {
   position: absolute;
-  left: 62%;
+  left: 552px; /* just right of the 540px content column, left of the penguins in hero.png */
   bottom: 14px;
   z-index: 0;
   width: 88px;
@@ -213,7 +214,8 @@
   transition: transform var(--dur-1) var(--ease-step-2);
 }
 .hm-recent-stack a:hover, .hm-recent-stack a:focus-visible { --fr: var(--frame-3); transform: translateY(-2px); position: relative; z-index: 1; }
-.hm-recent-stack img { width: 100%; height: 100%; image-rendering: pixelated; }
+.hm-recent-stack img, .hm-recent-stack .sk { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+.hm-recent-stack .sk { background: var(--night-3); }
 /* pixel dissolve: the thumb resolves in four hard steps */
 .hm-recent-stack li.just-minted { animation: hm-dissolve 400ms var(--ease-step-4) both; }
 @keyframes hm-dissolve {
@@ -224,10 +226,11 @@
 .hm-hero-empty { display: grid; place-items: center; }
 
 /* ---------------------------------------------------------------- rail */
-.hm-rail { display: flex; flex-direction: column; min-height: 468px; min-width: 0; }
+/* sized to its content: the note sits right under the list, no dead band */
+.hm-rail { display: flex; flex-direction: column; align-self: start; min-width: 0; }
 .hm-rail .panel-h { padding: 14px var(--s-4) 14px var(--s-5); }
 .hm-rail .panel-h .hm-rail-title { margin: 0; font-family: var(--font-pixel); font-weight: 400; font-size: var(--fs-11); letter-spacing: 0.06em; line-height: 1; color: var(--text-2); }
-.hm-rail-list { flex: 1; display: flex; flex-direction: column; gap: 4px; padding: var(--s-2); margin: 0; list-style: none; }
+.hm-rail-list { display: flex; flex-direction: column; gap: 4px; padding: var(--s-2); margin: 0; list-style: none; }
 .hm-drop {
   position: relative;
   display: flex;
@@ -251,15 +254,18 @@ a.hm-drop:hover .hm-drop-art { --fr: var(--frame-3); }
 .hm-drop-prog .progress { flex: 1; }
 .hm-rail-note {
   --fr: var(--frame-1);
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--s-3);
-  margin: var(--s-2) var(--s-3) var(--s-4);
+  margin: var(--s-10) var(--s-3) var(--s-4);
   padding: var(--s-3) 14px;
   background: var(--night-1);
   font-size: var(--fs-13);
   color: var(--text-2);
 }
+/* Qelvin perched on the note's top frame, thinking about launching */
+.hm-rail-note .hm-rail-q { position: absolute; right: 12px; bottom: calc(100% + 2px); pointer-events: none; }
 .hm-rail-note .ico { --fr: var(--gold-edge); width: 32px; height: 32px; flex: none; display: grid; place-items: center; background: var(--gold-wash); color: var(--gold); }
 .hm-rail .empty { flex: 1; justify-content: center; }
 
@@ -358,7 +364,7 @@ a.hm-drop:hover .hm-drop-art { --fr: var(--frame-3); }
 .hm-range { display: inline-flex; }
 
 /* ---------------------------------------------------------------- minting now */
-.hm-drops { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-5); }
+.hm-drops { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--s-5); }
 .hm-dcard {
   --fr: var(--frame-1);
   --eh: 4px;
@@ -472,7 +478,7 @@ a.hm-dcard:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px;
 @media (max-width: 639px) {
   .hm-top { margin-top: 0; gap: var(--s-5); }
   .hm-hero { min-height: 0; }
-  .hm-hero-bg { background-position: 72% 0; background-size: auto 210px; background-color: var(--night-1); }
+  .hm-hero-bg { background-position: 100% 0; background-size: auto 210px; background-color: #070a1c; }
   .hm-hero-shade {
     background: linear-gradient(180deg,
       rgba(7, 10, 28, 0) 0 150px,
@@ -483,7 +489,7 @@ a.hm-dcard:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px;
   .hm-hero .hm-hero-aurora { height: 72px; }
   .hm-hero-content { min-height: 0; width: auto; padding: 196px 18px 18px; }
   .hm-hero-status { top: 14px; right: 14px; }
-  .hm-peek { left: 14px; right: auto; top: 96px; bottom: auto; }
+  .hm-peek { left: 14px; right: auto; top: 80px; bottom: auto; }
   .hm-recent { display: none; }
   .hm-hero-desc { font-size: var(--fs-14); }
   .hm-mintbox { margin-top: 18px; padding: 14px; }

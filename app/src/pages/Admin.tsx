@@ -33,6 +33,7 @@ import {
   Kicker,
   Modal,
   Progress,
+  Qelvin,
   Skeleton,
   SkeletonRows,
   Stat,
@@ -44,6 +45,7 @@ import {
   colLink,
   eth,
   fmtInt,
+  mintedPct,
   riseStyle,
   short,
   useLoad,
@@ -179,11 +181,11 @@ function PageHead({ gate, pending }: { gate: GateState; pending?: boolean }) {
   return (
     <div className="ad-head">
       <div className="ttl">
-        <Kicker tone="violet">Admin</Kicker>
+        <Kicker tone="gold">Admin</Kicker>
         <h1 className="h-lg">{pending ? "Admin handover" : "Launch control"}</h1>
         <p className="muted">Every action here is an on-chain transaction from the admin wallet.</p>
       </div>
-      <div className="ad-who">
+      <div className="ad-who px-frame">
         <Icon name="shield" />
         <span>Admin</span>
         <CopyAddress address={gate.admin} label="Copy admin address" />
@@ -196,7 +198,7 @@ function PendingAdminView({ gate }: { gate: GateState }) {
   return (
     <div className="page admin-page ad-narrow">
       <PageHead gate={gate} pending />
-      <Callout tone="violet" icon="key">
+      <Callout tone="gold" icon="key">
         This wallet was proposed as the next launchpad admin. Accepting moves the admin role to it.
       </Callout>
       <Handover gate={gate} />
@@ -274,6 +276,9 @@ function Console({ gate }: { gate: GateState }) {
               </div>
               <div className="panel ad-kpi rise" style={riseStyle(3)}>
                 <div className="ad-kpi-k">Launch gate</div>
+                <span className="ad-kpi-q">
+                  <Qelvin pose={gateMode === "open" ? "wave" : "shield"} size={40} />
+                </span>
                 <div className={`ad-gate-v is-${gateMode}`}>
                   <Icon name={gateMode === "open" ? "unlock" : gateMode === "allowlist" ? "users" : "lock"} size="lg" />
                   {gateMode === "open" ? "Open" : gateMode === "allowlist" ? "Allowlist" : "Closed"}
@@ -343,7 +348,7 @@ function KpiGenesis({ genesis }: { genesis: Collection | null | undefined }) {
   );
 }
 
-const pct = (a: bigint, b: bigint) => (b > 0n ? `${((Number(a) / Number(b)) * 100).toFixed(1)}%` : "—");
+const pct = (a: bigint, b: bigint) => mintedPct(a, b);
 
 // --------------------------------------------------------------- panels
 
@@ -360,7 +365,7 @@ function Panel({
   icon: IconName;
   title: string;
   aside?: ReactNode;
-  tone?: "danger" | "violet";
+  tone?: "danger" | "gold";
   children: ReactNode;
   className?: string;
 }) {
@@ -385,7 +390,7 @@ function GenesisPanel({ data }: { data: AdminData | undefined }) {
         {!data ? (
           <SkeletonRows rows={2} />
         ) : !g ? (
-          <EmptyState title="No official collection yet" compact action={<ButtonLink to="/create" variant="violet" icon="plus">Create it in Studio</ButtonLink>}>
+          <EmptyState title="No official collection yet" compact action={<ButtonLink to="/create" variant="gold" icon="plus">Create it in Studio</ButtonLink>}>
             Collections created from the admin wallet are marked Official.
           </EmptyState>
         ) : (
@@ -395,7 +400,7 @@ function GenesisPanel({ data }: { data: AdminData | undefined }) {
               <div className="grow stack tight">
                 <CollectionName col={g} link />
                 <span className="faint small">
-                  by <span className="mono">{short(g.creator)}</span> · vault account #{String(g.creatorAccountId)}
+                  by <span className="mono">{short(g.creator)}</span> · PQ account #{String(g.creatorAccountId)}
                 </span>
               </div>
               <ButtonLink to={colLink(g.address)} size="sm" iconRight="right">
@@ -436,7 +441,7 @@ function GatePanel({ mode }: { mode: "closed" | "allowlist" | "open" }) {
       <div className="panel-b">
         <ol className="ad-gate" aria-label="Launch gate states">
           {steps.map((s, i) => (
-            <li key={s.id} className={`ad-gs ${i < at ? "done" : i === at ? "cur" : ""}`} aria-current={i === at ? "step" : undefined}>
+            <li key={s.id} className={`ad-gs px-frame ${i < at ? "done" : i === at ? "cur" : ""}`} aria-current={i === at ? "step" : undefined}>
               <div className="ad-gs-t">
                 <Icon name={i < at ? "check" : s.icon} size="sm" />
                 {s.title}
@@ -613,7 +618,7 @@ function TreasuryPanel({ data }: { data: AdminData | undefined }) {
           <>
             <KeyValues
               rows={[
-                { k: "Treasury", v: `Vault account #${String(TREASURY_ACCOUNT)}` },
+                { k: "Treasury", v: `PQ account #${String(TREASURY_ACCOUNT)}` },
                 { k: "Fees credited, all time", v: `${eth(data.fees, 4)} ETH` },
                 { k: "Marketplace sales", v: fmtInt(data.sales) },
                 { k: "Sale volume", v: `${eth(data.volume, 4)} ETH` },
@@ -701,8 +706,9 @@ function OpenPanel({ gate, data }: { gate: GateState; data: AdminData | undefine
 
   return (
     <Panel icon="alert" title="Open launchpad to everyone" tone="danger" className="ad-danger">
+      <div className="ad-hazard" aria-hidden />
       <div className="panel-b stack loose">
-        <div className="ad-warn" role="note">
+        <div className="ad-warn px-frame" role="note">
           <Icon name="alert" />
           <div>
             <b>This cannot be undone.</b> Once open:
@@ -788,7 +794,7 @@ function Handover({ gate }: { gate: GateState }) {
   };
 
   return (
-    <Panel icon="key" title="Admin handover" tone="violet" aside={pending ? <Badge tone="soon">Pending</Badge> : undefined}>
+    <Panel icon="key" title="Admin handover" tone="gold" aside={pending ? <Badge tone="soon">Pending</Badge> : undefined}>
       <div className="panel-b">
         <ol className="ad-hand">
           <li className={`ad-hstep ${pending ? "done" : "cur"}`}>
@@ -815,7 +821,7 @@ function Handover({ gate }: { gate: GateState }) {
                       <Input id={id} aria-describedby={d} mono value={raw} onChange={(e) => setRaw(e.target.value)} placeholder="0x…" spellCheck={false} autoComplete="off" invalid={!!raw.trim() && !!error} />
                     )}
                   </Field>
-                  <Button type="submit" variant="violet" loading={sending === "propose"} disabled={!v.addr || !!error || (!!busy && sending !== "propose")}>
+                  <Button type="submit" variant="gold" loading={sending === "propose"} disabled={!v.addr || !!error || (!!busy && sending !== "propose")}>
                     Propose
                   </Button>
                 </form>
@@ -832,7 +838,7 @@ function Handover({ gate }: { gate: GateState }) {
                 The proposed wallet connects here and accepts. {gate.isAdmin ? "Until then you stay admin." : "Until then the current admin stays in charge."}
               </div>
               {pending && (
-                <div className="ad-pending">
+                <div className="ad-pending px-frame">
                   <Icon name="clock" size="sm" />
                   <span className="grow">
                     Waiting for <span className="mono">{short(pending)}</span>
@@ -845,7 +851,7 @@ function Handover({ gate }: { gate: GateState }) {
                 </div>
               )}
               {gate.isPendingAdmin && (
-                <Button variant="violet" icon="key" loading={sending === "accept"} disabled={!!busy && sending !== "accept"} onClick={() => void act("accept")}>
+                <Button variant="gold" icon="key" loading={sending === "accept"} disabled={!!busy && sending !== "accept"} onClick={() => void act("accept")}>
                   Accept admin role
                 </Button>
               )}

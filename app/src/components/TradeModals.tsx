@@ -23,6 +23,7 @@ import {
   Button,
   ButtonLink,
   Callout,
+  Celebrate,
   Checkbox,
   CollectionName,
   Field,
@@ -31,6 +32,7 @@ import {
   KeyValues,
   Modal,
   PriceInput,
+  Qelvin,
   Skeleton,
   TokenImg,
   eth,
@@ -163,7 +165,7 @@ function useVaultOps() {
 /** Numbered step list ("1 Sign with vault key → 2 Confirm in wallet"). */
 function StepList({ steps, active, done }: { steps: ReactNode[]; active: number; done?: boolean }) {
   return (
-    <ol className="tm-steps" aria-label="Progress">
+    <ol className="tm-steps px-frame" aria-label="Progress">
       {steps.map((s, i) => {
         const state = done || i < active ? "done" : i === active ? "now" : "";
         return (
@@ -179,6 +181,37 @@ function StepList({ steps, active, done }: { steps: ReactNode[]; active: number;
   );
 }
 
+/** Step list while a signed operation runs, with Qelvin waddling along. */
+function PendingSteps({ steps, active }: { steps: ReactNode[]; active: number }) {
+  return (
+    <div className="tm-pending">
+      <Qelvin pose="walk" size={80} />
+      <StepList steps={steps} active={active} />
+    </div>
+  );
+}
+
+/** Success moment: the item in a small ice frame with a snow burst, and a happy Qelvin. */
+function SuccessHero({ col, tokenId, title, children }: { col: Collection | undefined; tokenId: bigint; title: string; children?: ReactNode }) {
+  return (
+    <div className="tm-hero">
+      <div className="tm-hero-art">
+        <Celebrate>
+          <span className="tm-hero-frame">{col ? <TokenImg col={col} id={tokenId} /> : <Skeleton h="100%" />}</span>
+        </Celebrate>
+        <Qelvin pose="happy" size={80} className="tm-hero-qv" />
+      </div>
+      <div className="tm-hero-t">
+        <span className="tm-hero-k">{title}</span>
+        <span className="tm-hero-n truncate">
+          {col?.name ?? "Item"} <span className="tm-num">#{tokenId.toString()}</span>
+        </span>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 /** Steps for a series of signed vault operations. */
 function opSteps(ops: string[], index: number, phase: Phase) {
   const steps: string[] = [];
@@ -191,13 +224,13 @@ function opSteps(ops: string[], index: number, phase: Phase) {
 }
 
 /** Thumb + name + collection, with an optional right-hand column. */
-function ItemSummary({ col, tokenId, right, burst }: { col: Collection | undefined; tokenId: bigint; right?: ReactNode; burst?: boolean }) {
+function ItemSummary({ col, tokenId, right }: { col: Collection | undefined; tokenId: bigint; right?: ReactNode }) {
   return (
-    <div className="tm-item">
-      <span className={`tm-thumb ${burst ? "burst" : ""}`}>{col ? <TokenImg col={col} id={tokenId} /> : <Skeleton h="100%" />}</span>
+    <div className="tm-item px-frame">
+      <span className="tm-thumb">{col ? <TokenImg col={col} id={tokenId} /> : <Skeleton h="100%" />}</span>
       <div className="tm-item-t">
         <div className="tm-item-n truncate">
-          {col?.name ?? <Skeleton w={120} />} #{tokenId.toString()}
+          {col?.name ?? <Skeleton w={120} />} <span className="tm-num">#{tokenId.toString()}</span>
         </div>
         {col && (
           <div className="tm-item-c">
@@ -215,7 +248,7 @@ function vaultGate({ chain, session, connectWallet }: ReturnType<typeof useApp>,
   if (!chain)
     return (
       <>
-        <Button size="lg" onClick={onClose}>
+        <Button size="lg" variant="ghost" onClick={onClose}>
           Cancel
         </Button>
         <Button size="lg" variant="primary" icon="wallet" data-autofocus onClick={() => void connectWallet()}>
@@ -226,7 +259,7 @@ function vaultGate({ chain, session, connectWallet }: ReturnType<typeof useApp>,
   if (!session)
     return (
       <>
-        <Button size="lg" onClick={onClose}>
+        <Button size="lg" variant="ghost" onClick={onClose}>
           Cancel
         </Button>
         <ButtonLink size="lg" to="/vault" variant="primary" icon="key" data-autofocus onClick={onClose}>
@@ -243,8 +276,8 @@ function SignatureNote({ uses, children }: { uses: number; children?: ReactNode 
   const low = left !== null && left < LEAVES / 10;
   const count = uses === 1 ? "a one-time signature" : `${uses} one-time signatures`;
   return (
-    <div className={`tm-note ${low ? "low" : ""}`}>
-      <Icon name="shield" size="sm" />
+    <div className={`tm-note px-frame ${low ? "low" : ""}`}>
+      <Qelvin pose="shield" size={40} className="tm-note-qv" />
       <span>
         {children} You approve this with {count} from your vault key and your wallet.{" "}
         {left !== null && (
@@ -274,6 +307,8 @@ export interface BuyModalProps {
   /** Called when the dialog closes; `bought` is true after a confirmed purchase. */
   onDone: (bought?: boolean) => void;
 }
+
+const BUY_STEPS = ["Confirm the payment in your wallet", "Item lands in your vault after 1 confirmation"];
 
 export function BuyModal({ address, tokenId, listing, onDone }: BuyModalProps) {
   const app = useApp();
@@ -387,9 +422,13 @@ export function BuyModal({ address, tokenId, listing, onDone }: BuyModalProps) {
         }
       >
         <div className="tm-success">
-          <ItemSummary col={col} tokenId={tokenId} burst right={<span className="tm-price">{eth(price)} <small>ETH</small></span>} />
+          <SuccessHero col={col} tokenId={tokenId} title="Yours now">
+            <span className="tm-price">
+              {eth(price)} <small>ETH</small>
+            </span>
+          </SuccessHero>
           <Callout tone="aurora" icon="vault">
-            It's in your vault (account {session?.accountId.toString()}). Moving it needs your vault key and your wallet.
+            It's in your vault (PQ account #{session?.accountId.toString()}). Moving it needs your vault key and your wallet.
           </Callout>
         </div>
       </Modal>
@@ -407,7 +446,7 @@ export function BuyModal({ address, tokenId, listing, onDone }: BuyModalProps) {
       footer={
         gate ?? (
           <>
-            <Button size="lg" onClick={() => onDone(false)} disabled={pending}>
+            <Button size="lg" variant="ghost" onClick={() => onDone(false)} disabled={pending}>
               Cancel
             </Button>
             <Button
@@ -435,7 +474,7 @@ export function BuyModal({ address, tokenId, listing, onDone }: BuyModalProps) {
             <span className="tm-price">
               {eth(price)} <small>ETH</small>
             </span>
-            <span className="tm-sub">Seller · vault #{(live ?? listing).seller.toString()}</span>
+            <span className="tm-sub">Seller · PQ account #{(live ?? listing).seller.toString()}</span>
           </>
         }
       />
@@ -468,7 +507,7 @@ export function BuyModal({ address, tokenId, listing, onDone }: BuyModalProps) {
               v: (
                 <span className="row tight">
                   <Icon name="vault" size="sm" className="tm-aurora" />
-                  Your vault · account {session.accountId.toString()}
+                  Your PQ account #{session.accountId.toString()}
                 </span>
               ),
             },
@@ -501,10 +540,11 @@ export function BuyModal({ address, tokenId, listing, onDone }: BuyModalProps) {
           <Checkbox checked={agree} onChange={setAgree} disabled={pending}>
             I understand on-chain purchases are final.
           </Checkbox>
-          <StepList
-            steps={["Confirm the payment in your wallet", "Item lands in your vault after 1 confirmation"]}
-            active={phase === "submitted" ? 1 : phase === "wallet" ? 0 : -1}
-          />
+          {pending ? (
+            <PendingSteps steps={BUY_STEPS} active={phase === "submitted" ? 1 : 0} />
+          ) : (
+            <StepList steps={BUY_STEPS} active={-1} />
+          )}
         </>
       )}
       {error && (
@@ -599,7 +639,11 @@ export function ListModal({ col, tokenId, listing, market, onDone }: ListModalPr
         }
       >
         <div className="tm-success">
-          <ItemSummary col={col} tokenId={tokenId} burst right={<span className="tm-price">{eth(listedAt)} <small>ETH</small></span>} />
+          <SuccessHero col={col} tokenId={tokenId} title={listing ? "New price" : "For sale"}>
+            <span className="tm-price">
+              {eth(listedAt)} <small>ETH</small>
+            </span>
+          </SuccessHero>
           <Callout tone="aurora" icon="check">
             Listed at a fixed price with no expiry. It stays in your vault until it sells, and you can cancel any time.
           </Callout>
@@ -621,7 +665,7 @@ export function ListModal({ col, tokenId, listing, market, onDone }: ListModalPr
       footer={
         gate ?? (
           <>
-            <Button size="lg" onClick={() => onDone(false)} disabled={ops.pending}>
+            <Button size="lg" variant="ghost" onClick={() => onDone(false)} disabled={ops.pending}>
               Cancel
             </Button>
             <Button
@@ -654,7 +698,7 @@ export function ListModal({ col, tokenId, listing, market, onDone }: ListModalPr
       />
 
       {ops.pending ? (
-        <StepList steps={progress.steps} active={progress.active} />
+        <PendingSteps steps={progress.steps} active={progress.active} />
       ) : (
         <>
           <Field
@@ -757,7 +801,7 @@ export function CancelListingModal({ col, tokenId, listing, onDone }: { col: Col
       footer={
         gate ?? (
           <>
-            <Button size="lg" onClick={() => onDone(false)} disabled={ops.pending}>
+            <Button size="lg" variant="ghost" onClick={() => onDone(false)} disabled={ops.pending}>
               Keep listing
             </Button>
             <Button size="lg" variant="danger" loading={ops.pending} data-autofocus onClick={() => void submit()}>
@@ -769,7 +813,7 @@ export function CancelListingModal({ col, tokenId, listing, onDone }: { col: Col
     >
       <ItemSummary col={col} tokenId={tokenId} right={<span className="tm-price">{eth(listing.price)} <small>ETH</small></span>} />
       {ops.pending ? (
-        <StepList steps={progress.steps} active={progress.active} />
+        <PendingSteps steps={progress.steps} active={progress.active} />
       ) : (
         <>
           <p className="muted">The item stays in your vault and is no longer for sale.</p>
@@ -828,7 +872,7 @@ export function TransferModal({ col, tokenId, listed, onDone }: { col: Collectio
   const progress = opSteps(["Send"], ops.index, ops.phase);
   const gate = vaultGate(app, () => onDone(false), "send");
   const err =
-    id === 0n ? "Account numbers start at 1." : self ? "That is your own account." : target === "missing" ? "No vault account with that number." : ops.error;
+    id === 0n ? "Account numbers start at 1." : self ? "That is your own account." : target === "missing" ? "No PQ account with that number." : ops.error;
 
   return (
     <Modal
@@ -840,7 +884,7 @@ export function TransferModal({ col, tokenId, listed, onDone }: { col: Collectio
       footer={
         gate ?? (
           <>
-            <Button size="lg" onClick={() => onDone(false)} disabled={ops.pending}>
+            <Button size="lg" variant="ghost" onClick={() => onDone(false)} disabled={ops.pending}>
               Cancel
             </Button>
             <Button
@@ -860,13 +904,13 @@ export function TransferModal({ col, tokenId, listed, onDone }: { col: Collectio
     >
       <ItemSummary col={col} tokenId={tokenId} />
       {ops.pending ? (
-        <StepList steps={progress.steps} active={progress.active} />
+        <PendingSteps steps={progress.steps} active={progress.active} />
       ) : (
         <>
           <Field
-            label="Vault account number"
+            label="PQ account number"
             error={err}
-            hint={ok ? `Account #${target.id} · cosigner ${short(target.cosigner)}` : "The item moves straight into that vault account."}
+            hint={ok ? `PQ account #${target.id} · cosigner ${short(target.cosigner)}` : "The item moves straight into that PQ account."}
           >
             {(fid, describedBy) => (
               <Input
@@ -926,7 +970,7 @@ export function UnvaultModal({ col, tokenId, listed, onDone }: { col: Collection
       footer={
         gate ?? (
           <>
-            <Button size="lg" onClick={() => onDone(false)} disabled={ops.pending}>
+            <Button size="lg" variant="ghost" onClick={() => onDone(false)} disabled={ops.pending}>
               Keep in vault
             </Button>
             <Button size="lg" variant="danger" icon="logout" loading={ops.pending} disabled={!checked} disabledReason="Tick the box to confirm" onClick={() => void submit()}>
@@ -938,13 +982,13 @@ export function UnvaultModal({ col, tokenId, listed, onDone }: { col: Collection
     >
       <ItemSummary col={col} tokenId={tokenId} />
       {ops.pending ? (
-        <StepList steps={progress.steps} active={progress.active} />
+        <PendingSteps steps={progress.steps} active={progress.active} />
       ) : (
         <>
           {chain && (
             <KeyValues
               rows={[
-                { k: "From", v: session ? `Your vault · account ${session.accountId}` : "Your vault" },
+                { k: "From", v: session ? `Your PQ account #${session.accountId}` : "Your vault" },
                 { k: "To wallet", v: <span className="mono">{short(chain.account)}</span> },
               ]}
             />

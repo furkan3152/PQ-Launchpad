@@ -39,9 +39,11 @@ import {
   Icon,
   IconButton,
   Kicker,
+  type QelvinPose,
   Modal,
   NftCard,
   NftCardSkeleton,
+  Qelvin,
   RankChip,
   SectionHead,
   Seg,
@@ -51,6 +53,7 @@ import {
   colLink,
   eth,
   fmtInt,
+  rarityReady,
   riseStyle,
   useLoad,
   type IconName,
@@ -234,7 +237,7 @@ export function ItemPage({ address, tokenId }: { address: Address; tokenId: bigi
       <Crumbs col={data.col} tokenId={tokenId} />
       <div className="split-item ip-layout">
         <div className="sticky-col ip-left">
-          <ArtFrame data={data} tokenId={tokenId} rank={rarity?.rank ?? null} onFull={() => setModal({ kind: "art" })} />
+          <ArtFrame data={data} tokenId={tokenId} rank={rarityReady(data.col.totalMinted, data.col.maxSupply) ? (rarity?.rank ?? null) : null} onFull={() => setModal({ kind: "art" })} />
           <Details data={data} tokenId={tokenId} />
         </div>
         <div className="ip-info">
@@ -313,19 +316,28 @@ function Crumbs({ col, tokenId }: { col: Collection; tokenId: bigint }) {
   );
 }
 
+/** The artwork in a pixel "museum" frame of ice: frosted band, dark mat with icicles, name plaque. */
 function ArtFrame({ data, tokenId, rank, onFull }: { data: ItemData; tokenId: bigint; rank: number | null; onFull: () => void }) {
   return (
-    <div className="ip-frame rise">
-      <TokenImg col={data.col} id={tokenId} />
-      <div className="glint" aria-hidden />
-      <div className="ip-frame-tl">
-        {rank !== null && <RankChip rank={rank} />}
-        {data.state.ownerAccount !== 0n && <Badge tone="pq">In vault</Badge>}
+    <figure className="ip-frame rise">
+      <div className="ip-mat">
+        <div className="ip-art">
+          <TokenImg col={data.col} id={tokenId} />
+          <div className="glint" aria-hidden />
+          <div className="ip-frame-tl">
+            {rank !== null && <RankChip rank={rank} />}
+            {data.state.ownerAccount !== 0n && <Badge tone="pq">In vault</Badge>}
+          </div>
+          <div className="ip-frame-tr">
+            <IconButton icon="ext" label="View full size" size="sm" onClick={onFull} />
+          </div>
+        </div>
       </div>
-      <div className="ip-frame-tr">
-        <IconButton icon="ext" label="View full size" size="sm" onClick={onFull} />
-      </div>
-    </div>
+      <figcaption className="ip-plaque px-frame">
+        <span className="truncate">{data.col.name}</span>
+        <b>#{tokenId.toString()}</b>
+      </figcaption>
+    </figure>
   );
 }
 
@@ -420,7 +432,7 @@ function Heading({ data, tokenId, onRefresh }: { data: ItemData; tokenId: bigint
         </div>
       </div>
       <h1 className="h-lg">
-        {col.name} #{tokenId.toString()}
+        {col.name} <span className="ip-num">#{tokenId.toString()}</span>
       </h1>
       <div className="ip-owner">
         {state.ownerAccount !== 0n ? (
@@ -428,7 +440,7 @@ function Heading({ data, tokenId, onRefresh }: { data: ItemData; tokenId: bigint
             <Icon name="vault" size="sm" className="ip-aurora" />
             Owned by
             <b>
-              {role === "owner" || role === "owner-locked" ? "you · account" : "vault account"} <span className="mono">#{state.ownerAccount.toString()}</span>
+              {role === "owner" || role === "owner-locked" ? "you · PQ account" : "PQ account"} <span className="mono">#{state.ownerAccount.toString()}</span>
             </b>
           </span>
         ) : (
@@ -456,6 +468,9 @@ function PricePanel({ data, tokenId, rarity, open }: { data: ItemData; tokenId: 
   const top = rarity?.top ?? null;
 
   const status = role === "outside" ? "Outside the vault" : l ? (mine ? "Your listing · no expiry" : "Listed · no expiry") : "Not listed";
+  // Qelvin keeps the price company: waddling while a transaction runs, guarding what you own,
+  // waving at a listing, dozing when nothing is for sale, puzzled when it left the vault.
+  const pose: QelvinPose = pending ? "walk" : mine ? "shield" : role === "outside" ? "think" : l ? "wave" : "sleep";
 
   let actions: ReactNode = null;
   if (role === "owner") {
@@ -515,21 +530,37 @@ function PricePanel({ data, tokenId, rarity, open }: { data: ItemData; tokenId: 
           </div>
         </div>
       )}
-      <div className="panel-h">
+      <div className="panel-h ip-buy-h">
         <Icon name={role === "outside" ? "wallet" : "clock"} className="faint" />
         <span className="muted">{status}</span>
         <span className="grow" />
         {l ? <Badge tone="ice">Fixed price</Badge> : mine ? <Badge tone="pq">In your vault</Badge> : null}
       </div>
       <div className="panel-b ip-buy-b">
-        <div>
-          <div className="label">{l ? "Current price" : "Collection floor"}</div>
-          <div className="ip-now">
-            <b className="price-xl">{l ? eth(l.price) : eth(floor)}</b>
-            {(l || floor !== null) && <span>ETH</span>}
+        {l || floor !== null ? (
+          <div className="ip-price">
+            <div className="ip-price-k">{l ? "Current price" : "Collection floor"}</div>
+            <div className="ip-now">
+              <b className="price-xl">{l ? eth(l.price) : eth(floor)}</b>
+              <span>ETH</span>
+            </div>
+          </div>
+        ) : (
+          <p className="ip-nofloor">No active listings in this collection yet.</p>
+        )}
+        {/* Qelvin stands on a snow ledge left of the actions */}
+        <div className="ip-act-row">
+          <span className="ip-perch">
+            <Qelvin key={pose} pose={pose} size={40} />
+          </span>
+          <div className="ip-act-col">
+            {actions ?? (
+              <p className="ip-note-plain">
+                {role === "outside" ? "Held in a wallet outside the vault." : "The owner hasn't listed this item. Only fixed-price listings exist on Qwaddle."}
+              </p>
+            )}
           </div>
         </div>
-        {actions}
         <div className="ip-sub">
           {l && (
             <span>
@@ -549,10 +580,8 @@ function PricePanel({ data, tokenId, rarity, open }: { data: ItemData; tokenId: 
           <Callout tone="feet" icon="wallet">
             This item was withdrawn to a wallet, so it can't be listed or bought here until its owner puts it back in a vault.
           </Callout>
-        ) : role === "visitor" && !l ? (
-          <p className="ip-note-plain">The owner hasn't listed this item. Only fixed-price listings exist on Qwaddle.</p>
         ) : (
-          <div className="ip-vault">
+          <div className="ip-vault px-frame">
             <Icon name="shield" size="sm" />
             <span>
               {mine
@@ -581,6 +610,8 @@ function OwnerExtras({ open, disabled }: { open: (m: ModalState) => void; disabl
 
 function Traits({ data, rarity, done }: { data: ItemData; rarity: Rarity | null; done: boolean }) {
   const { schema, traits, col } = data;
+  // early in a mint the shares cover only a handful of items: show counts, no ranks or "rare" tags
+  const ready = rarityReady(col.totalMinted, col.maxSupply);
   return (
     <section className="panel rise" style={riseStyle(3)} aria-labelledby="ip-traits-h">
       <div className="panel-h">
@@ -588,12 +619,14 @@ function Traits({ data, rarity, done }: { data: ItemData; rarity: Rarity | null;
         <h2 id="ip-traits-h">Traits</h2>
         <span className="faint num">{schema.length}</span>
         <span className="grow" />
-        {rarity?.rank ? (
-          <span className="badge ip-rank">
+        {!ready ? (
+          <span className="faint small">Rarity settles as more mint</span>
+        ) : rarity?.rank ? (
+          <span className={`badge ip-rank ${rarity.rank <= Math.max(1, Math.ceil(rarity.sample / 10)) ? "gold" : ""}`}>
             Rarity rank <b>#{fmtInt(rarity.rank)}</b> of {fmtInt(rarity.sample)}
           </span>
         ) : (
-          <Skeleton w={150} h={22} radius={999} />
+          <Skeleton w={150} h={22} radius={0} />
         )}
       </div>
       <div className="panel-b">
@@ -603,22 +636,24 @@ function Traits({ data, rarity, done }: { data: ItemData; rarity: Rarity | null;
             if (t === undefined || !cat.traits[t]) return null;
             const count = rarity?.counts[ci];
             const pct = count !== undefined && rarity!.sample ? (count / rarity!.sample) * 100 : null;
-            const rare = pct !== null && pct < 9 && done;
+            const rare = ready && pct !== null && pct < 9 && done;
             const tf = rarity?.traitFloor[ci] ?? null;
             return (
-              <li key={cat.name} className={`ip-trait ${rare ? "rare" : ""}`}>
-                <div className="k">{cat.name}</div>
+              <li key={cat.name} className={`ip-trait px-frame ${rare ? "rare" : ""}`}>
+                <div className="k">
+                  <span className="truncate">{cat.name}</span>
+                  {rare && <span className="tag">Rare</span>}
+                </div>
                 <div className="v truncate" title={cat.traits[t]!.name}>
                   {cat.traits[t]!.name}
                 </div>
                 {pct !== null ? (
                   <>
                     <div className="p" title={`${count} of ${rarity!.sample} minted ${col.name} items`}>
-                      <span>{fmtPct(pct)} have this</span>
-                      {rare && <span className="tag">Rare</span>}
+                      <span>{ready ? `${fmtPct(pct)} have this` : `${fmtInt(count!)} of ${fmtInt(rarity!.sample)} minted`}</span>
                     </div>
                     <div className="meter" aria-hidden>
-                      <i style={{ width: `${Math.max(2, pct)}%` }} />
+                      <i style={{ width: `${Math.max(4, pct)}%` }} />
                     </div>
                   </>
                 ) : (
@@ -641,8 +676,8 @@ type ActFilter = "all" | "sales" | "listings" | "transfers";
 const FILTER: Record<ActFilter, (a: Activity) => boolean> = {
   all: () => true,
   sales: (a) => a.kind === "sale",
-  listings: (a) => a.kind === "list",
-  transfers: (a) => a.kind === "transfer" || a.kind === "unvault",
+  listings: (a) => a.kind === "list" || a.kind === "cancel",
+  transfers: (a) => a.kind === "transfer" || a.kind === "unvault" || a.kind === "deposit",
 };
 
 function ItemActivity({ data }: { data: ItemData }) {
@@ -697,7 +732,7 @@ function More({ data, tokenId, onBuy }: { data: ItemData; tokenId: bigint; onBuy
     <section className="section ip-more" aria-labelledby="ip-more-h">
       <SectionHead
         id="ip-more-h"
-        kicker={<Kicker tone="violet">{col.name}</Kicker>}
+        kicker={<Kicker tone="gold">{col.name}</Kicker>}
         title="More from this collection"
         actions={
           <ButtonLink to={colLink(col.address)} size="sm" iconRight="arrow">
@@ -744,7 +779,11 @@ function ItemSkeleton() {
       </div>
       <div className="split-item ip-layout">
         <div className="ip-left">
-          <Skeleton className="ip-frame-sk" h="auto" radius={24} />
+          <div className="ip-frame ip-frame-sk">
+            <div className="ip-mat">
+              <Skeleton className="ip-art" h="auto" radius={0} />
+            </div>
+          </div>
           <div className="panel ip-dets">
             <div className="panel-b">
               <SkeletonRows rows={6} />
@@ -761,13 +800,13 @@ function ItemSkeleton() {
             <div className="panel-b stack">
               <Skeleton w={90} h={12} />
               <Skeleton w={160} h={34} />
-              <Skeleton h={48} radius={12} />
+              <Skeleton h={48} radius={0} />
             </div>
           </div>
           <div className="panel">
             <div className="panel-b ip-traits">
               {Array.from({ length: 5 }, (_, i) => (
-                <Skeleton key={i} h={86} radius={12} />
+                <Skeleton key={i} h={86} radius={0} />
               ))}
             </div>
           </div>

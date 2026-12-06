@@ -131,7 +131,8 @@ function ConnectIntro() {
     <div className="page vault-page">
       <section className="vi rise">
         <div className="vi-art" aria-hidden>
-          <Qelvin pose="shield" size={128} bob />
+          <Qelvin pose="shield" size={120} bob />
+          <span className="vo-floe" />
         </div>
         <Kicker tone="aurora">Vault</Kicker>
         <h1 className="t-brand-lg">Your vault</h1>
@@ -141,7 +142,7 @@ function ConnectIntro() {
         </Button>
         <ol className="vi-steps">
           {steps.map((s, i) => (
-            <li key={s.t} className="panel rise" style={riseStyle(i + 1)}>
+            <li key={s.t} className="panel lift rise" style={riseStyle(i + 1)}>
               <span className="vi-n" aria-hidden>
                 {i + 1}
               </span>
@@ -202,12 +203,16 @@ function VaultHeader({ data, listed, created }: { data: VaultData; listed?: numb
   const num = (n: number | undefined) => (n === undefined ? <Skeleton w={36} h={22} /> : <Ticker value={n} />);
   return (
     <header className="vh">
-      <div className="vh-main rise">
+      <div className="panel vh-main rise">
         <div className="vh-id">
-          <span className="vh-avatar">{avatar?.col ? <TokenImg col={avatar.col} id={avatar.id} /> : <Qelvin pose="happy" size={88} />}</span>
+          <span className={`vh-avatar px-frame ${avatar?.col ? "official" : ""}`}>
+            {avatar?.col ? <TokenImg col={avatar.col} id={avatar.id} /> : <Qelvin pose="idle" size={80} />}
+          </span>
           <div className="vh-ttl">
             <Kicker tone="aurora">Vault</Kicker>
-            <h1 className="h-lg">PQ account #{s.accountId.toString()}</h1>
+            <h1 className="h-lg">
+              PQ account <span className="vh-no">#{s.accountId.toString()}</span>
+            </h1>
             <div className="vh-meta">
               <span className="vh-meta-k">
                 <Icon name="wallet" size="sm" /> Cosigner
@@ -218,7 +223,7 @@ function VaultHeader({ data, listed, created }: { data: VaultData; listed?: numb
             </div>
           </div>
         </div>
-        <div className="stats vh-stats">
+        <div className="vh-stats">
           <Stat
             label="Vault balance"
             value={acct ? <Ticker value={ethNum(acct.balance)} format={(n) => n.toLocaleString("en-US", { maximumFractionDigits: 4 })} /> : <Skeleton w={64} h={22} />}
@@ -381,9 +386,11 @@ function Created({ cols }: { cols: Collection[] | undefined }) {
           </EmptyState>
         ) : (
           <section className="panel vt-closed">
-            <Qelvin pose="idle" size={72} bob />
+            <span className="vt-closed-q" aria-hidden>
+              <Qelvin pose="sleep" size={80} />
+            </span>
             <div className="grow stack tight">
-              <Badge tone="violet" icon="lock">
+              <Badge tone="gold" icon="lock">
                 Studio is invite-only
               </Badge>
               <h2 className="h-sm">Launching is open to listed creators for now</h2>
@@ -451,7 +458,7 @@ function Listings({ data }: { data: VaultData }) {
     return (
       <EmptyState
         title="No listings yet"
-        pose="idle"
+        pose="think"
         action={
           <ButtonLink to="/me/collected" variant="primary" icon="tag">
             List an item
@@ -639,7 +646,7 @@ function Wallet() {
   const s = session!;
   const acct = useOnchainAccount();
   const usage = acct ? keyUsage(s, acct) : null;
-  const [deposit, setDeposit] = useState("0.05");
+  const [deposit, setDeposit] = useState("");
   const [withdraw, setWithdraw] = useState("");
   const [to, setTo] = useState("");
   const walletBal = useLoad(() => c.publicClient.getBalance({ address: c.account }), [c, version]).data;
@@ -657,7 +664,7 @@ function Wallet() {
   return (
     <div className="vw">
       <div className="vw-col">
-        <section className="panel glass vw-bal" aria-labelledby="vw-bal-h">
+        <section className="panel vw-bal" aria-labelledby="vw-bal-h">
           <div className="panel-b">
             <div className="label" id="vw-bal-h">
               Vault balance
@@ -683,7 +690,14 @@ function Wallet() {
                   { k: "Mint revenue", v: `${eth(flows.totals.mints)} ETH` },
                   ...(flows.totals.fees > 0n ? [{ k: "Market fees", v: `${eth(flows.totals.fees)} ETH` }] : []),
                   { k: "Deposited", v: `${eth(flows.totals.deposited)} ETH` },
-                  { k: "Withdrawn", v: `${eth(flows.totals.withdrawn)} ETH`, total: true },
+                  { k: "Withdrawn", v: `${flows.totals.withdrawn > 0n ? "−" : ""}${eth(flows.totals.withdrawn)} ETH` },
+                  (() => {
+                    const t = flows.totals;
+                    const net = t.sales + t.royalties + t.mints + t.fees + t.deposited - t.withdrawn;
+                    // "Balance" only when the event sum matches the on-chain balance
+                    const k = acct && net === acct.balance ? "Balance" : "Net of these events";
+                    return { k, v: `${eth(net)} ETH`, total: true };
+                  })(),
                 ]}
               />
             ) : (
@@ -701,7 +715,7 @@ function Wallet() {
               <SkeletonRows rows={3} />
             </div>
           ) : !flows.flows.length ? (
-            <EmptyState compact title="No movements yet">
+            <EmptyState compact title="No movements yet" pose="sleep">
               Deposits, withdrawals and earnings show up here.
             </EmptyState>
           ) : (

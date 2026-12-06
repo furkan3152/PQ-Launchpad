@@ -44,6 +44,8 @@ import {
   colLink,
   eth,
   fmtInt,
+  mintedPct,
+  WalletCapNote,
   itemLink,
   riseStyle,
   short,
@@ -205,8 +207,7 @@ function Hero({ col, data }: { col: Collection; data: HomeData }) {
   const [sheet, setSheet] = useState(false);
   const row = data.rows.find((r) => r.col.address === col.address);
   const state = mintState(col, BigInt(data.now));
-  const pct = pctOf(col.totalMinted, col.maxSupply);
-  const recent = recentMints(data.acts, col.address, 5);
+  const recent = recentMints(data.acts, col.address, 4);
   const [party, setParty] = useState<{ key: number; n: number } | null>(null);
   useEffect(() => {
     if (!party) return;
@@ -260,7 +261,7 @@ function Hero({ col, data }: { col: Collection; data: HomeData }) {
                   <div className="row between">
                     <span>{state === "live" ? (col.endTime ? `Public mint · closes ${new Date(Number(col.endTime) * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : "Public mint") : state === "soon" ? `Opens ${new Date(Number(col.startTime) * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : "Setting up"}</span>
                     <span>
-                      <b className="num">{pct.toFixed(1)}%</b> minted
+                      <b className="num">{mintedPct(col.totalMinted, col.maxSupply)}</b> minted
                     </span>
                   </div>
                   <div className="hm-prog">
@@ -367,10 +368,10 @@ function MintControls({
         Unlock your vault to mint
       </ButtonLink>
     );
-  } else if (cap <= 0) {
+  } else if (cap <= 0 && left <= 0n) {
     action = (
-      <Button variant="primary" size="lg" className="grow" disabled disabledReason={left <= 0n ? "Sold out" : `You have minted the ${col.maxPerWallet} allowed per wallet`}>
-        Wallet limit reached
+      <Button variant="primary" size="lg" className="grow" disabled disabledReason="Sold out">
+        Sold out
       </Button>
     );
   } else {
@@ -392,6 +393,20 @@ function MintControls({
       >
         Mint {q} · {priceText(total)}
       </Button>
+    );
+  }
+
+  // wallet allowance used up: a note replaces the stepper and the dead button
+  if (live && chain && session && mine !== undefined && walletLeft <= 0n && left > 0n) {
+    return (
+      <div className="stack tight">
+        <WalletCapNote max={col.maxPerWallet} />
+        {showView && (
+          <ButtonLink to={colLink(col.address)} className="hm-view">
+            View collection
+          </ButtonLink>
+        )}
+      </div>
     );
   }
 
@@ -580,6 +595,7 @@ function Rail({ data, genesis }: { data?: HomeData; genesis?: Collection }) {
         </ul>
       )}
       <div className="hm-rail-note px-frame">
+        <Qelvin pose="think" size={40} className="hm-rail-q" />
         <span className="ico px-frame" aria-hidden>
           <Icon name={open ? "unlock" : "lock"} />
         </span>
@@ -601,7 +617,6 @@ function Rail({ data, genesis }: { data?: HomeData; genesis?: Collection }) {
 
 function PartnerRow({ col, now }: { col: Collection; now: number }) {
   const s = mintState(col, BigInt(now));
-  const pct = pctOf(col.totalMinted, col.maxSupply);
   return (
     <a className="hm-drop" href={`#${colLink(col.address)}`}>
       <span className="hm-drop-art px-frame">
@@ -628,7 +643,7 @@ function PartnerRow({ col, now }: { col: Collection; now: number }) {
         ) : (
           <span className="hm-drop-prog">
             <Progress value={Number(col.totalMinted)} max={Number(col.maxSupply)} variant="thin" label={`${col.name} minted`} />
-            <span className="num">{Math.round(pct)}%</span>
+            <span className="num">{mintedPct(col.totalMinted, col.maxSupply)}</span>
           </span>
         )}
       </span>
@@ -643,7 +658,7 @@ function PreLaunchRail({ data, genesis }: { data: HomeData; genesis?: Collection
   const genesisDone = gs === "soldout" || gs === "ended";
   const listOpen = (gate?.allowlist.length ?? 0) > 0;
   const steps: { label: string; sub: string; state: "done" | "now" | "next" | "later" }[] = [
-    { label: "Genesis mint", sub: "The house collection mints here first.", state: genesisDone ? "done" : gs === "live" ? "now" : "next" },
+    { label: "Genesis mint", sub: "The house collection mints here before partner launches.", state: genesisDone ? "done" : gs === "live" ? "now" : "next" },
     { label: "Creator list", sub: "Allowlisted partners launch their drops.", state: listOpen ? "now" : genesisDone ? "next" : "later" },
     { label: "Open to everyone", sub: "Any wallet can launch a collection.", state: gate?.launchesOpen ? "done" : "later" },
   ];
@@ -816,7 +831,7 @@ function MarketSection({ data, query }: { data?: HomeData; query: string }) {
   );
 }
 
-// ---------------------------------------------------------------- minting now
+// ---------------------------------------------------------------- drops (live, then opening soon)
 
 function MintingNow({ data }: { data?: HomeData }) {
   const drops = useMemo(() => {
@@ -829,7 +844,7 @@ function MintingNow({ data }: { data?: HomeData }) {
   if (data && drops.length === 0) return null;
   return (
     <section className="section" aria-labelledby="hm-minting">
-      <SectionHead id="hm-minting" kicker={<Kicker tone="aurora">Launchpad</Kicker>} title="Minting now" />
+      <SectionHead id="hm-minting" kicker={<Kicker tone="aurora">Launchpad</Kicker>} title="Drops" />
       <div className="hm-drops">
         {!data
           ? [0, 1, 2, 3].map((i) => (

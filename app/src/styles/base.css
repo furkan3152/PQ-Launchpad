@@ -12,6 +12,12 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   font-feature-settings: "cv11", "ss01";
+  /* Pixelify Sans joins "fi" into a glyph that reads as "A"; no ligatures anywhere */
+  font-variant-ligatures: none;
+}
+:where(h1, h2, h3, h4, h5, .btn, .tab, nav a, .kicker, .modal-title, [class*="t-brand"], .h-lg, .h-md) {
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "clig" 0, "calt" 0;
 }
 /* the pixel Antarctica backdrop is drawn by <Backdrop/> (components/Backdrop.tsx, styles in layout.css) */
 img, svg, video, canvas { display: block; max-width: 100%; }

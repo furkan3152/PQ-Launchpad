@@ -9,7 +9,7 @@ horizontally (320 px wide) and are scaled by whole numbers in CSS.
   bg-aurora.png     320x48   faint aurora curtain, repeat-x, drifts slowly
   bg-mountains.png  320x84   far ridges, a small iceberg and the ice shelf, repeat-x
   icicles.png       48x8     icicles under the header frame, repeat-x at 2x
-  hero.png          the X banner with the violet sky bands recoloured to night blues
+  (hero.png and the collection banners come from make_ui_banners.py)
 
 Run: python3 brand/src/make_ui_backdrop.py
 """
@@ -181,31 +181,12 @@ def icicles():
     return im
 
 
-def recolour_hero():
-    """X banner with the violet sky bands and violet aurora swapped for night blues."""
-    src = os.path.join(q.BRAND, "logo", "x-banner-1500x500.png")
-    im = Image.open(src).convert("RGB")
-    swap = {
-        q.PAL["s2"]: (16, 26, 66),
-        q.PAL["s3"]: (24, 40, 92),
-        q.PAL["a3"]: q.PAL["a2"],
-    }
-    px = im.load()
-    for y in range(im.height):
-        for x in range(im.width):
-            c = px[x, y]
-            if c in swap:
-                px[x, y] = swap[c]
-    return im
-
-
 def main():
     os.makedirs(OUT, exist_ok=True)
     q.save_png(sky_tile(), os.path.join(OUT, "bg-sky.png"))
     q.save_png(aurora_strip(), os.path.join(OUT, "bg-aurora.png"))
     q.save_png(mountains_strip(), os.path.join(OUT, "bg-mountains.png"))
     q.save_png(icicles(), os.path.join(OUT, "icicles.png"))
-    q.save_png(recolour_hero(), os.path.join(ROOT, "app", "public", "hero.png"))
     base = lum(BASE)
     for name, c in (("star hi", STAR_HI), ("ridge snow", RIDGE_NEAR_SNOW), ("shelf top", SHELF_TOP), ("aurora", AUR_G)):
         print("%-11s contrast vs base %.2f:1" % (name, (lum(c) + 0.05) / (base + 0.05)))

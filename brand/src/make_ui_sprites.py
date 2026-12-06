@@ -15,6 +15,10 @@ match QELVIN_POSES in app/src/components/Qelvin.tsx.
   celebrate  8 frames  jump + snow and confetti burst (success)
   sad        4 frames  eyes down, sweat drop (errors)
 
+The UI sprites wear the gold scarf: the violet scarf keys (P, p) and the violet
+confetti (a3) are swapped for gold (Y, y) and orange (O) via UI_REMAP when the
+sheets are written, so the app shows no violet outside NFT art.
+
 Run: python3 brand/src/make_ui_sprites.py  (also writes a 6x preview sheet to brand/mascot/)
 """
 import math
@@ -144,9 +148,24 @@ def poses():
     return seq
 
 
+# violet -> UI accent colours (the scarf becomes gold, violet confetti becomes orange)
+UI_REMAP = {"P": "Y", "p": "y", "a3": "O"}
+
+
+def ui_colours(im):
+    swap = {q.PAL[a]: q.PAL[b] for a, b in UI_REMAP.items()}
+    px = im.load()
+    for y in range(im.height):
+        for x in range(im.width):
+            r, g, b, a = px[x, y]
+            if a and (r, g, b) in swap:
+                px[x, y] = swap[(r, g, b)] + (a,)
+    return im
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
-    seq = poses()
+    seq = {k: [ui_colours(f) for f in v] for k, v in poses().items()}
     for name, frames in seq.items():
         sheet = Image.new("RGBA", (F * len(frames), F), (0, 0, 0, 0))
         for i, f in enumerate(frames):

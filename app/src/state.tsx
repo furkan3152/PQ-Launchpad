@@ -26,6 +26,8 @@ export interface Toast {
   txs: Hex[];
   /** Whether this toast tracks a transaction (false for plain notices). */
   tx: boolean;
+  /** Actions stay silent until they send a transaction (or fail): no toast for a plain wallet connect. */
+  hidden?: boolean;
   retry?: () => void;
 }
 
@@ -139,22 +141,31 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const id = nextId.current++;
       setMessage(null);
       setBusy(label);
-      setToasts((ts) => [...ts, { id, kind: "pending", title: label, detail: null, phase: "prepare", txs: [], tx: false }]);
-      const off = onTx((e) =>
+      setToasts((ts) => [...ts, { id, kind: "pending", title: label, detail: null, phase: "prepare", txs: [], tx: false, hidden: true }]);
+      let sawTx = false;
+      const off = onTx((e) => {
+        sawTx = true;
         patch(id, (t) =>
           e.phase === "wallet"
-            ? { phase: "wallet", tx: true, detail: "Confirm in your wallet" }
-            : { phase: "submitted", tx: true, txs: [...t.txs, e.hash], detail: "Waiting for confirmation" },
-        ),
-      );
+            ? { phase: "wallet", tx: true, hidden: false, detail: "Confirm in your wallet" }
+            : { phase: "submitted", tx: true, hidden: false, txs: [...t.txs, e.hash], detail: "Waiting for confirmation" },
+        );
+      });
+      // long PQ work before the wallet step (signing, key building) still gets a toast after a beat
+      const reveal = window.setTimeout(() => patch(id, { hidden: false }), 1500);
       try {
         await fn((s) => {
           setBusy(`${label}: ${s}`);
           patch(id, (t) => ({ detail: s.replace(/…$/, ""), phase: t.phase === "submitted" && !/wallet/i.test(s) ? "submitted" : "prepare" }));
         });
         setMessage({ kind: "ok", text: `${label}: done` });
-        patch(id, (t) => ({ kind: "ok", phase: "confirmed", detail: t.tx ? "Confirmed on-chain" : "Done" }));
-        autoDismiss(id);
+        if (sawTx) {
+          patch(id, { kind: "ok", phase: "confirmed", detail: "Confirmed on-chain", hidden: false });
+          autoDismiss(id);
+        } else {
+          // no transaction (wallet connect, key unlock): the UI itself shows the result
+          dismissToast(id);
+        }
         setVersion((v) => v + 1);
         return true;
       } catch (e) {
@@ -162,6 +173,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setMessage({ kind: "err", text: `${label}: ${text}` });
         patch(id, {
           kind: "err",
+          hidden: false,
           detail: text,
           retry: () => {
             dismissToast(id);
@@ -170,6 +182,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         });
         return false;
       } finally {
+        window.clearTimeout(reveal);
         off();
         setBusy(null);
       }
