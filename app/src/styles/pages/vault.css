@@ -100,6 +100,8 @@
 .vo-unlock ~ .vo-recover { max-width: 720px; }
 .vo-recover > .panel { width: 100%; animation: page-in var(--dur-4) var(--ease-out) both; }
 .vo-recover-link { display: inline-flex; align-items: center; gap: var(--s-2); padding: 10px 14px; border: 0; border-radius: var(--r-md); background: none; color: var(--text-2); font-weight: 600; font-size: var(--fs-14); cursor: pointer; }
+.vo-body h2:focus { outline: none; }
+.vo-recover-link .i { flex: none; }
 .vo-recover-link:hover { background: var(--fill-1); color: var(--text); }
 
 /* ------------------------------------------------------------ header */
@@ -212,6 +214,8 @@
   .vo-fields, .vs-rgrid { grid-template-columns: minmax(0, 1fr); }
   .vo-code { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .vo-actions .btn { flex: 1 1 auto; }
+  .vo-recover { justify-content: flex-start; }
+  .vo-recover-link { text-align: left; }
   .vh-id { gap: var(--s-4); }
   .vh-avatar { width: 72px; height: 72px; border-radius: var(--r-lg); }
   .vh-avatar img[width="88"] { width: 64px; height: 64px; }

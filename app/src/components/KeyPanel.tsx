@@ -302,6 +302,19 @@ function CreateAccount({ importButton, importNote }: { importButton: ReactNode; 
 
   const stage = progress !== null ? 2 : recovery ? 1 : 0;
 
+  // Move focus to the new step so keyboard and screen reader users follow along.
+  const body = useRef<HTMLDivElement & HTMLFormElement>(null);
+  const firstStage = useRef(true);
+  useEffect(() => {
+    if (firstStage.current) {
+      firstStage.current = false;
+      return;
+    }
+    const el = body.current;
+    if (!el) return;
+    (el.querySelector<HTMLElement>(stage === 0 ? "input" : "h2") ?? el).focus({ preventScroll: false });
+  }, [stage]);
+
   return (
     <div className="vo-create">
       <section className="panel glass vo-main rise" aria-labelledby="vo-create-h">
@@ -317,7 +330,7 @@ function CreateAccount({ importButton, importNote }: { importButton: ReactNode; 
         </div>
 
         <ol className="vo-steps" aria-label="Setup steps">
-          {["Choose a password", "Save your recovery code", "Open the account"].map((label, i) => {
+          {["Set a password", "Save recovery code", "Open the account"].map((label, i) => {
             const state = i < stage ? "done" : i === stage ? "now" : "";
             return (
               <li key={label} className={state} aria-current={state === "now" ? "step" : undefined}>
@@ -339,6 +352,7 @@ function CreateAccount({ importButton, importNote }: { importButton: ReactNode; 
 
         {stage === 0 && (
           <form
+            ref={body}
             className="vo-body"
             onSubmit={(e) => {
               e.preventDefault();
@@ -393,8 +407,10 @@ function CreateAccount({ importButton, importNote }: { importButton: ReactNode; 
         )}
 
         {stage === 1 && recovery && (
-          <div className="vo-body">
-            <h2 className="h-sm">Your recovery code</h2>
+          <div className="vo-body" ref={body}>
+            <h2 className="h-sm" tabIndex={-1}>
+              Your recovery code
+            </h2>
             <p className="small muted">
               Write this down on paper and keep it offline. It is shown <b>once</b> and is not stored anywhere. If you lose your wallet or
               this key, the code moves the account to a new wallet and key. The move takes effect after a waiting period, during which
@@ -428,8 +444,10 @@ function CreateAccount({ importButton, importNote }: { importButton: ReactNode; 
         )}
 
         {stage === 2 && (
-          <div className="vo-body">
-            <h2 className="h-sm">Opening your account</h2>
+          <div className="vo-body" ref={body}>
+            <h2 className="h-sm" tabIndex={-1}>
+              Opening your account
+            </h2>
             <ol className="vo-progress" aria-label="Progress">
               {CREATE_STEPS.map((s, i) => {
                 const state = i < progress! ? "done" : i === progress ? "now" : "";
