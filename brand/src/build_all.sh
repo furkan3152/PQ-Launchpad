@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 python3 make_mascot.py
 python3 make_logo.py
+python3 make_identity.py
 python3 make_hello.py
 python3 make_tech.py
 echo "brand assets written to $(cd .. && pwd)"

@@ -1,6 +1,6 @@
 # Qwaddle marka varlıkları
 
-Tüm görseller piksel sanatıdır ve `src/` içindeki Python betikleriyle kodla çizilir (Pillow + ffmpeg). Harici görsel veya font yoktur; 5x7 piksel font ve QWADDLE yazı tipi de kodda tanımlıdır.
+Tüm görseller piksel sanatıdır ve `src/` içindeki Python betikleriyle (logo ve X görselleri: `src/make_identity.py`) kodla çizilir (Pillow + ffmpeg). Harici görsel veya font yoktur; 5x7 piksel font ve QWADDLE yazı tipi de kodda tanımlıdır.
 
 ```
 bash brand/src/build_all.sh
@@ -14,10 +14,16 @@ Ayrıntılar, palet ve kullanım kuralları: [`mascot/README.md`](mascot/README.
 ### `logo/`
 | Dosya | Boyut | Not |
 |---|---|---|
+| `qwaddle-mark-native.png` | 44x47 native | Ana logo "Vault Crest": altıgen buz kasası, içinde Qelvin, alt kenarda kilit kadranı. Şeffaf |
+| `qwaddle-mark-64/128/256/512/1024.png` | kare | Aynı logo, 64x64 şeffaf tuval üzerinde ortalanmış; x1/x2/x4/x8/x16 nearest-neighbor |
+| `qwaddle-lockup-horizontal-4x.png` | 736x180 | Yatay lockup: logo + QWADDLE wordmark, şeffaf |
+| `favicon-16.png`, `favicon-32.png` | 16x16, 32x32 | Logonun küçük boyut için ayrı çizilmiş hâli (16 native, 32 = x2) |
 | `qwaddle-wordmark-1x/2x/4x/8x/16x.png` | 68x15 native | Şeffaf piksel wordmark |
-| `qwaddle-lockup-4x.png`, `-8x.png` | | Qelvin + wordmark, şeffaf |
-| `x-avatar-400.png` | 400x400 | X profil fotoğrafı (Qelvin'in başı) |
-| `x-banner-1500x500.png` | 1500x500 | X kapak görseli. İçerik sağda ve ortada; sol alt köşe profil fotoğrafına bırakıldı |
+| `qwaddle-lockup-4x.png`, `-8x.png` | | Qelvin (tam boy) + wordmark, şeffaf |
+| `x-avatar-400.png` | 400x400 | X profil fotoğrafı: gece gökyüzü ışıması üstünde Vault Crest (50x50 native, x8). Daire kırpmaya göre ortalı |
+| `x-banner-1500x500.png` | 1500x500 | X kapak görseli (375x125 native, x4): solda logo, sağda wordmark + metin, altta LMS hash zinciri. Sol alt köşe profil fotoğrafına bırakıldı |
+
+X profil seti (bio, isim, yükleme adımları, kullanım kuralları): [`x-profil.md`](x-profil.md).
 
 ### `animations/`
 | Dosya | Özellik |
