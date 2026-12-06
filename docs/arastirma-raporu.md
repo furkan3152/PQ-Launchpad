@@ -1,5 +1,7 @@
 # PQ Launchpad — Araştırma Raporu
 
+> **Güncelleme:** Ağ seçimi, kurucunun ağırlıklarıyla (ağ gücü %60, zorluk+yenilikçilik %20, geliştirici avantajları %20) yeniden puanlandı. Güncel ağ önerisi için bkz. [ag-puanlamasi.md](ag-puanlamasi.md). Bu belgedeki §1 ve §4 ağ önerisi (Arc öncelikli) o puanlamadan önceye aittir.
+
 *Tarih: 2026-12-06. Kapsam: ürün tipi (NFT mi token mı), ağ seçimi, hibrit PQ modeli, mimari, güvenlik ve yol haritası. Doğrulanamayan bilgiler **[DOĞRULANMADI]** olarak işaretlendi. Kaynaklar birbiriyle çeliştiğinde her iki taraf da yazıldı.*
 
 ---
