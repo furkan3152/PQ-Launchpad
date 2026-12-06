@@ -17,6 +17,7 @@ import {
   Callout,
   CollectionAvatar,
   CollectionImg,
+  Celebrate,
   CollectionName,
   EmptyState,
   Icon,
@@ -174,14 +175,14 @@ function HeroSkeleton() {
         <Skeleton w="70%" h={44} style={{ marginTop: 18 }} />
         <Skeleton w="55%" h={14} style={{ marginTop: 14 }} />
         <Skeleton w="85%" h={14} style={{ marginTop: 14 }} />
-        <div className="hm-mintbox panel glass">
+        <div className="hm-mintbox panel">
           <div className="row loose">
             <Skeleton w={80} h={30} />
             <Skeleton w={100} h={30} />
             <Skeleton w={60} h={30} />
           </div>
           <Skeleton h={8} style={{ margin: "18px 0" }} />
-          <Skeleton h={48} radius={12} />
+          <Skeleton h={48} radius={0} />
         </div>
       </div>
     </div>
@@ -206,18 +207,26 @@ function Hero({ col, data }: { col: Collection; data: HomeData }) {
   const state = mintState(col, BigInt(data.now));
   const pct = pctOf(col.totalMinted, col.maxSupply);
   const recent = recentMints(data.acts, col.address, 5);
+  const [party, setParty] = useState<{ key: number; n: number } | null>(null);
+  useEffect(() => {
+    if (!party) return;
+    const id = window.setTimeout(() => setParty(null), 7000);
+    return () => window.clearTimeout(id);
+  }, [party]);
+  const onMinted = (n: number) => setParty((p) => ({ key: (p?.key ?? 0) + 1, n }));
 
   return (
     <>
-      <article className="hm-hero rise" ref={heroRef} aria-labelledby="hm-hero-title">
+      <article className="hm-hero px-frame rise" ref={heroRef} aria-labelledby="hm-hero-title">
         <div className="hm-hero-bg hero-in" aria-hidden />
         {!reduce && <div className={`aurora hm-hero-aurora ${heroVisible ? "" : "paused"}`} aria-hidden />}
         <div className="hm-hero-shade" aria-hidden />
+        <IcePeek paused={!heroVisible} />
         <div className="hm-hero-status">
           <HeroBadge col={col} now={data.now} />
         </div>
         <div className="hm-hero-content">
-          <Kicker tone="violet">Official collection</Kicker>
+          <Kicker tone="gold">Official collection</Kicker>
           <h1 id="hm-hero-title" className="t-brand-xl hm-hero-title">
             <Link to={colLink(col.address)}>{col.name}</Link>
           </h1>
@@ -237,7 +246,7 @@ function Hero({ col, data }: { col: Collection; data: HomeData }) {
           </div>
           {col.description && <p className="hm-hero-desc">{col.description}</p>}
 
-          <div className="hm-mintbox panel glass" ref={boxRef}>
+          <div className="hm-mintbox panel" ref={boxRef}>
             {state === "soldout" || state === "ended" ? (
               <SoldOutBox col={col} row={row} state={state} />
             ) : (
@@ -254,11 +263,14 @@ function Hero({ col, data }: { col: Collection; data: HomeData }) {
                       <b className="num">{pct.toFixed(1)}%</b> minted
                     </span>
                   </div>
-                  <Progress value={Number(col.totalMinted)} max={Number(col.maxSupply)} label={`${col.name} minted`} />
+                  <div className="hm-prog">
+                    <Progress value={Number(col.totalMinted)} max={Number(col.maxSupply)} label={`${col.name} minted`} />
+                  </div>
                 </div>
-                <MintControls col={col} state={state} showView />
+                <MintControls col={col} state={state} showView onMinted={onMinted} />
               </>
             )}
+            {party && <MintParty key={party.key} n={party.n} name={col.name} onClose={() => setParty(null)} />}
           </div>
         </div>
         {recent.length > 0 && <JustMinted col={col} ids={recent} />}
@@ -266,7 +278,7 @@ function Hero({ col, data }: { col: Collection; data: HomeData }) {
 
       {state === "live" && (
         <>
-          <div className={`hm-mbar ${boxVisible ? "" : "on"}`} aria-hidden={boxVisible}>
+          <div className={`hm-mbar px-frame ${boxVisible ? "" : "on"}`} aria-hidden={boxVisible}>
             <div className="grow">
               <div className="hm-mbar-price">{priceText(col.price)}</div>
               <div className="hm-mbar-sub">
@@ -284,7 +296,7 @@ function Hero({ col, data }: { col: Collection; data: HomeData }) {
                 <Stat label="Minted" value={`${fmtInt(col.totalMinted)} / ${fmtInt(col.maxSupply)}`} size="sm" />
               </div>
               <Progress value={Number(col.totalMinted)} max={Number(col.maxSupply)} label={`${col.name} minted`} variant="thin" />
-              <MintControls col={col} state={state} onDone={() => setSheet(false)} />
+              <MintControls col={col} state={state} onDone={() => setSheet(false)} onMinted={onMinted} />
               <p className="hint">Minted straight into your vault.</p>
             </div>
           </Sheet>
@@ -312,7 +324,19 @@ function SoldOutBox({ col, row, state }: { col: Collection; row?: MarketRow; sta
 }
 
 /** Quantity stepper + mint button; walks the visitor through wallet and vault key first. */
-function MintControls({ col, state, showView, onDone }: { col: Collection; state: ReturnType<typeof mintState>; showView?: boolean; onDone?: () => void }) {
+function MintControls({
+  col,
+  state,
+  showView,
+  onDone,
+  onMinted,
+}: {
+  col: Collection;
+  state: ReturnType<typeof mintState>;
+  showView?: boolean;
+  onDone?: () => void;
+  onMinted?: (n: number) => void;
+}) {
   const { chain, session, run, connectWallet, busy, version } = useApp();
   const [qty, setQty] = useState(1);
   const { data: mine } = useLoad(() => (chain ? mintedBy(chain, col.address, chain.account) : null), [chain, col.address, version]);
@@ -362,6 +386,7 @@ function MintControls({ col, state, showView, onDone }: { col: Collection; state
           if (ok) {
             setQty(1);
             onDone?.();
+            onMinted?.(q);
           }
         }}
       >
@@ -390,6 +415,92 @@ function MintControls({ col, state, showView, onDone }: { col: Collection; state
   );
 }
 
+/**
+ * Pixel ice hole drawn as one SVG of 1-pixel rects (2 CSS px per pixel, the same
+ * scale as an 80px Qelvin). `back` is the whole hole, `front` only the near rim
+ * that Qelvin's body dips behind.
+ */
+const HOLE_W = 44;
+const HOLE_H = 12;
+function holeRects(front: boolean) {
+  const out: { x: number; y: number; w: number; c: string }[] = [];
+  const cy = (HOLE_H - 1) / 2;
+  const seg = (x: number, y: number, w: number, c: string) => w > 0 && out.push({ x, y, w, c });
+  for (let y = 0; y < HOLE_H; y++) {
+    const dy = (y - cy) / (HOLE_H / 2);
+    const half = Math.round((HOLE_W / 2) * Math.sqrt(Math.max(0, 1 - dy * dy)));
+    if (half <= 0) continue;
+    const iy = (y - cy) / (HOLE_H / 2 - 2);
+    const ih = Math.abs(iy) < 1 ? Math.round((HOLE_W / 2 - 4) * Math.sqrt(1 - iy * iy)) : 0;
+    const lower = y > cy;
+    const rim = lower ? "var(--px-w)" : "var(--px-W)";
+    const x0 = HOLE_W / 2 - half;
+    if (front) {
+      // near rim only: the lower half of the ring, drawn over Qelvin's body
+      if (!lower) continue;
+      seg(x0, y, half - ih, rim);
+      seg(HOLE_W / 2 + ih, y, half - ih, rim);
+      if (y === HOLE_H - 1 && ih === 0) seg(x0 + 3, y, half * 2 - 6, "var(--px-b)");
+      continue;
+    }
+    seg(x0, y, half * 2, rim);
+    if (ih > 0) seg(HOLE_W / 2 - ih, y, ih * 2, y < cy ? "var(--px-N)" : "var(--px-K)");
+  }
+  return out;
+}
+const HOLE_BACK = holeRects(false);
+const HOLE_FRONT = holeRects(true);
+
+function Hole({ front }: { front?: boolean }) {
+  const rects = front ? HOLE_FRONT : HOLE_BACK;
+  return (
+    <svg className={front ? "hm-hole-front" : "hm-hole-back"} viewBox={`0 0 ${HOLE_W} ${HOLE_H}`} shapeRendering="crispEdges" aria-hidden>
+      {rects.map((r, i) => (
+        <rect key={i} x={r.x} y={r.y} width={r.w} height={1} fill={r.c} />
+      ))}
+    </svg>
+  );
+}
+
+/** Qelvin pops out of an ice hole in the hero floor, waves, and ducks back in. Static peek under reduced motion. */
+function IcePeek({ paused }: { paused?: boolean }) {
+  return (
+    <div className={`hm-peek ${paused ? "paused" : ""}`} aria-hidden>
+      <Hole />
+      <div className="hm-peek-well">
+        <div className="hm-peek-pop">
+          <Qelvin pose="wave" size={80} />
+        </div>
+      </div>
+      <Hole front />
+      <i className="hm-peek-splash" />
+    </div>
+  );
+}
+
+/** Shown in the mint box right after a successful mint: a snow burst and a jumping Qelvin. */
+function MintParty({ n, name, onClose }: { n: number; name: string; onClose: () => void }) {
+  return (
+    <div className="hm-party" role="status">
+      <Celebrate qelvin size={80} />
+      <div className="hm-party-txt">
+        <b>
+          Minted {n} {name}
+        </b>
+        <span>{n === 1 ? "It is" : "They are"} in your vault now.</span>
+        <div className="row tight">
+          <ButtonLink to="/me" variant="primary" size="sm" iconRight="arrow">
+            Open your vault
+          </ButtonLink>
+          <Button size="sm" variant="ghost" onClick={onClose}>
+            Close
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** Last five Genesis mints from vault events; new arrivals dissolve in. */
 function JustMinted({ col, ids }: { col: Collection; ids: bigint[] }) {
   const seen = useRef<Set<string> | null>(null);
@@ -399,12 +510,12 @@ function JustMinted({ col, ids }: { col: Collection; ids: bigint[] }) {
     seen.current = new Set(ids.map(String));
   });
   return (
-    <div className="hm-recent panel glass" aria-label="Just minted">
+    <div className="hm-recent panel" aria-label="Just minted">
       <span className="hm-recent-label">Just minted</span>
       <ul className="hm-recent-stack">
         {[...ids].reverse().map((id, i) => (
           <li key={String(id)} className={fresh.has(String(id)) ? "just-minted" : ""} style={{ animationDelay: first ? `${i * 90}ms` : undefined }}>
-            <a href={`#${itemLink(col.address, id)}`} title={`${col.name} #${id}`}>
+            <a className="px-frame" href={`#${itemLink(col.address, id)}`} title={`${col.name} #${id}`}>
               <TokenImg col={col} id={id} />
             </a>
           </li>
@@ -468,8 +579,8 @@ function Rail({ data, genesis }: { data?: HomeData; genesis?: Collection }) {
           ))}
         </ul>
       )}
-      <div className="hm-rail-note">
-        <span className="ico" aria-hidden>
+      <div className="hm-rail-note px-frame">
+        <span className="ico px-frame" aria-hidden>
           <Icon name={open ? "unlock" : "lock"} />
         </span>
         <span>
@@ -493,7 +604,7 @@ function PartnerRow({ col, now }: { col: Collection; now: number }) {
   const pct = pctOf(col.totalMinted, col.maxSupply);
   return (
     <a className="hm-drop" href={`#${colLink(col.address)}`}>
-      <span className="hm-drop-art">
+      <span className="hm-drop-art px-frame">
         <CollectionImg col={col} />
       </span>
       <span className="grow">
@@ -545,7 +656,12 @@ function PreLaunchRail({ data, genesis }: { data: HomeData; genesis?: Collection
         </h2>
       </div>
       <div className="hm-pre-hero">
-        <Qelvin pose="idle" size={72} bob />
+        <span className="hm-pre-q">
+          <Qelvin pose="think" size={80} />
+          <span className="hm-bubble px-frame" aria-hidden>
+            soon
+          </span>
+        </span>
         <div>
           <h3 className="t-brand-md">Community drops open after Genesis</h3>
           <p>Partner collections will show up here as they launch.</p>
@@ -554,7 +670,7 @@ function PreLaunchRail({ data, genesis }: { data: HomeData; genesis?: Collection
       <ol className="hm-steps">
         {steps.map((s, i) => (
           <li key={s.label} className={`is-${s.state}`}>
-            <span className="n" aria-hidden>
+            <span className="n px-frame" aria-hidden>
               {s.state === "done" ? <Icon name="check" size="sm" /> : i + 1}
             </span>
             <span className="grow">
@@ -565,7 +681,7 @@ function PreLaunchRail({ data, genesis }: { data: HomeData; genesis?: Collection
           </li>
         ))}
       </ol>
-      <div className="hm-pre-stats">
+      <div className="hm-pre-stats px-frame">
         <Stat size="sm" label="Owners" value={row ? fmtInt(row.owners) : "—"} />
         <Stat size="sm" label="Floor" value={row?.floor != null ? eth(row.floor) : "—"} unit={row?.floor != null ? "ETH" : undefined} />
         <Stat size="sm" label="Listed" value={row ? fmtInt(row.listed) : "—"} />
@@ -717,7 +833,7 @@ function MintingNow({ data }: { data?: HomeData }) {
       <div className="hm-drops">
         {!data
           ? [0, 1, 2, 3].map((i) => (
-              <div className="hm-dcard" key={i} aria-hidden>
+              <div className="hm-dcard px-frame" key={i} aria-hidden>
                 <Skeleton h={150} radius={0} />
                 <div className="hm-dcard-bd stack tight">
                   <Skeleton w="55%" h={16} />
@@ -736,13 +852,13 @@ function DropCard({ col, data, index }: { col: Collection; data: HomeData; index
   const s = mintState(col, BigInt(data.now));
   const ids = recentMints(data.acts, col.address, 3);
   return (
-    <a className="hm-dcard rise" style={riseStyle(index)} href={`#${colLink(col.address)}`}>
+    <a className="hm-dcard px-frame rise" style={riseStyle(index)} href={`#${colLink(col.address)}`}>
       <div className={`hm-dcard-cov ${ids.length >= 3 ? "tiles" : "single"}`}>
         {ids.length >= 3 ? (
           ids.map((id) => <TokenImg key={String(id)} col={col} id={id} />)
         ) : (
           <>
-            <span className="hm-dcard-blur" aria-hidden>
+            <span className="hm-dcard-tile" aria-hidden>
               <CollectionImg col={col} />
             </span>
             <span className="hm-dcard-one">
@@ -791,7 +907,7 @@ function FreshlyListed({ data, genesis }: { data?: HomeData; genesis?: Collectio
     <section className="section" aria-labelledby="hm-fresh">
       <SectionHead
         id="hm-fresh"
-        kicker={useGenesis ? <Kicker tone="violet">{genesis!.name}</Kicker> : <Kicker>Marketplace</Kicker>}
+        kicker={useGenesis ? <Kicker tone="gold">{genesis!.name}</Kicker> : <Kicker>Marketplace</Kicker>}
         title="Freshly listed"
         actions={
           genesis && (
@@ -809,7 +925,7 @@ function FreshlyListed({ data, genesis }: { data?: HomeData; genesis?: Collectio
         </div>
       ) : items.length === 0 ? (
         <div className="panel">
-          <EmptyState compact title="No listings yet" pose="happy" action={genesis && <ButtonLink to={colLink(genesis.address)} variant="secondary" size="sm">Browse {genesis.name}</ButtonLink>}>
+          <EmptyState compact title="No listings yet" pose="think" action={genesis && <ButtonLink to={colLink(genesis.address)} variant="secondary" size="sm">Browse {genesis.name}</ButtonLink>}>
             Items listed for sale show up here.
           </EmptyState>
         </div>
@@ -846,8 +962,13 @@ function VaultBand() {
   ];
   return (
     <section className="section hm-band panel" aria-labelledby="hm-band">
+      <span className="hm-band-ice" aria-hidden />
       <div className="hm-band-intro">
-        <Qelvin pose="shield" size={112} bob />
+        <div className="hm-band-guard" aria-hidden>
+          <span className="hm-bubble px-frame">wallet + key</span>
+          <Qelvin pose="shield" size={120} />
+          <span className="hm-band-floe" />
+        </div>
         <div className="stack tight">
           <Kicker tone="aurora">Your vault</Kicker>
           <h2 id="hm-band" className="h-md">
@@ -863,8 +984,8 @@ function VaultBand() {
       </div>
       <ol className="hm-band-steps">
         {steps.map((s, i) => (
-          <li key={s.title}>
-            <span className="n" aria-hidden>
+          <li key={s.title} className="px-frame">
+            <span className="n px-frame" aria-hidden>
               {i + 1}
             </span>
             <div>
@@ -914,7 +1035,7 @@ function SearchResults({ data, query }: { data: HomeData; query: string }) {
             <ul className="hm-search-cols">
               {cols.slice(0, 6).map((c) => (
                 <li key={c.address}>
-                  <a className="hm-search-col" href={`#${colLink(c.address)}`}>
+                  <a className="hm-search-col px-frame" href={`#${colLink(c.address)}`}>
                     <CollectionAvatar col={c} size={40} />
                     <span className="grow">
                       <CollectionName col={c} />

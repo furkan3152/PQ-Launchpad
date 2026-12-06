@@ -26,18 +26,20 @@ import {
   Button,
   ButtonLink,
   Chip,
+  Celebrate,
   CollectionImg,
   CopyAddress,
   EmptyState,
   Icon,
   IconButton,
   Input,
+  Loading,
   NftCard,
   NftCardSkeleton,
   OfficialBadge,
   Progress,
+  Qelvin,
   RankChip,
-  Seal,
   Seg,
   Select,
   Sheet,
@@ -189,6 +191,7 @@ function CollectionView({ data, tab }: { data: PageData; tab: "items" | "activit
           </div>
         </>
       )}
+      {showMint && <MintMobile col={col} state={state} />}
     </div>
   );
 }
@@ -237,12 +240,11 @@ function Identity({ col, state }: { col: Collection; state: ReturnType<typeof mi
   }, [col.description, more]);
   return (
     <div className="cp-ident rise">
-      <div className="cp-avatar">
+      <div className={`cp-avatar px-frame ${col.official ? "is-official" : ""}`}>
         <CollectionImg col={col} />
       </div>
       <div className="cp-nameline">
         <h1 className="t-brand-lg">{col.name}</h1>
-        {col.official && <Seal kind="official" size="lg" />}
         {col.official && <OfficialBadge />}
         {state !== "live" && state !== "soon" && <StatusPill state={state} />}
       </div>
@@ -309,6 +311,7 @@ function MintBody({ col, state, onDone }: { col: Collection; state: "live" | "so
   const info = useMintInfo(col);
   const [qty, setQty] = useState(1);
   const [pending, setPending] = useState(false);
+  const [minted, setMinted] = useState<{ n: number; at: number } | null>(null);
   const left = col.maxSupply - col.totalMinted;
   const walletLeft = info?.mine != null ? col.maxPerWallet - info.mine : col.maxPerWallet;
   let cap = left < walletLeft ? left : walletLeft;
@@ -323,7 +326,7 @@ function MintBody({ col, state, onDone }: { col: Collection; state: "live" | "so
     setPending(true);
     const ok = await run(`Mint ${q} × ${col.name}`, () => mint(chain, col.address, BigInt(q), session.accountId, total));
     setPending(false);
-    if (ok) onDone?.();
+    if (ok) setMinted({ n: q, at: Date.now() });
   };
 
   return (
@@ -349,7 +352,33 @@ function MintBody({ col, state, onDone }: { col: Collection; state: "live" | "so
           <b className="tx">{pct.toFixed(1)}%</b>,
         ]}
       />
-      {state === "live" && (
+      {state === "live" && minted && (
+        <div className="cp-minted" role="status">
+          <Celebrate key={minted.at} qelvin size={80} />
+          <div className="cp-minted-t">
+            <b>
+              Minted {minted.n} {minted.n === 1 ? "item" : "items"}
+            </b>
+            <span>Sealed into your vault. They join the grid as soon as the block is read.</span>
+            <div className="row tight">
+              <ButtonLink to="/me" size="sm">
+                Open vault
+              </ButtonLink>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setMinted(null);
+                  onDone?.();
+                }}
+              >
+                {onDone ? "Done" : "Mint more"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+      {state === "live" && !minted && (
         <div className="cp-mint-act">
           <StepperQty value={q} max={max} onChange={setQty} disabled={max === 0} />
           {!chain ? (
@@ -404,14 +433,25 @@ function StepperQty({ value, max, onChange, disabled }: { value: number; max: nu
 }
 
 function MintBox({ col, state }: { col: Collection; state: "live" | "soon" }) {
+  return (
+    <aside className={`cp-mint panel rise ${col.official ? "is-official" : ""}`} style={{ ["--i" as string]: 2 }} aria-label="Mint">
+      <Qelvin pose={state === "live" ? "idle" : "sleep"} size={80} className="cp-mint-q" />
+      <MintBody col={col} state={state} />
+    </aside>
+  );
+}
+
+/**
+ * Phone mint: sticky bar above the tab bar plus a sheet. Rendered outside .cp-head,
+ * whose z-index would otherwise keep the fixed bar under the sticky toolbar.
+ */
+function MintMobile({ col, state }: { col: Collection; state: "live" | "soon" }) {
   const [sheet, setSheet] = useState(false);
   return (
     <>
-      <aside className="cp-mint panel glass rise" style={{ ["--i" as string]: 2 }} aria-label="Mint">
-        <MintBody col={col} state={state} />
-      </aside>
       {state === "live" && (
         <div className="cp-mintbar show-m">
+          <Qelvin pose="idle" size={40} />
           <div className="grow">
             <div className="cp-mintbar-p">{eth(col.price)} ETH</div>
             <div className="hint">
@@ -948,10 +988,10 @@ function FilterPanel(p: {
           Status <Icon name="down" size="sm" />
         </summary>
         <div className="cp-opts" role="radiogroup" aria-label="Status">
-          <button type="button" role="radio" aria-checked={!p.buyNow} onClick={() => p.setBuyNow(false)}>
+          <button type="button" role="radio" className="px-frame" aria-checked={!p.buyNow} onClick={() => p.setBuyNow(false)}>
             All items
           </button>
-          <button type="button" role="radio" aria-checked={p.buyNow} onClick={() => p.setBuyNow(true)}>
+          <button type="button" role="radio" className="px-frame" aria-checked={p.buyNow} onClick={() => p.setBuyNow(true)}>
             Buy now
           </button>
         </div>
@@ -988,9 +1028,14 @@ function FilterPanel(p: {
         <div className="fsec traits">
           <div className="fsec-h">
             Traits
-            {p.traitsRead < p.traitsTotal && <span className="hint">Reading {fmtInt(p.traitsRead)} / {fmtInt(p.traitsTotal)}</span>}
+            {p.traitsRead < p.traitsTotal && (
+              <span className="hint cp-reading">
+                <Qelvin pose="walk" size={40} />
+                Reading {fmtInt(p.traitsRead)} / {fmtInt(p.traitsTotal)}
+              </span>
+            )}
           </div>
-          {p.traitsRead < p.traitsTotal && <Progress value={p.traitsRead} max={p.traitsTotal} variant="thin" label="Reading traits" />}
+          {p.traitsRead < p.traitsTotal && <Progress value={p.traitsRead} max={p.traitsTotal} variant="ice" label="Reading traits" />}
           {p.schema.map((cat, ci) => (
             <TraitCategory key={cat.name + ci} cat={cat} ci={ci} counts={p.counts[ci] ?? []} minted={p.minted} selected={p.filter[ci]} toggle={p.toggle} />
           ))}
@@ -1035,7 +1080,7 @@ function TraitCategory({
       )}
       <div className="tlist">
         {rows.map(({ t, ti, n }) => (
-          <label key={ti} className="trow">
+          <label key={ti} className="trow check">
             <input type="checkbox" checked={!!selected?.has(ti)} onChange={() => toggle(ci, ti)} />
             <span className="n">{t.name}</span>
             <span className="c">{fmtInt(n)}</span>
@@ -1056,11 +1101,14 @@ function CollectionSkeleton() {
       <div className="cp-banner">
         <Skeleton h="100%" radius={0} />
         <div className="cp-banner-shade" />
+        <div className="cp-banner-load">
+          <Loading label="Loading collection" />
+        </div>
       </div>
       <div className="page">
         <section className="cp-head">
           <div className="cp-ident">
-            <div className="cp-avatar">
+            <div className="cp-avatar px-frame">
               <Skeleton h="100%" radius={0} />
             </div>
             <Skeleton w={320} h={36} />
@@ -1084,8 +1132,8 @@ function CollectionSkeleton() {
             <span className="tab">Activity</span>
           </div>
           <div className="cp-toolbar">
-            <Skeleton w={40} h={40} radius={12} />
-            <Skeleton w={360} h={40} radius={12} />
+            <Skeleton w={40} h={40} radius={0} />
+            <Skeleton w={360} h={40} radius={0} />
           </div>
         </div>
       </div>

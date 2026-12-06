@@ -515,6 +515,33 @@ async function fund(names: readonly Name[]) {
   }
 }
 
+/** Tops a test wallet up so value-bearing eth_calls (and reverting sends) can be made from it. */
+async function topup(n: Name, min: bigint) {
+  const bal = await ethBal(addr(n));
+  if (bal >= min) return;
+  let i = 1;
+  while (st.txs[`topup-${n}-${i}`]) i++;
+  await sendEth(`topup-${n}-${i}`, "0-fonlama", deployer, addr(n), min - bal + parseEther("0.0002"));
+}
+
+async function s2Retry() {
+  await step("2-wrongpay-retry", async () => {
+    await topup("B", parseEther("0.0012"));
+    for (const [id, v, t] of [
+      ["2-wrongpay-low", "0.0006", "Eksik ödeme (B, 1 adet, 0.0006 ETH)"],
+      ["2-wrongpay-high", "0.0008", "Fazla ödeme (B, 1 adet, 0.0008 ETH)"],
+    ] as const) {
+      await expectRevert(id, "2", t, "WrongPayment", {
+        from: addr("B"),
+        address: GENESIS,
+        fn: "mint",
+        args: [1n, A_("B").id],
+        value: parseEther(v),
+      });
+    }
+  });
+}
+
 async function s1Open(names: readonly Name[] = NAMES) {
   for (const n of names) {
     await step(`open-${n}`, async () => {
@@ -899,6 +926,7 @@ async function s4Attacks() {
     st.vals["listY.id"] = lid.toString();
     save();
     await exec(a, OpType.TransferNft, enc.transfer(GENESIS, Y, b.id), "transfer-Y-to-B", "4", "execute TransferNft");
+    await topup("E", parseEther("0.0035"));
     const valid = await rv<boolean>("isListingValid", [lid]);
     const own = await rv<bigint>("ownerAccount", [GENESIS, Y]);
     await expectRevert("4g-stale", "4", `(g) A listeler (#${lid}), token B'ye transfer edilir, E eski listing'i almaya çalışır`, "ListingInactive", {
@@ -1069,7 +1097,7 @@ async function s6TransferUnvault() {
     const left = await rv<boolean>("everLeft", [U], GENESIS, collectionAbi as unknown as Abi);
     const own = await rv<bigint>("ownerAccount", [GENESIS, U]);
     result("6-unvault", "6", `C token #${U}'yi cüzdanına çıkarır`, "ownerOf=C cüzdanı, everLeft=true, ownerAccount=0", `ownerOf=${o === addr("C") ? "C" : o}, everLeft=${left}, ownerAccount=${own}`, o === addr("C") && left && own === 0n, ["unvault-C"]);
-    await expectRevert("6-deposit-thief", "6", "(ek) B, C'nin cüzdanındaki token'ı depositNFT ile çekmeye çalışır", "ERC721IncorrectOwner", {
+    await expectRevert("6-deposit-thief", "6", "(ek) B, C'nin cüzdanındaki token'ı depositNFT ile çekmeye çalışır (vault onaysız)", "ERC721InsufficientApproval", {
       from: addr("B"),
       address: VAULT,
       fn: "depositNFT",
@@ -1457,6 +1485,7 @@ async function main() {
   if (mode === "mint") return s2Mint();
   await s1Open();
   await s2Mint();
+  await s2Retry();
   await s3ListBuy();
   await s4Attacks();
   await s5CancelEdit();

@@ -114,7 +114,7 @@ export function ActivityTable({
             return (
               <tr key={`${a.tx}-${i}`}>
                 <Td>
-                  <span className={`ev ev-${a.kind}`}>
+                  <span className={`ev ev-${a.kind} px-frame`}>
                     <Icon name={ICON[a.kind]} size="sm" />
                     {LABEL[a.kind]}
                   </span>
