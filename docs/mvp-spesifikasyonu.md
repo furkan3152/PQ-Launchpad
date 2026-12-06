@@ -26,9 +26,11 @@ Bu belge, `tasarim-plani.md` içindeki geniş tasarımın **ilk sürüm için da
 - Açık anahtar: `u32(lmsType) || u32(otsType) || I (16 bayt) || T[1] (32 bayt)` = 56 bayt.
 - Anahtar türetme: RFC 8554 Ek A — `x_q[i] = H(I || u32(q) || u16(i) || u8(0xff) || SEED)`.
 - `SEED` ve `I`, kullanıcının ana sırrından (32 bayt) HKDF benzeri, alan ayrımlı SHA-256 ile türetilir:
-  - `SEED = SHA256("qwaddle/lms/seed" || purpose || chainId || master)`
-  - `I = SHA256("qwaddle/lms/id" || purpose || chainId || master)[0:16]`
-  - `purpose`: `0x01` = ana anahtar, `0x02` = kurtarma anahtarı. `chainId` her zincirde farklı anahtar demektir.
+  - `ctx = u8(purpose) || u256(chainId) || u256(keyEpoch) || master`
+  - `SEED = SHA256("qwaddle/lms/seed/v1" || ctx)`
+  - `I = SHA256("qwaddle/lms/id/v1" || ctx)[0:16]`
+  - `purpose`: `0x01` = ana anahtar, `0x02` = kurtarma anahtarı. Her (amaç, zincir, epoch) üçlüsü bağımsız bir ağaç verir; kurtarma ağacı epoch 0 ile türetilir.
+- Rastgeleleştirici `C` deterministiktir: `C = H(I || u32(q) || u16(0xfffd) || u8(0xff) || SEED)`. Aynı yaprak aynı mesajı imzalarsa aynı imza çıkar; başarısız bir işlem aynı imzayla yeniden gönderilebilir.
 
 ## 3. Mesaj bağlama
 
@@ -67,24 +69,25 @@ Durum:
 - Sabitler: `factory`, `treasuryAccountId`, `MARKET_FEE_BPS`, `ACCOUNT_DEPOSIT_CAP`, `GLOBAL_TVL_CAP`, `RECOVERY_DELAY`.
 
 İmzasız fonksiyonlar:
-- `openAccount(pubKey, recoveryPubKey, popSig) → accountId` — `msg.sender` cosigner olur. `popSig`, 0. yaprakla `OPEN` işlemini imzalar (sahiplik kanıtı); `nextLeaf = 1`.
+- `openAccount(mainPub, recoveryPub, mainPop, recoveryPop) → accountId` — `msg.sender` cosigner olur. Her iki anahtar 0. yaprağıyla `popDigest(pub, cosigner) = opDigest(0, 0, 0, OPEN, pub || cosigner)` imzalar (sahiplik kanıtı). PoP hesap numarası içermez: işlem öne geçilse (front-run) veya başarısız olsa bile **aynı imza** yeniden gönderilir, 0. yaprak asla iki farklı mesajı imzalamaz. `nextLeaf = recoveryNextLeaf = 1`.
+- Bir LMS anahtarı (I değeri) kontrat ömrü boyunca **yalnızca bir kez** kaydedilebilir (`keyIdUsed`). Aynı anahtar iki hesapta olsaydı iki ayrı `nextLeaf` sayacı aynı yaprağı iki kez kullandırabilirdi.
 - `depositETH(accountId)` payable — tavanlara tabi.
 - `depositNFT(collection, tokenId, accountId)` — yalnızca fabrika koleksiyonları; `msg.sender` NFT sahibi olmalı.
 - `buy(listingId, toAccountId)` payable — tam fiyat; NFT alıcı hesaba geçer, gelir satıcının PQ bakiyesine yazılır.
 - `recordMint(...)` — yalnızca fabrika koleksiyonları çağırabilir.
 
-İmzalı fonksiyonlar (`execute(accountId, q, opType, opData, sig)`, `msg.sender == cosigner`):
+İmzalı fonksiyonlar (`execute(accountId, opType, opData, sig)`, `msg.sender == cosigner`; `q` imzanın ilk 4 baytından okunur):
 - `WITHDRAW_ETH(to, amount)`
 - `UNVAULT_NFT(collection, tokenId, to)` — NFT normal ERC-721 olarak çıkar, `everLeft` işareti kalıcı.
 - `TRANSFER_NFT(collection, tokenId, toAccountId)`
 - `LIST(collection, tokenId, price)` / `CANCEL(listingId)`
-- `ROTATE_KEY(newPubKey)` — `keyEpoch++`, `nextLeaf = 0` (yeni ağacın 0. yaprağı PoP olarak tüketilir).
+- `ROTATE_KEY(newPubKey, pop)` — yeni anahtarın PoP'u doğrulanır, `keyEpoch++`, `nextLeaf = 1`; bekleyen kurtarma iptal olur.
 - `SET_COSIGNER(newCosigner)`
 - `CANCEL_RECOVERY()`
 
 Kurtarma (kurtarma anahtarıyla imzalı, cosigner gerekmez):
-- `startRecovery(accountId, q, newCosigner, newPubKey, sig)` → `readyAt = now + RECOVERY_DELAY`.
-- `finalizeRecovery(accountId)` → süre dolunca cosigner ve ana anahtar değişir, açık listingler iptal olur.
+- `startRecovery(accountId, newCosigner, newMainPub, newMainPop, recoverySig)` → `readyAt = now + RECOVERY_DELAY`. Yaprak numarası imzanın kendisinden okunur. Herkes gönderebilir (cüzdan kayıpsa da çalışır).
+- `finalizeRecovery(accountId)` → süre dolunca (herkes çağırabilir) cosigner ve ana anahtar değişir, `keyEpoch++`, `listingGen++` ile eski anahtarla açılmış tüm ilanlar geçersiz olur.
 
 ### 5.3 `QwaddleFactory` ve `QwaddleCollection`
 - `createCollection(name, symbol, baseURI, maxSupply, price, maxPerWallet, startTime, endTime, royaltyBps, creatorAccountId)` → yeni değiştirilemez ERC-721 (OpenZeppelin tabanlı).

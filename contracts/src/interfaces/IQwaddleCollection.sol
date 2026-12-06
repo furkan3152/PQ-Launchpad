@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.28;
+
+interface IQwaddleCollection {
+    function creatorAccountId() external view returns (uint256);
+    function royaltyBps() external view returns (uint16);
+}
