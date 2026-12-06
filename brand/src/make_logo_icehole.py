@@ -98,22 +98,20 @@ GLINTS = [(8, 6, "w"), (27, 5, "w"), (4, 23, "w")]
 # the scarf end: it slips out of the hole and over the ice = the Q's tail.
 # "v" is the light violet highlight (aurora violet).
 TAIL = (20, 20, [
-    "KPPvK...........",
-    ".KpPvK..........",
-    ".KpPPvK.........",
-    "..KpPPvK........",
-    "...KpPPvK.......",
-    "....KpPPK.......",
-    ".....KpPvK......",
-    ".....KpPPvK.....",
-    "......KpPPvK....",
-    ".......KpPPvK...",
-    "........KpPPvK..",
-    ".........KpPPvK.",
-    "..........KPKvKP",
-    "..........KPKPKP",
-    "...........K.K.K",
+    "KPPvK.......",
+    ".KpPvK......",
+    ".KpPPvK.....",
+    "..KpPPvK....",
+    "...KpPPvK...",
+    "....KpPPK...",
+    ".....KpPvK..",
+    "......KpPvK.",
+    ".......KPKvKP",
+    ".......KPKPKP",
+    "........K.K.K",
 ])
+# Short on purpose: the fringe ends on the rim, so the mark stays round and
+# sits inside a circle crop (X, Discord) without a spike sticking out.
 
 ALIAS = {"v": "a3"}
 
@@ -292,7 +290,10 @@ SPARKS = [(4, 15), (39, 9), (6, 35)]
 def pfp_image(mark):
     bg = Image.new("RGBA", (PFP, PFP), P["s1"] + (255,))
     px = bg.load()
-    ox, oy = 1, 1     # keeps the scarf fringe inside the circle crop
+    # centre the mark's silhouette (ring + slab + scarf) on the circle crop
+    x0, y0, x1, y1 = mark.getbbox()
+    ox = (PFP - (x1 - x0)) // 2 - x0
+    oy = (PFP - (y1 - y0 + 2)) // 2 - y0
     # shadow of the ice slab on the night ice
     a = mark.split()[3]
     for y in range(S):

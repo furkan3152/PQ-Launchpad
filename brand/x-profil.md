@@ -6,7 +6,7 @@ Profil fotoğrafı, kapak, isim, bio ve yükleme adımları. Görseller kodla ç
 
 ![Qwaddle logosu](logo/qwaddle-mark-512.png)
 
-Qelvin deniz buzuna açılmış yuvarlak bir delikten başını çıkarıyor. Deliğin kar kenarı Q harfinin halkası, buzun üstünden sağ alta sarkan mor atkısı da Q'nun kuyruğu. Yani logo hem bir Q, hem de Antarktika'dan bir an.
+Qelvin deniz buzuna açılmış yuvarlak bir delikten başını çıkarıyor. Deliğin kar kenarı Q harfinin halkası, sağ alta, buzun kenarına kadar uzanan mor atkısı da Q'nun kuyruğu. Yani logo hem bir Q, hem de Antarktika'dan bir an.
 
 Neden bu?
 - Yazı yok, tek bakışta okunuyor. 32 px'te bile halka + penguen + mor kuyruk seçiliyor.
@@ -39,7 +39,7 @@ Sol alt köşe (profil fotoğrafının oturduğu yer) boş bırakıldı, ana sah
 
 ![Profil fotoğrafı](logo/x-avatar-400.png)
 
-Gece mavisi zemin, birkaç kar tanesi, ortada Ice Hole logosu. Daire kırpmaya göre ortalı; 48 px önizleme: `logo/x-avatar-preview-48.png`.
+Gece mavisi zemin, birkaç kar tanesi, ortada Ice Hole logosu. Atkının ucu buzun kenarında biter, hiçbir parça dairenin dışına taşmaz; logo daire kırpmaya göre ortalıdır; 48 px önizleme: `logo/x-avatar-preview-48.png`.
 
 ## 4. Profil bilgileri
 
