@@ -1,6 +1,13 @@
-import { useEffect, useState } from "react";
-import { formatEther } from "viem";
-import { useApp } from "../state";
+/**
+ * Vault key UI: onboarding (create a PQ account or unlock an existing key file) and the
+ * PQ account card shown in the vault header once the key is unlocked.
+ *
+ * The flow itself is unchanged from the original panel: the key file is encrypted and
+ * saved before any transaction, the recovery code is shown once and zeroed after use.
+ */
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useApp, type Session } from "../state";
+import { explain, onTx } from "../lib/chain";
 import {
   decryptSecret,
   downloadKeyFile,
@@ -13,59 +20,62 @@ import {
   saveKeyFile,
   type KeyFile,
 } from "../lib/keystore";
-import { LEAF_WARNING, LEAVES, openAccount, readAccount, unlockMainKey, type OnchainAccount } from "../lib/session";
+import { LEAVES, accountsOfWallet, openAccount, readAccount, unlockMainKey, type OnchainAccount } from "../lib/session";
+import {
+  Badge,
+  Button,
+  Callout,
+  Checkbox,
+  CopyAddress,
+  Field,
+  Icon,
+  Input,
+  Kicker,
+  Progress,
+  Qelvin,
+  Skeleton,
+  fmtInt,
+  useLoad,
+} from "./ui";
 
-/** Create / import / unlock the PQ key, and show the account summary once unlocked. */
+/** Signatures left below this share of the tree turn the meter orange (spec: 10%). */
+export const LOW_SHARE = 0.1;
+
+/** On-chain account for the unlocked session; reloads after every transaction. */
+export function useOnchainAccount(): OnchainAccount | null {
+  const { chain, session, version } = useApp();
+  const { data } = useLoad(() => (chain && session ? readAccount(chain, session.accountId) : null), [chain, session?.accountId, version]);
+  return data ?? null;
+}
+
+/** One-time signatures used / left for the session key, taking the local watermark into account. */
+export function keyUsage(s: Session, acct: OnchainAccount) {
+  const used = Math.min(LEAVES, nextSafeLeaf(s.key.keyId, acct.nextLeaf));
+  const left = LEAVES - used;
+  return { used, left, low: left < LEAVES * LOW_SHARE };
+}
+
+/** Legacy entry point: onboarding when locked, the account card when unlocked. */
 export function KeyPanel() {
   const { chain, session } = useApp();
   if (!chain) return null;
-  return session ? <AccountSummary /> : <KeySetup />;
+  return session ? <AccountCard /> : <VaultOnboarding />;
 }
 
-function KeySetup() {
-  const { chain, setSession, run } = useApp();
+// ------------------------------------------------------------------ onboarding
+
+/** Locked vault: unlock the stored key file, or create a new PQ account. */
+export function VaultOnboarding({ recover }: { recover?: ReactNode }) {
+  const { chain } = useApp();
   const c = chain!;
   const [file, setFile] = useState<KeyFile | null>(() => loadKeyFile(c.chainId, c.deployment.vault));
-  const [password, setPassword] = useState("");
-  const [password2, setPassword2] = useState("");
-  const [recovery, setRecovery] = useState<Uint8Array | null>(null);
-  const [savedCode, setSavedCode] = useState(false);
-
-  async function unlock() {
-    if (!file) return;
-    await run("Unlock", async (step) => {
-      if (!file.accountId) throw new Error("This key file has no account yet. Create the account again.");
-      step("Decrypting…");
-      const master = await decryptSecret(file, password);
-      step("Building LMS tree…");
-      const key = await unlockMainKey(c, master, BigInt(file.accountId));
-      setSession({ file, master, key, accountId: BigInt(file.accountId) });
-    });
-  }
-
-  async function create() {
-    if (password !== password2) {
-      alert("Passwords do not match");
-      return;
-    }
-    await run("Create PQ account", async (step) => {
-      const master = newSecret();
-      step("Encrypting key…");
-      let f = await encryptSecret(master, password, { chainId: c.chainId, vault: c.deployment.vault });
-      saveKeyFile(f); // saved before any transaction so a crash cannot lose it
-      const { accountId, main } = await openAccount(c, master, recovery!, step);
-      recovery!.fill(0);
-      setRecovery(null);
-      f = { ...f, accountId: accountId.toString() };
-      saveKeyFile(f);
-      setFile(f);
-      downloadKeyFile(f);
-      setSession({ file: f, master, key: main, accountId });
-    });
-  }
+  const [importError, setImportError] = useState<string | null>(null);
+  const [showRecover, setShowRecover] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
 
   async function importFile(ev: React.ChangeEvent<HTMLInputElement>) {
     const text = await ev.target.files?.[0]?.text();
+    ev.target.value = "";
     if (!text) return;
     try {
       const f = parseKeyFile(text);
@@ -74,122 +84,483 @@ function KeySetup() {
       }
       saveKeyFile(f);
       setFile(f);
+      setImportError(null);
     } catch (e) {
-      alert(e instanceof Error ? e.message : String(e));
+      setImportError(e instanceof Error ? e.message : String(e));
     }
   }
 
-  if (file?.accountId) {
-    return (
-      <section className="panel">
-        <h2>Unlock PQ key</h2>
-        <p className="muted small">Account #{file.accountId} · key file stored in this browser (encrypted)</p>
-        <label>
-          Password
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} onKeyDown={(e) => e.key === "Enter" && unlock()} />
-        </label>
-        <button className="btn" onClick={unlock} disabled={!password}>Unlock</button>
-        <label className="btn secondary" style={{ display: "inline-block" }}>
-          Import other key file
-          <input type="file" accept="application/json" onChange={importFile} hidden />
-        </label>
-      </section>
-    );
-  }
+  const importButton = (label: string) => (
+    <>
+      <Button variant="secondary" icon="upload" onClick={() => fileInput.current?.click()}>
+        {label}
+      </Button>
+      <input ref={fileInput} type="file" accept="application/json" onChange={importFile} hidden aria-hidden tabIndex={-1} />
+    </>
+  );
+
+  const importNote = importError && (
+    <p className="hint err" role="alert">
+      {importError}
+    </p>
+  );
 
   return (
-    <section className="panel">
-      <h2>Create your PQ account</h2>
-      <p>
-        Qwaddle gives you a post-quantum key (LMS, NIST SP 800-208) that lives only in this browser, encrypted with your
-        password. Every vault action needs a signature from this key <b>and</b> your connected wallet.
+    <div className="vo">
+      {file?.accountId ? (
+        <UnlockCard file={file} importButton={importButton("Import other key file")} importNote={importNote} />
+      ) : (
+        <CreateAccount importButton={importButton("Import key file")} importNote={importNote} />
+      )}
+      {recover && (
+        <div className="vo-recover">
+          {showRecover ? (
+            recover
+          ) : (
+            <button type="button" className="vo-recover-link" onClick={() => setShowRecover(true)}>
+              <Icon name="key" size="sm" />
+              Lost your wallet or key? Recover an account
+              <Icon name="down" size="sm" />
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function UnlockCard({ file, importButton, importNote }: { file: KeyFile; importButton: ReactNode; importNote: ReactNode }) {
+  const { chain, setSession, run, busy } = useApp();
+  const c = chain!;
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [step, setStep] = useState<string | null>(null);
+  const id = BigInt(file.accountId!);
+  const { data: acct } = useLoad(() => readAccount(c, id).catch(() => null), [c, file.accountId]);
+  const wrongWallet = acct && acct.cosigner.toLowerCase() !== c.account.toLowerCase() ? acct.cosigner : null;
+
+  async function unlock() {
+    if (!password || busy) return;
+    setError(null);
+    await run("Unlock", async (s) => {
+      const report = (t: string) => {
+        setStep(t);
+        s(t);
+      };
+      try {
+        if (!file.accountId) throw new Error("This key file has no account yet. Create the account again.");
+        report("Decrypting…");
+        const master = await decryptSecret(file, password);
+        report("Building LMS tree…");
+        const key = await unlockMainKey(c, master, BigInt(file.accountId));
+        setSession({ file, master, key, accountId: BigInt(file.accountId) });
+      } catch (e) {
+        setError(/decrypt|operation/i.test(String(e)) ? "Wrong password for this key file." : explain(e));
+        throw e;
+      } finally {
+        setStep(null);
+      }
+    });
+  }
+
+  const working = step !== null;
+  return (
+    <section className="panel glass vo-unlock rise" aria-labelledby="vo-unlock-h">
+      <div className="vo-unlock-art" aria-hidden>
+        <Qelvin pose="shield" size={96} bob />
+      </div>
+      <Kicker tone="feet">Vault locked</Kicker>
+      <h1 className="h-lg" id="vo-unlock-h">
+        Unlock your vault
+      </h1>
+      <p className="muted">
+        Account #{file.accountId} · key file stored in this browser (encrypted). Your password decrypts it here; it never leaves
+        this device.
       </p>
-      {!recovery ? (
-        <>
-          <div className="row">
-            <label>
-              Password (10+ characters)
-              <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
-            </label>
-            <label>
-              Repeat password
-              <input type="password" value={password2} onChange={(e) => setPassword2(e.target.value)} />
-            </label>
-          </div>
-          <button
-            className="btn"
-            disabled={password.length < 10 || password !== password2}
-            onClick={() => {
+      {wrongWallet && (
+        <Callout tone="feet" icon="wallet">
+          This account's cosigner is <span className="mono">{wrongWallet.slice(0, 6)}…{wrongWallet.slice(-4)}</span>. You can unlock
+          to look around, but signing needs that wallet connected.
+        </Callout>
+      )}
+      <form
+        className="vo-unlock-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void unlock();
+        }}
+      >
+        <Field label="Password" error={error}>
+          {(fid, d) => (
+            <Input
+              id={fid}
+              aria-describedby={d}
+              type="password"
+              icon="lock"
+              size="lg"
+              autoComplete="current-password"
+              value={password}
+              invalid={!!error}
+              autoFocus
+              onChange={(e) => {
+                setPassword(e.target.value);
+                setError(null);
+              }}
+            />
+          )}
+        </Field>
+        <Button type="submit" variant="primary" size="lg" block icon="unlock" loading={working} disabled={!password || (!!busy && !working)}>
+          Unlock
+        </Button>
+        <p className="vo-step" aria-live="polite">
+          {step ? step.replace(/…$/, "") : " "}
+        </p>
+      </form>
+      <div className="vo-unlock-f">
+        {importButton}
+        {importNote}
+      </div>
+    </section>
+  );
+}
+
+const CREATE_STEPS = ["Encrypt your key", "Build your one-time keys", "Sign proofs of possession", "Confirm in your wallet", "Wait for confirmation"];
+
+/** Maps the lib's progress text to the step index above. */
+function createStepIndex(s: string): number {
+  if (/^Encrypt/i.test(s)) return 0;
+  if (/^Building/i.test(s)) return 1;
+  if (/^Signing/i.test(s)) return 2;
+  if (/wallet/i.test(s)) return 3;
+  return -1;
+}
+
+function CreateAccount({ importButton, importNote }: { importButton: ReactNode; importNote: ReactNode }) {
+  const { chain, setSession, run, busy } = useApp();
+  const c = chain!;
+  const [password, setPassword] = useState("");
+  const [password2, setPassword2] = useState("");
+  const [touched2, setTouched2] = useState(false);
+  const [recovery, setRecovery] = useState<Uint8Array | null>(null);
+  const [savedCode, setSavedCode] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const { data: existing } = useLoad(() => accountsOfWallet(c).catch(() => [] as bigint[]), [c]);
+
+  // Zero the recovery code if the user leaves the page before opening the account.
+  // Not while the account is being opened: the flow still needs it and keeps running.
+  const recRef = useRef<Uint8Array | null>(null);
+  const creating = useRef(false);
+  recRef.current = recovery;
+  useEffect(
+    () => () => {
+      if (!creating.current) recRef.current?.fill(0);
+    },
+    [],
+  );
+
+  const short = password.length > 0 && password.length < 10;
+  const mismatch = touched2 && password2 !== "" && password !== password2;
+  const ready = password.length >= 10 && password === password2;
+
+  async function create() {
+    if (password !== password2) {
+      setError("Passwords do not match");
+      return;
+    }
+    setError(null);
+    setProgress(0);
+    creating.current = true;
+    const off = onTx((e) => e.phase === "submitted" && setProgress(4));
+    const ok = await run("Create PQ account", async (step) => {
+      const report = (s: string) => {
+        const i = createStepIndex(s);
+        if (i >= 0) setProgress((p) => Math.max(p ?? 0, i));
+        step(s);
+      };
+      try {
+        const master = newSecret();
+        report("Encrypting key…");
+        let f = await encryptSecret(master, password, { chainId: c.chainId, vault: c.deployment.vault });
+        saveKeyFile(f); // saved before any transaction so a crash cannot lose it
+        const { accountId, main } = await openAccount(c, master, recovery!, report);
+        recovery!.fill(0);
+        setRecovery(null);
+        f = { ...f, accountId: accountId.toString() };
+        saveKeyFile(f);
+        downloadKeyFile(f);
+        setSession({ file: f, master, key: main, accountId });
+      } catch (e) {
+        setError(explain(e));
+        throw e;
+      }
+    });
+    off();
+    creating.current = false;
+    if (!ok) setProgress(null);
+  }
+
+  const stage = progress !== null ? 2 : recovery ? 1 : 0;
+
+  return (
+    <div className="vo-create">
+      <section className="panel glass vo-main rise" aria-labelledby="vo-create-h">
+        <div className="vo-head">
+          <Kicker tone="aurora">Set up your vault</Kicker>
+          <h1 className="h-lg" id="vo-create-h">
+            Create your PQ account
+          </h1>
+          <p className="muted">
+            Qwaddle gives you a post-quantum key (LMS, NIST SP 800-208) that lives only in this browser, encrypted with your password.
+            Every vault action needs a signature from this key <b>and</b> your connected wallet.
+          </p>
+        </div>
+
+        <ol className="vo-steps" aria-label="Setup steps">
+          {["Choose a password", "Save your recovery code", "Open the account"].map((label, i) => {
+            const state = i < stage ? "done" : i === stage ? "now" : "";
+            return (
+              <li key={label} className={state} aria-current={state === "now" ? "step" : undefined}>
+                <span className="n" aria-hidden>
+                  {state === "done" ? <Icon name="check" size="sm" /> : i + 1}
+                </span>
+                <span className="t">{label}</span>
+              </li>
+            );
+          })}
+        </ol>
+
+        {existing && existing.length > 0 && stage === 0 && (
+          <Callout tone="feet" icon="vault">
+            This wallet already controls vault account {existing.map((id) => `#${id}`).join(", ")}. If that is yours, import its key file
+            to unlock it, or recover it with the recovery code. Opening a new account starts an empty vault.
+          </Callout>
+        )}
+
+        {stage === 0 && (
+          <form
+            className="vo-body"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!ready) return;
               setSavedCode(false);
               setRecovery(newSecret());
             }}
           >
-            Next: recovery code
-          </button>
-          <label className="btn secondary" style={{ display: "inline-block" }}>
-            Import key file
-            <input type="file" accept="application/json" onChange={importFile} hidden />
-          </label>
+            <div className="vo-fields">
+              <Field
+                label="Password (10+ characters)"
+                error={short ? `${10 - password.length} more character${10 - password.length === 1 ? "" : "s"} needed.` : undefined}
+                hint={!short ? "It encrypts the key in this browser. Nobody can reset it for you." : undefined}
+              >
+                {(id, d) => (
+                  <Input
+                    id={id}
+                    aria-describedby={d}
+                    type="password"
+                    icon="lock"
+                    autoComplete="new-password"
+                    value={password}
+                    invalid={short}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                )}
+              </Field>
+              <Field label="Repeat password" error={mismatch ? "Passwords do not match." : undefined} hint={ready ? "Passwords match." : undefined}>
+                {(id, d) => (
+                  <Input
+                    id={id}
+                    aria-describedby={d}
+                    type="password"
+                    icon="lock"
+                    autoComplete="new-password"
+                    value={password2}
+                    invalid={mismatch}
+                    onBlur={() => setTouched2(true)}
+                    onChange={(e) => setPassword2(e.target.value)}
+                  />
+                )}
+              </Field>
+            </div>
+            <div className="vo-actions">
+              <Button type="submit" variant="primary" size="lg" iconRight="right" disabled={!ready}>
+                Next: recovery code
+              </Button>
+              {importButton}
+            </div>
+            {importNote}
+          </form>
+        )}
+
+        {stage === 1 && recovery && (
+          <div className="vo-body">
+            <h2 className="h-sm">Your recovery code</h2>
+            <p className="small muted">
+              Write this down on paper and keep it offline. It is shown <b>once</b> and is not stored anywhere. If you lose your wallet or
+              this key, the code moves the account to a new wallet and key. The move takes effect after a waiting period, during which
+              your current key can still cancel it.
+            </p>
+            <RecoveryCode code={formatRecoveryCode(recovery)} />
+            <Checkbox checked={savedCode} onChange={setSavedCode}>
+              I wrote the recovery code down
+            </Checkbox>
+            <div className="vo-actions">
+              <Button
+                variant="ghost"
+                icon="left"
+                onClick={() => {
+                  recovery.fill(0);
+                  setRecovery(null);
+                }}
+              >
+                Back
+              </Button>
+              <Button variant="primary" size="lg" icon="shield" disabled={!savedCode || !!busy} disabledReason={!savedCode ? "Confirm you wrote the code down" : undefined} onClick={() => void create()}>
+                Open account
+              </Button>
+            </div>
+            {error && (
+              <p className="hint err" role="alert">
+                {error}
+              </p>
+            )}
+          </div>
+        )}
+
+        {stage === 2 && (
+          <div className="vo-body">
+            <h2 className="h-sm">Opening your account</h2>
+            <ol className="vo-progress" aria-label="Progress">
+              {CREATE_STEPS.map((s, i) => {
+                const state = i < progress! ? "done" : i === progress ? "now" : "";
+                return (
+                  <li key={s} className={state} aria-current={state === "now" ? "step" : undefined}>
+                    <span className="n" aria-hidden>
+                      {state === "done" ? <Icon name="check" size="sm" /> : state === "now" ? <span className="spinner" /> : i + 1}
+                    </span>
+                    <span>{s}</span>
+                  </li>
+                );
+              })}
+            </ol>
+            <p className="small muted">Building the key takes a few seconds. Keep this tab open. Your encrypted key file downloads when the account is open.</p>
+          </div>
+        )}
+      </section>
+
+      <aside className="panel vo-aside rise" style={{ ["--i" as string]: 1 }} aria-labelledby="vo-how-h">
+        <div className="vo-aside-art" aria-hidden>
+          <Qelvin pose="wave" size={80} bob />
+        </div>
+        <h2 className="h-sm" id="vo-how-h">
+          How your vault works
+        </h2>
+        <ul className="vo-points">
+          <li>
+            <Icon name="key" />
+            <div>
+              <b>A key that stays here.</b> Your LMS key is built in this browser and saved encrypted. Download the backup file and keep it safe.
+            </div>
+          </li>
+          <li>
+            <Icon name="wallet" />
+            <div>
+              <b>Two signatures per action.</b> Listing, transfers and withdrawals need your vault key plus the connected wallet.
+            </div>
+          </li>
+          <li>
+            <Icon name="gauge" />
+            <div>
+              <b>1,024 one-time signatures.</b> Each action uses one. Rotate the key before they run out; your items stay put.
+            </div>
+          </li>
+          <li>
+            <Icon name="shield" />
+            <div>
+              <b>A recovery code for bad days.</b> It moves the account to a new wallet and key after a waiting period.
+            </div>
+          </li>
+        </ul>
+      </aside>
+    </div>
+  );
+}
+
+/** Recovery code in numbered groups. The element's text is exactly the formatted code. */
+function RecoveryCode({ code }: { code: string }) {
+  const groups = code.split("-");
+  return (
+    <div className="code vo-code" role="group" aria-label="Recovery code">
+      {groups.map((g, i) => (
+        <span key={i} className="g">
+          <span className="w">{g}</span>
+          {i < groups.length - 1 && <span className="sep">-</span>}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ account card
+
+/** PQ account card for the vault header: status, signature meter, backup and lock. */
+export function AccountCard() {
+  const { chain, session, setSession } = useApp();
+  const acct = useOnchainAccount();
+  const s = session!;
+  const usage = acct ? keyUsage(s, acct) : null;
+  const wrongWallet = acct && chain && acct.cosigner.toLowerCase() !== chain.account.toLowerCase();
+  return (
+    <section className="panel glass vh-card" aria-label="PQ key">
+      <div className="vh-card-top">
+        <span className="vh-card-k">
+          <span className={`pq-dot ${wrongWallet ? "setup" : ""}`} aria-hidden />
+          PQ key
+        </span>
+        {wrongWallet ? <Badge tone="soon" icon="wallet">Other wallet</Badge> : <Badge tone="pq" icon="shield">Active</Badge>}
+      </div>
+      {usage ? (
+        <>
+          <div className="vh-sig">
+            <span className="vh-sig-v num">{fmtInt(usage.left)}</span>
+            <span className="vh-sig-k">signatures left</span>
+          </div>
+          <div className={usage.low ? "meter-low" : undefined}>
+            <Progress
+              value={usage.used}
+              max={LEAVES}
+              variant="thin"
+              label="One-time signatures used"
+              meta={[`${fmtInt(usage.used)} of ${fmtInt(LEAVES)} signatures used`, `Epoch ${acct!.keyEpoch}`]}
+            />
+          </div>
+          {usage.low && (
+            <p className="hint warn">
+              Running low. <a className="link" href="#/me/security">Rotate key</a>
+            </p>
+          )}
         </>
       ) : (
-        <>
-          <h3>Your recovery code</h3>
-          <p className="small">
-            Write this down on paper and keep it offline. It is shown <b>once</b> and is not stored anywhere. If you lose your
-            wallet or this key, the code moves the account to a new wallet and key. The move takes effect after a waiting
-            period, during which your current key can still cancel it.
-          </p>
-          <div className="code">{formatRecoveryCode(recovery)}</div>
-          <p>
-            <label>
-              <input type="checkbox" style={{ width: "auto", marginRight: 8 }} checked={savedCode} onChange={(e) => setSavedCode(e.target.checked)} />
-              I wrote the recovery code down
-            </label>
-          </p>
-          <button className="btn purple" disabled={!savedCode} onClick={create}>
-            Open account
-          </button>
-          <button
-            className="btn secondary"
-            onClick={() => {
-              recovery.fill(0);
-              setRecovery(null);
-            }}
-          >
-            Back
-          </button>
-        </>
+        <div className="stack tight">
+          <Skeleton h={28} w="40%" />
+          <Skeleton h={4} />
+          <Skeleton w="60%" h={10} />
+        </div>
       )}
+      <div className="vh-card-f">
+        <Button size="sm" variant="secondary" icon="download" onClick={() => downloadKeyFile(s.file)}>
+          Download key backup
+        </Button>
+        <Button size="sm" variant="ghost" icon="lock" onClick={() => setSession(null)}>
+          Lock
+        </Button>
+      </div>
     </section>
   );
 }
 
-function AccountSummary() {
-  const { chain, session, setSession, version } = useApp();
-  const c = chain!;
-  const s = session!;
-  const [acct, setAcct] = useState<OnchainAccount | null>(null);
-  useEffect(() => {
-    void readAccount(c, s.accountId).then(setAcct);
-  }, [c, s.accountId, version]);
-  if (!acct) return <section className="panel">Loading account…</section>;
-  const used = nextSafeLeaf(s.key.keyId, acct.nextLeaf);
-  const pct = Math.min(100, (used / LEAVES) * 100);
-  return (
-    <section className="panel">
-      <h2>PQ account #{s.accountId.toString()}</h2>
-      <div>
-        <span className="stat">Balance <b>{formatEther(acct.balance)} ETH</b></span>
-        <span className="stat">Key epoch <b>{acct.keyEpoch}</b></span>
-        <span className="stat">Key ID <b className="mono">{s.key.keyId.slice(0, 12)}…</b></span>
-      </div>
-      <div className="small muted">One-time keys used: {used} / {LEAVES}</div>
-      <div className={`meter ${used >= LEAF_WARNING ? "hot" : ""}`}>
-        <div style={{ width: `${pct}%` }} />
-      </div>
-      {used >= LEAF_WARNING && <p className="err">Almost out of one-time keys. Rotate your key in the Security tab.</p>}
-      <button className="btn secondary" onClick={() => downloadKeyFile(s.file)}>Download key backup</button>
-      <button className="btn secondary" onClick={() => setSession(null)}>Lock</button>
-    </section>
-  );
+/** Mono key id with a copy button. */
+export function KeyId({ id }: { id: string }) {
+  return <CopyAddress address={`0x${id}`} chars={6} label="Copy key ID" />;
 }
+

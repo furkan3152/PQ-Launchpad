@@ -725,7 +725,7 @@ button.chip:hover { border-color: var(--line-3); }
 .sheet.full { height: 100vh; max-height: none; border-radius: 0; }
 .sheet.full::before { display: none; }
 @media (max-width: 639px) {
-  .scrim.modal-scrim { place-items: end center; padding: 0; }
+  .scrim.modal-scrim { place-items: end center; padding: 0; grid-template-columns: minmax(0, 1fr); }
   .modal.sheet-m { width: 100%; max-height: 92vh; border-radius: var(--r-xl) var(--r-xl) 0 0; border-bottom: 0; padding-bottom: env(safe-area-inset-bottom, 0px); animation: sheet-up 320ms var(--ease-out) both; }
   .modal-f { flex-direction: column-reverse; }
   .modal-f .btn, .modal-f > .tip-wrap { flex: none; }

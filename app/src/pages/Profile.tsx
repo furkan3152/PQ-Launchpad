@@ -1,195 +1,860 @@
-import { useState } from "react";
-import { encodeAbiParameters, isAddress, parseEther, type Address } from "viem";
-import { useApp } from "../state";
+/**
+ * Vault (#/me, alias #/vault): the connected wallet's PQ account.
+ *
+ * Every figure is a chain read or derived from vault events: holdings (holdingsOf),
+ * listings (Listed events checked with isListingValid), activity (vault logs),
+ * balance (getAccount) and its history (Deposited / Credited / Withdrawn events).
+ */
+import { useMemo, useState, type ReactNode } from "react";
+import { encodeAbiParameters, formatEther, getAddress, isAddress, parseEventLogs, type Address } from "viem";
+import { vaultAbi } from "../abi.generated";
+import { useApp, useGate } from "../state";
 import { OpType } from "../lib/digest";
-import { activeListings, activity, listCollections, type Collection } from "../lib/market";
+import { blockTime } from "../lib/home";
+import { activeListings, activity, listCollections, mintState, pool, vaultLogs, type Activity, type Collection, type Listing } from "../lib/market";
 import { depositETH, execute, holdings } from "../lib/session";
-import { KeyPanel } from "../components/KeyPanel";
-import { Security } from "../components/Security";
+import { AccountCard, VaultOnboarding, keyUsage, useOnchainAccount } from "../components/KeyPanel";
+import { RecoverAccount, Security } from "../components/Security";
 import { ActivityTable } from "../components/ActivityTable";
-import { CollectionImg, Empty, Frost, Link, StatusPill, TokenImg, colLink, eth, useLoad } from "../components/ui";
-import { mintState } from "../lib/market";
+import { CancelListingModal, ListModal, parseEthInput, type MarketContext } from "../components/TradeModals";
+import {
+  Badge,
+  Button,
+  ButtonLink,
+  Callout,
+  Change,
+  Chip,
+  CollectionAvatar,
+  CollectionName,
+  CopyAddress,
+  EmptyState,
+  Field,
+  Icon,
+  Input,
+  KeyValues,
+  Kicker,
+  NftCard,
+  NftCardSkeleton,
+  PriceInput,
+  Progress,
+  Qelvin,
+  Seg,
+  Select,
+  Skeleton,
+  SkeletonRows,
+  Stat,
+  StatusPill,
+  Table,
+  Tabs,
+  Td,
+  Th,
+  Ticker,
+  TokenImg,
+  colLink,
+  eth,
+  fmtInt,
+  itemLink,
+  riseStyle,
+  useLoad,
+} from "../components/ui";
 import { loadDraft } from "../lib/studio";
 
-const TABS = [
-  ["collected", "Collected"],
-  ["created", "Created"],
-  ["listings", "Listings"],
-  ["activity", "Activity"],
-  ["wallet", "Balance"],
-  ["security", "Security"],
-] as const;
+const TABS = ["collected", "created", "listings", "activity", "wallet", "security"] as const;
+type Tab = (typeof TABS)[number];
+const lc = (a: string) => a.toLowerCase();
+const ethNum = (wei: bigint) => Number(formatEther(wei));
+
+// --------------------------------------------------------------- data
+
+interface Market {
+  acts: Activity[];
+  listings: Listing[];
+}
+
+/** Collections, vault events, active listings and this account's holdings; reload after every tx. */
+function useVaultData() {
+  const { reader, chain, session, version } = useApp();
+  const cols = useLoad(() => (reader ? listCollections(reader) : null), [reader, version]).data;
+  const market = useLoad(
+    () => (reader ? activity(reader).then(async (acts): Promise<Market> => ({ acts, listings: await activeListings(reader, acts) })) : null),
+    [reader, version],
+  ).data;
+  const held = useLoad(() => (chain && session ? holdings(chain, session.accountId) : null), [chain, session?.accountId, version]).data;
+  const byAddr = useMemo(() => new Map((cols ?? []).map((c) => [lc(c.address), c])), [cols]);
+  return { cols, byAddr, market, held };
+}
+type VaultData = ReturnType<typeof useVaultData>;
+
+/** Lowest active listing in a collection, optionally excluding one token. */
+function floorOf(listings: Listing[], collection: Address, exclude?: bigint): bigint | null {
+  let f: bigint | null = null;
+  for (const l of listings) {
+    if (lc(l.collection) !== lc(collection) || l.tokenId === exclude) continue;
+    if (f === null || l.price < f) f = l.price;
+  }
+  return f;
+}
+
+function lastSaleOf(acts: Activity[], collection: Address, tokenId: bigint): bigint | null {
+  const a = acts.find((x) => x.kind === "sale" && lc(x.collection) === lc(collection) && x.tokenId === tokenId);
+  return a && a.kind === "sale" ? a.price : null;
+}
+
+function marketFor(m: Market, col: Collection, tokenId: bigint): MarketContext {
+  return { floor: floorOf(m.listings, col.address, tokenId), lastSale: lastSaleOf(m.acts, col.address, tokenId), topTrait: null };
+}
+
+// --------------------------------------------------------------- page
 
 export function Profile({ tab }: { tab: string }) {
-  const { chain, session, connectWallet } = useApp();
-  if (!chain) {
+  const { chain, session } = useApp();
+  if (!chain) return <ConnectIntro />;
+  if (!session) {
     return (
-      <section className="block narrow">
-        <Empty>
-          Connect a wallet to open or unlock your PQ vault.
-          <div><button className="btn" onClick={connectWallet}>Connect wallet</button></div>
-        </Empty>
-      </section>
+      <div className="page vault-page">
+        <VaultOnboarding recover={<RecoverAccount />} />
+      </div>
     );
   }
-  return (
-    <section className="block">
-      <KeyPanel />
-      {session && (
-        <>
-          <nav className="subtabs">
-            {TABS.map(([k, label]) => (
-              <Link key={k} to={`/me/${k}`} className={tab === k ? "on" : ""}>
-                {label}
-              </Link>
-            ))}
-          </nav>
-          {tab === "collected" && <Collected />}
-          {tab === "created" && <Created />}
-          {tab === "listings" && <Listings />}
-          {tab === "activity" && <MyActivity />}
-          {tab === "wallet" && <Wallet />}
-          {tab === "security" && <Security />}
-        </>
-      )}
-    </section>
-  );
+  const t: Tab = (TABS as readonly string[]).includes(tab) ? (tab as Tab) : "collected";
+  return <Vault tab={t} />;
 }
 
-function useCols() {
-  const { reader, version } = useApp();
-  return useLoad(() => (reader ? listCollections(reader) : null), [reader, version]).data;
-}
-const byAddr = (cols: Collection[] | undefined) => new Map((cols ?? []).map((c) => [c.address.toLowerCase(), c]));
-
-function Collected() {
-  const { chain, session, version } = useApp();
-  const cols = byAddr(useCols());
-  const { data } = useLoad(() => (chain && session ? holdings(chain, session.accountId) : null), [chain, session, version]);
-  if (!data) return <Frost />;
-  if (!data.length) return <Empty>Your vault is empty. <Link to="/">Find something to mint.</Link></Empty>;
+function ConnectIntro() {
+  const { connectWallet, busy } = useApp();
+  const steps: { icon: "wallet" | "key" | "vault"; t: string; d: string }[] = [
+    { icon: "wallet", t: "Connect your wallet", d: "It becomes the cosigner of your vault account." },
+    { icon: "key", t: "Create your PQ key", d: "An LMS key built and encrypted in this browser." },
+    { icon: "vault", t: "Mint or buy into the vault", d: "Items land in your account. Moving them needs both signatures." },
+  ];
   return (
-    <div className="nft-grid">
-      {data.map((n) => {
-        const col = cols.get(n.collection.toLowerCase());
-        return (
-          <Link key={`${n.collection}-${n.tokenId}`} to={`${colLink(n.collection)}/${n.tokenId}`} className="nft">
-            {col ? <TokenImg col={col} id={n.tokenId} /> : <Frost />}
-            <div className="nft-meta">
-              <div className="title">
-                {col?.name ?? "…"} #{n.tokenId.toString()}
-              </div>
-            </div>
-          </Link>
-        );
-      })}
+    <div className="page vault-page">
+      <section className="vi rise">
+        <div className="vi-art" aria-hidden>
+          <Qelvin pose="shield" size={128} bob />
+        </div>
+        <Kicker tone="aurora">Vault</Kicker>
+        <h1 className="t-brand-lg">Your vault</h1>
+        <p className="body-lg muted">Connect a wallet to open or unlock your PQ vault.</p>
+        <Button variant="primary" size="lg" icon="wallet" loading={busy === "Connect wallet"} onClick={() => void connectWallet()}>
+          Connect wallet
+        </Button>
+        <ol className="vi-steps">
+          {steps.map((s, i) => (
+            <li key={s.t} className="panel rise" style={riseStyle(i + 1)}>
+              <span className="vi-n" aria-hidden>
+                {i + 1}
+              </span>
+              <Icon name={s.icon} />
+              <b>{s.t}</b>
+              <span className="small muted">{s.d}</span>
+            </li>
+          ))}
+        </ol>
+      </section>
     </div>
   );
 }
 
-function Created() {
+function Vault({ tab }: { tab: Tab }) {
   const { session } = useApp();
-  const cols = useCols();
-  const draft = loadDraft();
-  if (!cols) return <Frost />;
-  const mine = cols.filter((c) => c.creatorAccountId === session!.accountId);
+  const s = session!;
+  const data = useVaultData();
+  const { held, market, cols } = data;
+  const mineListed = market?.listings.filter((l) => l.seller === s.accountId);
+  const created = cols?.filter((c) => c.creatorAccountId === s.accountId);
+  const count = (n: number | undefined) => (n === undefined ? undefined : fmtInt(n));
+  const items = [
+    { id: "collected" as const, label: "Collected", count: count(held?.length) },
+    { id: "created" as const, label: "Created", count: count(created?.length) },
+    { id: "listings" as const, label: "Listings", count: count(mineListed?.length) },
+    { id: "activity" as const, label: "Activity" },
+    { id: "wallet" as const, label: "Wallet" },
+    { id: "security" as const, label: "Security" },
+  ].map((i) => ({ ...i, href: `/me/${i.id}` }));
+
   return (
-    <>
-      {draft && (draft.details.name || draft.categories.some((c) => c.traits.length)) && (
-        <div className="card-lite draft-note">
-          Draft in progress: <b>{draft.details.name || "untitled"}</b>
-          {draft.collection ? " (created, upload not finished)" : ""} · <Link to="/create">Open studio</Link>
-        </div>
-      )}
-      {!mine.length && <Empty>No collections yet. <Link to="/create">Launch your first drop.</Link></Empty>}
-      <div className="nft-grid">
-        {mine.map((c) => (
-          <Link key={c.address} to={colLink(c.address)} className="nft">
-            <CollectionImg col={c} />
-            <div className="nft-meta">
-              <div className="title">{c.name}</div>
-              <div className="small">
-                <StatusPill state={mintState(c)} /> {c.totalMinted.toString()}/{c.maxSupply.toString()}
-              </div>
+    <div className="page vault-page">
+      <VaultHeader data={data} listed={mineListed?.length} created={created?.length} />
+      <div className="vt-tabs">
+        <Tabs items={items} value={tab} label="Vault sections" />
+      </div>
+      <div className="vt-panel" key={tab}>
+        {tab === "collected" && <Collected data={data} />}
+        {tab === "created" && <Created cols={created} />}
+        {tab === "listings" && <Listings data={data} />}
+        {tab === "activity" && <MyActivity data={data} />}
+        {tab === "wallet" && <Wallet />}
+        {tab === "security" && <Security />}
+      </div>
+    </div>
+  );
+}
+
+function VaultHeader({ data, listed, created }: { data: VaultData; listed?: number; created?: number }) {
+  const { chain, session } = useApp();
+  const s = session!;
+  const acct = useOnchainAccount();
+  const usage = acct ? keyUsage(s, acct) : null;
+  const { held, byAddr } = data;
+  // Avatar: an official (Genesis) item this account holds, else Qelvin.
+  const avatar = held?.map((h) => ({ col: byAddr.get(lc(h.collection)), id: h.tokenId })).find((h) => h.col?.official);
+  const num = (n: number | undefined) => (n === undefined ? <Skeleton w={36} h={22} /> : <Ticker value={n} />);
+  return (
+    <header className="vh">
+      <div className="vh-main rise">
+        <div className="vh-id">
+          <span className="vh-avatar">{avatar?.col ? <TokenImg col={avatar.col} id={avatar.id} /> : <Qelvin pose="happy" size={88} />}</span>
+          <div className="vh-ttl">
+            <Kicker tone="aurora">Vault</Kicker>
+            <h1 className="h-lg">PQ account #{s.accountId.toString()}</h1>
+            <div className="vh-meta">
+              <span className="vh-meta-k">
+                <Icon name="wallet" size="sm" /> Cosigner
+              </span>
+              <CopyAddress address={acct?.cosigner ?? chain!.account} label="Copy cosigner address" />
+              {usage && !usage.low && <Badge tone="pq" icon="shield">PQ vault active</Badge>}
+              {usage?.low && <Badge tone="soon" icon="alert">Key running low</Badge>}
             </div>
-          </Link>
+          </div>
+        </div>
+        <div className="stats vh-stats">
+          <Stat
+            label="Vault balance"
+            value={acct ? <Ticker value={ethNum(acct.balance)} format={(n) => n.toLocaleString("en-US", { maximumFractionDigits: 4 })} /> : <Skeleton w={64} h={22} />}
+            unit={acct ? "ETH" : undefined}
+          />
+          <Stat label="Items" value={num(held?.length)} />
+          <Stat label="Listed" value={num(listed)} />
+          <Stat label="Collections created" value={num(created)} />
+        </div>
+      </div>
+      <AccountCard />
+    </header>
+  );
+}
+
+// --------------------------------------------------------------- collected
+
+function Collected({ data }: { data: VaultData }) {
+  const { held, byAddr, market } = data;
+  const [filter, setFilter] = useState("all");
+  const [listing, setListing] = useState<{ col: Collection; tokenId: bigint; listing: Listing | null } | null>(null);
+  const listingOf = useMemo(() => {
+    const m = new Map<string, Listing>();
+    for (const l of market?.listings ?? []) m.set(`${lc(l.collection)}:${l.tokenId}`, l);
+    return m;
+  }, [market]);
+
+  if (!held || !market) {
+    return (
+      <div className="grid-cards" aria-busy="true" aria-label="Loading items">
+        {Array.from({ length: 10 }, (_, i) => (
+          <NftCardSkeleton key={i} index={i} />
         ))}
       </div>
+    );
+  }
+  if (!held.length) {
+    const genesis = [...byAddr.values()].find((c) => c.official);
+    return (
+      <EmptyState
+        title="Your vault is empty"
+        pose="wave"
+        action={
+          genesis ? (
+            <ButtonLink to={colLink(genesis.address)} variant="primary" icon="sparkle">
+              Mint Genesis
+            </ButtonLink>
+          ) : (
+            <ButtonLink to="/" variant="primary" icon="compass">
+              Explore collections
+            </ButtonLink>
+          )
+        }
+      >
+        Mint or buy an item and it lands here, guarded by your PQ key and your wallet.
+      </EmptyState>
+    );
+  }
+
+  const groups = new Map<string, number>();
+  for (const h of held) groups.set(lc(h.collection), (groups.get(lc(h.collection)) ?? 0) + 1);
+  const options = [
+    { value: "all", label: `All collections (${fmtInt(held.length)})` },
+    ...[...groups].map(([a, n]) => ({ value: a, label: `${byAddr.get(a)?.name ?? `${a.slice(0, 8)}…`} (${fmtInt(n)})` })),
+  ];
+  const shown = filter === "all" ? held : held.filter((h) => lc(h.collection) === filter);
+  const listedCount = shown.filter((h) => listingOf.has(`${lc(h.collection)}:${h.tokenId}`)).length;
+
+  return (
+    <>
+      <div className="vt-toolbar">
+        {groups.size > 1 && <Select size="sm" value={filter} onChange={setFilter} options={options} aria-label="Filter by collection" />}
+        <span className="small muted" aria-live="polite">
+          {fmtInt(shown.length)} item{shown.length === 1 ? "" : "s"} · {fmtInt(listedCount)} listed
+        </span>
+      </div>
+      <div className="grid-cards">
+        {shown.map((h, i) => {
+          const col = byAddr.get(lc(h.collection));
+          if (!col) return <NftCardSkeleton key={`${h.collection}-${h.tokenId}`} />;
+          const l = listingOf.get(`${lc(h.collection)}:${h.tokenId}`) ?? null;
+          const name = `${col.name} #${h.tokenId}`;
+          return (
+            <NftCard
+              key={`${h.collection}-${h.tokenId}`}
+              col={col}
+              tokenId={h.tokenId}
+              price={l ? l.price : null}
+              lastSale={lastSaleOf(market.acts, col.address, h.tokenId)}
+              index={i}
+              corner={l ? <Badge tone="ice" icon="tag">Listed</Badge> : undefined}
+              action={
+                <button type="button" className={l ? "secondary" : undefined} onClick={() => setListing({ col, tokenId: h.tokenId, listing: l })} aria-label={`${l ? "Edit price of" : "List"} ${name}`}>
+                  {l ? "Edit price" : "List for sale"}
+                </button>
+              }
+            />
+          );
+        })}
+      </div>
+      {listing && (
+        <ListModal
+          col={listing.col}
+          tokenId={listing.tokenId}
+          listing={listing.listing}
+          market={marketFor(market, listing.col, listing.tokenId)}
+          onDone={() => setListing(null)}
+        />
+      )}
     </>
   );
 }
 
-function Listings() {
-  const { reader, session, version } = useApp();
-  const cols = byAddr(useCols());
-  const { data } = useLoad(() => (reader ? activeListings(reader) : null), [reader, version]);
-  if (!data) return <Frost />;
-  const mine = data.filter((l) => l.seller === session!.accountId);
-  if (!mine.length) return <Empty>Nothing listed. Open an item you own to list it.</Empty>;
-  return (
-    <div className="nft-grid">
-      {mine.map((l) => {
-        const col = cols.get(l.collection.toLowerCase());
-        return (
-          <Link key={l.id.toString()} to={`${colLink(l.collection)}/${l.tokenId}`} className="nft">
-            {col ? <TokenImg col={col} id={l.tokenId} /> : <Frost />}
-            <div className="nft-meta">
-              <div className="title">
-                {col?.name} #{l.tokenId.toString()}
-              </div>
-              <div className="small">{eth(l.price)} ETH</div>
+// --------------------------------------------------------------- created
+
+function Created({ cols }: { cols: Collection[] | undefined }) {
+  const { gate } = useGate();
+  const draft = loadDraft();
+  const hasDraft = !!draft && (!!draft.details.name || draft.categories.some((c) => c.traits.length > 0));
+  if (!cols) {
+    return (
+      <div className="vt-drops">
+        {Array.from({ length: 3 }, (_, i) => (
+          <div key={i} className="panel vt-drop">
+            <Skeleton h={72} w={72} radius={14} />
+            <div className="stack tight grow">
+              <Skeleton w="50%" />
+              <Skeleton w="30%" />
+              <Skeleton h={4} />
             </div>
-          </Link>
-        );
-      })}
+          </div>
+        ))}
+      </div>
+    );
+  }
+  const canLaunch = !!gate?.canLaunch;
+  return (
+    <div className="stack loose">
+      {hasDraft && (
+        <Callout tone="ice" icon="pen">
+          Draft in progress: <b>{draft!.details.name || "untitled"}</b>
+          {draft!.collection ? " (created, upload not finished)" : ""} ·{" "}
+          <a className="link" href="#/create">
+            Open studio
+          </a>
+        </Callout>
+      )}
+      {!cols.length &&
+        (canLaunch ? (
+          <EmptyState
+            title="No collections yet"
+            pose="happy"
+            action={
+              <ButtonLink to="/create" variant="primary" icon="sparkle">
+                Open Studio
+              </ButtonLink>
+            }
+          >
+            Your wallet can launch on Qwaddle. Draw or upload layers and set supply and price in Studio.
+          </EmptyState>
+        ) : (
+          <section className="panel vt-closed">
+            <Qelvin pose="idle" size={72} bob />
+            <div className="grow stack tight">
+              <Badge tone="violet" icon="lock">
+                Studio is invite-only
+              </Badge>
+              <h2 className="h-sm">Launching is open to listed creators for now</h2>
+              <p className="small muted">
+                Qwaddle opens creator launches step by step. Collections you create later show up here with their mint progress.
+              </p>
+            </div>
+            <ButtonLink to="/create" variant="secondary" iconRight="right">
+              See Studio
+            </ButtonLink>
+          </section>
+        ))}
+      {cols.length > 0 && (
+        <div className="vt-drops">
+          {cols.map((c, i) => (
+            <a key={c.address} href={`#${colLink(c.address)}`} className="panel vt-drop lift rise" style={riseStyle(i)}>
+              <CollectionAvatar col={c} size={72} />
+              <div className="vt-drop-b">
+                <div className="row between tight">
+                  <CollectionName col={c} />
+                  <StatusPill state={mintState(c)} />
+                </div>
+                <Progress
+                  value={Number(c.totalMinted)}
+                  max={Number(c.maxSupply)}
+                  variant="thin"
+                  label={`${c.name} minted`}
+                  meta={[`${fmtInt(c.totalMinted)} / ${fmtInt(c.maxSupply)} minted`, `${eth(c.price)} ETH`]}
+                />
+              </div>
+            </a>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
-function MyActivity() {
-  const { reader, session, version } = useApp();
-  const cols = byAddr(useCols());
-  const { data } = useLoad(() => (reader ? activity(reader) : null), [reader, version]);
-  if (!data) return <Frost />;
+// --------------------------------------------------------------- listings
+
+function Listings({ data }: { data: VaultData }) {
+  const { session, reader } = useApp();
+  const { market, byAddr } = data;
+  const [edit, setEdit] = useState<{ col: Collection; listing: Listing } | null>(null);
+  const [cancel, setCancel] = useState<{ col: Collection; listing: Listing } | null>(null);
+  const mine = market?.listings.filter((l) => l.seller === session!.accountId);
+  const blocks = useMemo(() => {
+    const m = new Map<bigint, bigint>();
+    for (const a of market?.acts ?? []) if (a.kind === "list") m.set(a.listingId, a.block);
+    return m;
+  }, [market]);
+  const key = mine?.map((l) => l.id).join(",") ?? "";
+  const { data: times } = useLoad(
+    () =>
+      reader && mine
+        ? pool(mine, 6, (l) => (blocks.has(l.id) ? blockTime(reader, blocks.get(l.id)!).catch(() => 0) : Promise.resolve(0))).then(
+            (ts) => new Map(mine.map((l, i) => [l.id, ts[i]!])),
+          )
+        : null,
+    [reader, key],
+  );
+
+  if (!market || !mine) return <SkeletonRows />;
+  if (!mine.length) {
+    return (
+      <EmptyState
+        title="No listings yet"
+        pose="idle"
+        action={
+          <ButtonLink to="/me/collected" variant="primary" icon="tag">
+            List an item
+          </ButtonLink>
+        }
+      >
+        Pick an item in Collected and set a fixed price. Listings stay up until they sell or you cancel.
+      </EmptyState>
+    );
+  }
+  return (
+    <>
+      <Table caption="Your listings">
+        <thead>
+          <tr>
+            <Th>Item</Th>
+            <Th num>Price</Th>
+            <Th num hideM>
+              vs. floor
+            </Th>
+            <Th num hideM>
+              Listed
+            </Th>
+            <Th num>
+              <span className="sr-only">Actions</span>
+            </Th>
+          </tr>
+        </thead>
+        <tbody>
+          {mine.map((l, i) => {
+            const col = byAddr.get(lc(l.collection));
+            const floor = floorOf(market.listings, l.collection, l.tokenId);
+            const pct = floor ? (Number((l.price * 100_000n) / floor) / 100_000 - 1) * 100 : null;
+            const t = times?.get(l.id);
+            return (
+              <tr key={l.id.toString()} className="rise" style={riseStyle(i)}>
+                <Td>
+                  <a className="coll-cell" href={`#${itemLink(l.collection, l.tokenId)}`}>
+                    <span className="thumb">{col ? <TokenImg col={col} id={l.tokenId} /> : <Skeleton h="100%" />}</span>
+                    <span className="stack tight vt-item">
+                      <b className="truncate">
+                        {col?.name ?? "…"} #{l.tokenId.toString()}
+                      </b>
+                      {col && (
+                        <span className="small faint">
+                          <CollectionName col={col} sealSize="sm" />
+                        </span>
+                      )}
+                    </span>
+                  </a>
+                </Td>
+                <Td num>
+                  <b className="num">{eth(l.price)}</b> <small className="faint">ETH</small>
+                </Td>
+                <Td num hideM>
+                  {floor === null ? (
+                    <span className="faint" title="No other listings in this collection">
+                      Only listing
+                    </span>
+                  ) : pct !== null && pct <= 0 ? (
+                    <Badge tone="live">Floor</Badge>
+                  ) : (
+                    <Change pct={pct} />
+                  )}
+                </Td>
+                <Td num hideM>
+                  {t ? (
+                    <time className="faint" dateTime={new Date(t * 1000).toISOString()}>
+                      {new Date(t * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                    </time>
+                  ) : (
+                    <span className="faint">—</span>
+                  )}
+                </Td>
+                <Td num>
+                  <span className="row tight end vt-acts">
+                    <Button size="sm" disabled={!col} onClick={() => col && setEdit({ col, listing: l })}>
+                      Edit price
+                    </Button>
+                    <Button size="sm" variant="danger-ghost" disabled={!col} onClick={() => col && setCancel({ col, listing: l })}>
+                      Cancel
+                    </Button>
+                  </span>
+                </Td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </Table>
+      <p className="small faint vt-foot">Fixed price, no expiry. Editing a price cancels and relists, so it uses two signatures.</p>
+      {edit && (
+        <ListModal
+          col={edit.col}
+          tokenId={edit.listing.tokenId}
+          listing={edit.listing}
+          market={marketFor(market, edit.col, edit.listing.tokenId)}
+          onDone={() => setEdit(null)}
+        />
+      )}
+      {cancel && <CancelListingModal col={cancel.col} tokenId={cancel.listing.tokenId} listing={cancel.listing} onDone={() => setCancel(null)} />}
+    </>
+  );
+}
+
+// --------------------------------------------------------------- activity
+
+type ActFilter = "all" | "mint" | "trade" | "list" | "move";
+
+function MyActivity({ data }: { data: VaultData }) {
+  const { session } = useApp();
+  const { market, byAddr } = data;
+  const [filter, setFilter] = useState<ActFilter>("all");
+  if (!market) return <SkeletonRows />;
   const id = session!.accountId;
-  const mine = data.filter((a) => a.account === id || (a.kind === "sale" && a.seller === id) || (a.kind === "transfer" && a.from === id));
-  return <ActivityTable acts={mine} cols={cols} />;
+  const mine = market.acts.filter((a) => a.account === id || (a.kind === "sale" && a.seller === id) || (a.kind === "transfer" && a.from === id));
+  const match = (a: Activity) =>
+    filter === "all" ||
+    (filter === "mint" && a.kind === "mint") ||
+    (filter === "trade" && a.kind === "sale") ||
+    (filter === "list" && a.kind === "list") ||
+    (filter === "move" && (a.kind === "transfer" || a.kind === "unvault"));
+  return (
+    <>
+      <div className="vt-toolbar">
+        <Seg<ActFilter>
+          size="sm"
+          label="Filter activity"
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { value: "all", label: "All" },
+            { value: "mint", label: "Mints" },
+            { value: "trade", label: "Sales" },
+            { value: "list", label: "Listings" },
+            { value: "move", label: "Transfers" },
+          ]}
+        />
+      </div>
+      <ActivityTable acts={mine.filter(match)} cols={byAddr} />
+    </>
+  );
+}
+
+// --------------------------------------------------------------- wallet
+
+const CREDIT: Record<number, string> = { 1: "Sale proceeds", 2: "Royalty", 3: "Market fee", 4: "Mint revenue" };
+
+interface Flow {
+  kind: "deposit" | "withdraw" | "credit";
+  label: string;
+  amount: bigint;
+  block: bigint;
+  tx: string;
+  to?: Address;
+}
+
+/** Balance movements of one account from vault events, newest first, plus totals. */
+async function balanceFlows(r: NonNullable<ReturnType<typeof useApp>["reader"]>, id: bigint) {
+  const logs = parseEventLogs({ abi: vaultAbi, logs: await vaultLogs(r) });
+  const flows: Flow[] = [];
+  const totals = { sales: 0n, royalties: 0n, mints: 0n, fees: 0n, deposited: 0n, withdrawn: 0n };
+  for (const l of logs) {
+    const base = { block: l.blockNumber ?? 0n, tx: l.transactionHash ?? "" };
+    if (l.eventName === "Deposited" && l.args.accountId === id) {
+      flows.push({ kind: "deposit", label: "Deposit", amount: l.args.amount, ...base });
+      totals.deposited += l.args.amount;
+    } else if (l.eventName === "Withdrawn" && l.args.accountId === id) {
+      flows.push({ kind: "withdraw", label: "Withdrawal", amount: l.args.amount, to: l.args.to, ...base });
+      totals.withdrawn += l.args.amount;
+    } else if (l.eventName === "Credited" && l.args.accountId === id) {
+      const reason = Number(l.args.reason);
+      flows.push({ kind: "credit", label: CREDIT[reason] ?? "Credit", amount: l.args.amount, ...base });
+      if (reason === 1) totals.sales += l.args.amount;
+      else if (reason === 2) totals.royalties += l.args.amount;
+      else if (reason === 3) totals.fees += l.args.amount;
+      else if (reason === 4) totals.mints += l.args.amount;
+    }
+  }
+  return { flows: flows.reverse(), totals };
 }
 
 function Wallet() {
-  const { chain, session, run } = useApp();
+  const { chain, session, reader, run, version, busy } = useApp();
   const c = chain!;
   const s = session!;
+  const acct = useOnchainAccount();
+  const usage = acct ? keyUsage(s, acct) : null;
   const [deposit, setDeposit] = useState("0.05");
   const [withdraw, setWithdraw] = useState("");
   const [to, setTo] = useState("");
-  const dest = (to || c.account) as Address;
+  const walletBal = useLoad(() => c.publicClient.getBalance({ address: c.account }), [c, version]).data;
+  const flows = useLoad(() => (reader ? balanceFlows(reader, s.accountId) : null), [reader, s.accountId, version]).data;
+
+  const dep = parseEthInput(deposit);
+  const depErr = deposit && (dep === null || dep === 0n) ? "Enter an amount above 0." : dep && walletBal !== undefined && dep > walletBal ? "More than your wallet holds." : null;
+  const wd = parseEthInput(withdraw);
+  const wdErr =
+    withdraw && (wd === null || wd === 0n) ? "Enter an amount above 0." : wd && acct && wd > acct.balance ? "More than the vault balance." : null;
+  const toTrim = to.trim();
+  const toErr = toTrim && !isAddress(toTrim) ? "Not a valid address." : null;
+  const dest = (toTrim || c.account) as Address;
+
   return (
-    <div className="form-grid">
-      <div className="card-lite">
-        <div className="h small-h">Deposit</div>
-        <div className="inline">
-          <input value={deposit} onChange={(e) => setDeposit(e.target.value.replace(/[^\d.]/g, ""))} />
-          <button className="btn" onClick={() => run("Deposit", () => depositETH(c, s.accountId, parseEther(deposit || "0")))}>Deposit ETH</button>
-        </div>
-        <div className="small muted">Sale proceeds and mint revenue land here too.</div>
+    <div className="vw">
+      <div className="vw-col">
+        <section className="panel glass vw-bal" aria-labelledby="vw-bal-h">
+          <div className="panel-b">
+            <div className="label" id="vw-bal-h">
+              Vault balance
+            </div>
+            <div className="price-xl vw-bal-v">
+              {acct ? (
+                <>
+                  <Ticker value={ethNum(acct.balance)} format={(n) => n.toLocaleString("en-US", { maximumFractionDigits: 6 })} />
+                  <small>ETH</small>
+                </>
+              ) : (
+                <Skeleton w={160} h={34} />
+              )}
+            </div>
+            <p className="small muted">Held by the vault for PQ account #{s.accountId.toString()}. Sale proceeds, royalties and mint revenue land here.</p>
+          </div>
+          <div className="panel-b vw-totals">
+            {flows ? (
+              <KeyValues
+                rows={[
+                  { k: "Sale proceeds", v: `${eth(flows.totals.sales)} ETH` },
+                  { k: "Royalties", v: `${eth(flows.totals.royalties)} ETH` },
+                  { k: "Mint revenue", v: `${eth(flows.totals.mints)} ETH` },
+                  ...(flows.totals.fees > 0n ? [{ k: "Market fees", v: `${eth(flows.totals.fees)} ETH` }] : []),
+                  { k: "Deposited", v: `${eth(flows.totals.deposited)} ETH` },
+                  { k: "Withdrawn", v: `${eth(flows.totals.withdrawn)} ETH`, total: true },
+                ]}
+              />
+            ) : (
+              <SkeletonRows rows={3} />
+            )}
+          </div>
+        </section>
+        <section className="panel" aria-labelledby="vw-hist-h">
+          <div className="panel-h">
+            <Icon name="activity" className="vs-ic" />
+            <h2 id="vw-hist-h">Balance history</h2>
+          </div>
+          {!flows ? (
+            <div className="panel-b">
+              <SkeletonRows rows={3} />
+            </div>
+          ) : !flows.flows.length ? (
+            <EmptyState compact title="No movements yet">
+              Deposits, withdrawals and earnings show up here.
+            </EmptyState>
+          ) : (
+            <FlowTable flows={flows.flows} />
+          )}
+        </section>
       </div>
-      <div className="card-lite">
-        <div className="h small-h">Withdraw</div>
-        <label>Amount (ETH)<input value={withdraw} onChange={(e) => setWithdraw(e.target.value.replace(/[^\d.]/g, ""))} /></label>
-        <label>To address (default: this wallet)<input value={to} placeholder={c.account} onChange={(e) => setTo(e.target.value.trim())} /></label>
-        <button
-          className="btn purple"
-          disabled={!withdraw || !isAddress(dest)}
-          onClick={() =>
-            run("Withdraw", (step) =>
-              execute(c, s.key, s.accountId, OpType.WithdrawEth, encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [dest, parseEther(withdraw)]), step),
-            )
-          }
-        >
-          Withdraw (PQ signed)
-        </button>
+
+      <div className="vw-col">
+        <section className="panel" aria-labelledby="vw-dep-h">
+          <div className="panel-h">
+            <Icon name="download" className="vs-ic" />
+            <h2 id="vw-dep-h">Deposit</h2>
+          </div>
+          <form
+            className="panel-b stack"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (dep && !depErr) void run("Deposit", () => depositETH(c, s.accountId, dep));
+            }}
+          >
+            <Field label="Amount" error={depErr ?? undefined} hint={walletBal !== undefined ? `Wallet balance: ${eth(walletBal)} ETH` : undefined}>
+              {(id, d) => (
+                <PriceInput id={id} aria-describedby={d} value={deposit} invalid={!!depErr} onChange={(e) => setDeposit(e.target.value.replace(/[^\d.]/g, ""))} />
+              )}
+            </Field>
+            <Button type="submit" variant="primary" block icon="download" loading={busy === "Deposit"} disabled={!dep || !!depErr || !!busy}>
+              Deposit ETH
+            </Button>
+            <p className="small faint">Paid from your connected wallet. No vault signature needed.</p>
+          </form>
+        </section>
+
+        <section className="panel" aria-labelledby="vw-wd-h">
+          <div className="panel-h">
+            <Icon name="upload" className="vs-ic" />
+            <h2 id="vw-wd-h">Withdraw</h2>
+          </div>
+          <div className="panel-b stack">
+            <Field label="Amount (ETH)" error={wdErr ?? undefined}>
+              {(id, d) => (
+                <PriceInput id={id} aria-describedby={d} value={withdraw} invalid={!!wdErr} onChange={(e) => setWithdraw(e.target.value.replace(/[^\d.]/g, ""))} />
+              )}
+            </Field>
+            {acct && acct.balance > 0n && (
+              <div className="row tight">
+                <Chip label="Max" value={`${eth(acct.balance, 6)} ETH`} onClick={() => setWithdraw(formatEther(acct.balance))} />
+              </div>
+            )}
+            <Field label="To address (default: this wallet)" error={toErr ?? undefined}>
+              {(id, d) => (
+                <Input id={id} aria-describedby={d} mono icon="wallet" value={to} placeholder={c.account} invalid={!!toErr} onChange={(e) => setTo(e.target.value.trim())} />
+              )}
+            </Field>
+            <div className={`vw-note ${usage?.low ? "low" : ""}`}>
+              <Icon name="shield" size="sm" />
+              <span>
+                You approve this with a one-time signature from your vault key and your wallet.
+                {usage && (
+                  <>
+                    {" "}
+                    <b className="num">{fmtInt(usage.left)}</b> signatures left.
+                  </>
+                )}
+              </span>
+            </div>
+            <Button
+              variant="secondary"
+              block
+              icon="upload"
+              loading={busy?.startsWith("Withdraw")}
+              disabled={!wd || !!wdErr || !!toErr || !isAddress(dest) || !!busy}
+              onClick={() =>
+                run("Withdraw", (step) =>
+                  execute(c, s.key, s.accountId, OpType.WithdrawEth, encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [getAddress(dest), wd!]), step),
+                )
+              }
+            >
+              Withdraw (PQ signed)
+            </Button>
+          </div>
+        </section>
       </div>
     </div>
+  );
+}
+
+function FlowTable({ flows }: { flows: Flow[] }) {
+  const { reader } = useApp();
+  const [shown, setShown] = useState(20);
+  const rows = flows.slice(0, shown);
+  const key = rows.map((f) => f.block).join(",");
+  const { data: times } = useLoad(
+    () => (reader ? pool(rows, 6, (f) => blockTime(reader, f.block).catch(() => 0)).then((ts) => new Map(rows.map((f, i) => [f.block, ts[i]!]))) : null),
+    [reader, key],
+  );
+  const icon: Record<Flow["kind"], ReactNode> = {
+    deposit: <Icon name="download" size="sm" />,
+    withdraw: <Icon name="upload" size="sm" />,
+    credit: <Icon name="plus" size="sm" />,
+  };
+  return (
+    <>
+      <Table lined compact caption="Balance history">
+        <thead>
+          <tr>
+            <Th>Event</Th>
+            <Th num>Amount</Th>
+            <Th num hideM>
+              Time
+            </Th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((f, i) => {
+            const t = times?.get(f.block);
+            return (
+              <tr key={`${f.tx}-${i}`}>
+                <Td>
+                  <span className={`ev vw-ev ${f.kind}`}>
+                    {icon[f.kind]}
+                    {f.label}
+                    {f.to && <span className="faint mono small">→ {f.to.slice(0, 6)}…{f.to.slice(-4)}</span>}
+                  </span>
+                </Td>
+                <Td num>
+                  <span className={`num ${f.kind === "withdraw" ? "" : "up"}`}>
+                    {f.kind === "withdraw" ? "−" : "+"}
+                    {eth(f.amount, 6)}
+                  </span>{" "}
+                  <small className="faint">ETH</small>
+                </Td>
+                <Td num hideM>
+                  {t ? (
+                    <time className="faint" dateTime={new Date(t * 1000).toISOString()}>
+                      {new Date(t * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                    </time>
+                  ) : (
+                    <span className="faint">#{f.block.toString()}</span>
+                  )}
+                </Td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </Table>
+      {flows.length > shown && (
+        <div className="panel-f">
+          <Button size="sm" variant="ghost" onClick={() => setShown(shown + 20)}>
+            Show more
+          </Button>
+        </div>
+      )}
+    </>
   );
 }
