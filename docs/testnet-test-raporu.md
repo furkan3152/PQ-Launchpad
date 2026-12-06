@@ -1,406 +1,408 @@
-# Qwaddle — Robinhood Chain Testnet Uçtan Uca Test Raporu
+# Qwaddle — Robinhood Chain Testnet Uçtan Uca Test Raporu (v3)
 
 Tarih: 2026-12-06 · Ağ: Robinhood Chain testnet (chain id 46630) · Explorer: https://explorer.testnet.chain.robinhood.com
 
 | Sözleşme | Adres |
 |---|---|
-| QwaddleVault | [0xfe50c546331b55924966b32b98707bec89883591](https://explorer.testnet.chain.robinhood.com/address/0xfe50c546331b55924966b32b98707bec89883591) |
-| QwaddleFactory | [0x6dfa68b4b8b81e361e0368c7f25413ed144b7cfc](https://explorer.testnet.chain.robinhood.com/address/0x6dfa68b4b8b81e361e0368c7f25413ed144b7cfc) |
-| Qwaddle Genesis | [0xeCD1952991Af6d9DE47Ef3ea89482ed8A6adED03](https://explorer.testnet.chain.robinhood.com/address/0xeCD1952991Af6d9DE47Ef3ea89482ed8A6adED03) |
+| QwaddleVault (v3) | [0x07595a9d1144a1e40d52b54269e39559881de890](https://explorer.testnet.chain.robinhood.com/address/0x07595a9d1144a1e40d52b54269e39559881de890) |
+| QwaddleFactory (v3) | [0x72ac99e38d0ca119920be7247a0517c1d497f74b](https://explorer.testnet.chain.robinhood.com/address/0x72ac99e38d0ca119920be7247a0517c1d497f74b) |
+| Qwaddle Genesis (v3) | [0xd2cAA438B0891506ee5165925bD40b84Cb9d53C1](https://explorer.testnet.chain.robinhood.com/address/0xd2cAA438B0891506ee5165925bD40b84Cb9d53C1) |
 
-Test hesapları (her biri ayrı cüzdan ve ayrı rastgele LMS master'ları):
+Test hesapları (her biri ayrı EOA ve v3 için yeni üretilmiş rastgele LMS master'ları):
 
-| Hesap | Vault hesap id | Cosigner cüzdanı |
+| Hesap | Vault hesap id | Cosigner cüzdanı (başlangıç) |
 |---|---|---|
-| A | 2 | [0xB21DF2A9B2A4a65f9Ade67eF33e610Ef37a80042](https://explorer.testnet.chain.robinhood.com/address/0xB21DF2A9B2A4a65f9Ade67eF33e610Ef37a80042) |
-| B | 3 | [0x67A1e1eC430ce37242d49d06E268A0a7C91A8207](https://explorer.testnet.chain.robinhood.com/address/0x67A1e1eC430ce37242d49d06E268A0a7C91A8207) |
-| C | 4 | [0x6dcDaC130ce2Ba994caF91C463Ed898d28420f2F](https://explorer.testnet.chain.robinhood.com/address/0x6dcDaC130ce2Ba994caF91C463Ed898d28420f2F) |
-| D | 5 | [0x500b787e86cc6412cEBECd46462920FE15A83B5d](https://explorer.testnet.chain.robinhood.com/address/0x500b787e86cc6412cEBECd46462920FE15A83B5d) |
-| E | 6 | [0x1DFb00cAA84a6E199d0125039fd40e1Cd98a9C2e](https://explorer.testnet.chain.robinhood.com/address/0x1DFb00cAA84a6E199d0125039fd40e1Cd98a9C2e) |
-| F | 7 | [0x793C5E90FaaBC81F8b033FE1181eaf6ecFb7DfAe](https://explorer.testnet.chain.robinhood.com/address/0x793C5E90FaaBC81F8b033FE1181eaf6ecFb7DfAe) |
+| A | 3 | [0xB21DF2A9B2A4a65f9Ade67eF33e610Ef37a80042](https://explorer.testnet.chain.robinhood.com/address/0xB21DF2A9B2A4a65f9Ade67eF33e610Ef37a80042) |
+| B | 4 | [0x67A1e1eC430ce37242d49d06E268A0a7C91A8207](https://explorer.testnet.chain.robinhood.com/address/0x67A1e1eC430ce37242d49d06E268A0a7C91A8207) |
+| C | 5 | [0x6dcDaC130ce2Ba994caF91C463Ed898d28420f2F](https://explorer.testnet.chain.robinhood.com/address/0x6dcDaC130ce2Ba994caF91C463Ed898d28420f2F) |
+| D | 6 | [0x500b787e86cc6412cEBECd46462920FE15A83B5d](https://explorer.testnet.chain.robinhood.com/address/0x500b787e86cc6412cEBECd46462920FE15A83B5d) |
+| E | 7 | [0x1DFb00cAA84a6E199d0125039fd40e1Cd98a9C2e](https://explorer.testnet.chain.robinhood.com/address/0x1DFb00cAA84a6E199d0125039fd40e1Cd98a9C2e) |
+| F | 8 | [0x793C5E90FaaBC81F8b033FE1181eaf6ecFb7DfAe](https://explorer.testnet.chain.robinhood.com/address/0x793C5E90FaaBC81F8b033FE1181eaf6ecFb7DfAe) |
+| G | 10 | [0x1E79B17935ea58f746f9f34B99ff566F3509FA79](https://explorer.testnet.chain.robinhood.com/address/0x1E79B17935ea58f746f9f34B99ff566F3509FA79) |
+| H | 9 | [0x6D2bdF5338FB4d67a56496Ca4d1233c1d236896d](https://explorer.testnet.chain.robinhood.com/address/0x6D2bdF5338FB4d67a56496Ca4d1233c1d236896d) |
 | Hazine | 1 | [0xaBb5585D7cF77feE095a57F55F899c537C929385](https://explorer.testnet.chain.robinhood.com/address/0xaBb5585D7cF77feE095a57F55F899c537C929385) |
 
-**Özet:** 103/103 kontrol geçti.
+**Özet:** 123/123 kontrol geçti. Zincire gönderilen işlem: 71 (beklenen revert: 17).
 
-Bu rapor **v2 dağıtımını** kapsar: rotasyon ve cosigner değişimi artık açık listing'leri öldürüyor, Genesis fiyatı 0.0014 ETH. v1 sonuçları için en alttaki "v1 koşusu" bölümüne bakın.
-
-> **Durum notu (güvenlik incelemesi sonrası):** Bu rapor eski kontrat sürümünün testnet koşusudur. Sonraki güvenlik incelemesi bu koşunun yakalamadığı sorunlar buldu ve kontratlar değişti; testnet yeniden dağıtılacak ve bu rapordaki adresler, işlem biçimleri ve bazı beklenen sonuçlar artık geçerli değil. Değişenler:
-> - İmza doğrulanınca yaprak harcanır; işlem gövdesi başarısız olursa `OpFailed` olayı çıkar, tx revert etmez. Aşağıdaki "status=reverted" beklentilerinin bir kısmı (imza doğrulandıktan sonra başarısız olan işlemler) yeni sürümde başarılı tx + `OpFailed` olur.
-> - `execute` ve `startRecovery` bir `deadline` alır; digest etiketi `QWADDLE_V2`.
-> - Hesap açma kanıtı ana anahtarı, kurtarma anahtarını ve cosigner'ı birlikte bağlar (`openPopDigest`); sonradan eklenen anahtarlar `keyPopDigest` kullanır. Anahtar kaydı tam açık anahtar üzerinden tutulur (`keyUsed`).
-> - `SET_COSIGNER` iki adımlıdır (`acceptCosigner`); `finalizeRecovery`'yi yalnızca yeni cosigner çağırabilir; kurtarma anahtarı `ROTATE_RECOVERY` ile değiştirilebilir.
-> - Anahtar türetmesi vault adresini içerir; hazine anahtarı her dağıtım için ayrı bir ağaçtır (bulgu 1).
-> - Tavanlar yalnızca `depositETH`'e uygulanır; TVL dolu olsa da satış ve mint çalışır (bulgu 2).
-> - `maxPerWallet` hem cüzdan hem alıcı hesap başına sayılır (bulgu 3); vault'a düz `transferFrom` reddedilir (bulgu 4).
-> - Trait'ler commit-reveal ile belirlenir: `traitsOf`/`tokenURI` mint'ten sonraki blok geçene kadar `NotRevealed` döner.
-> - Fabrika admini "resmi" işaretini yalnızca hazine hesabına (#1) ödeme yapan koleksiyonlara verir.
->
-> "Sözleşme hatası bulunmadı" cümlesi yalnızca bu koşunun kapsadığı senaryolar için geçerliydi. Yerelde aynı senaryolar ve inceleme bulguları `contracts/test/SecurityScenarios.ts` ve `contracts/test/SecurityRegressions.ts` içinde test ediliyor.
+Bu rapor **v3 dağıtımını** (güvenlik incelemesi sonrası sertleştirilmiş kontratlar) kapsar. v1 ve v2 koşularının kısa özeti en alttaki "Geçmiş" bölümündedir.
 
 ## Yöntem
 
-- Test `contracts/scripts/testnet-e2e.ts` ile (viem + `@qwaddle/pq-signer`) gerçek zincirde koşturuldu. Her imza gerçek bir LMS (RFC 8554, H10/W4) imzasıdır; digest'ler chain id 46630 ve canlı v2 vault adresiyle üretildi.
-- v1'deki 6 test cüzdanının (A–F) EOA'ları yeniden kullanıldı. Her cüzdan için **yeni** rastgele 32 baytlık ana ve kurtarma LMS master'ları üretildi. Anahtarlar yalnızca yerel, izinleri 600 olan bir dosyada tutuldu; repoya yazılmadı. v1 durum ve anahtar dosyaları `-v1` ekiyle saklandı.
-- Beklenen her revert önce `eth_call` (simulateContract) ile custom error adıyla doğrulandı. 10 tanesi ayrıca zincire gönderildi ve `status=reverted` olarak kaydedildi.
-- Leaf güvenliği: betik her (anahtar, leaf) çifti için imzalanan digest'i kaydeder ve aynı leaf'le farklı bir mesaj imzalamayı reddeder. Bu kayıt v1'den devralındı. Hazine anahtarı v1 ile aynı olduğu için, v1'de kullanılan leaf 0 v2'de atlandı ve hazine v2'de leaf 1'den başladı (bkz. bulgu 1). Başarısız olması beklenen, zincire gitmeyen imzalar 900+ leaf'lerle atıldı; normal sıra bu leaf'lere hiç ulaşmaz.
+- Test `contracts/scripts/testnet-e2e.ts` ile (viem + `@qwaddle/pq-signer`) gerçek zincirde koşturuldu. Her imza gerçek bir LMS (RFC 8554, H10/W4) imzasıdır; digest'ler `QWADDLE_V2` etiketi, chain id 46630, canlı v3 vault adresi ve bir deadline ile üretildi.
+- 8 ayrı EOA ve 8 ayrı PQ hesabı (A–H) kullanıldı. A–F, önceki koşuların EOA'larıdır; G ve H yeni üretildi. Her hesap için **yeni** rastgele 32 baytlık ana ve kurtarma master'ları üretildi (v2 master'ları kullanılmadı; ağaçlar zaten vault adresini de içeriyor). Anahtarlar yalnızca yerel, izinleri 600 olan bir dosyada tutuldu; repoya yazılmadı, ekrana basılmadı. Durum dosyası `e2e-state-v3.json`; v2 durum dosyası olduğu gibi bırakıldı.
+- Beklenen her revert önce `eth_call` ile custom error adıyla doğrulandı; bunların 17'si ayrıca zincire gönderildi ve `status=reverted` olarak kaydedildi (tabloda tx bağlantısı olanlar).
+- Leaf güvenliği: betik her (anahtar, leaf) çifti için imzalanan digest'i kaydeder ve aynı leaf'le farklı bir mesaj imzalamayı reddeder. Bir anahtarın sıradaki leaf'i, zincirdeki sayaç ile kaydedilmiş en yüksek leaf + 1'in büyüğüdür. Op gövdesine hiç ulaşmaması gereken imzalar 900+ "yakma" leaf'leriyle atıldı.
+- G hesabı baştan sona uygulamanın kendi koduyla (`app/src/lib/session.ts`, `pq.ts`, `keystore.ts`, `signer.worker.ts`) yönetildi. Tarayıcıya özgü parçalar süreç içinde karşılandı: Web Worker (aynı süreçte), localStorage (durum dosyasında), `import.meta.env` (yalnızca `app/src/lib` için bir yükleyici kancası) ve `/deployments/46630.json` fetch'i. Uygulama dosyalarında değişiklik yapılmadı. Okuma yolları için uygulamanın kendi okuma istemcisi (`chain.publicReader`) kullanıldı.
+- Hazine geliri `scripts/treasury-ops.ts withdraw <deployer> all` ile **deployer'a** çekildi; sahip cüzdanına (0x08b2…69b2) hiçbir işlem gönderilmedi, o cüzdandan da işlem yapılmadı. Fabrika admin rolüne dokunulmadı (admin = deployer, bekleyen admin = sahip cüzdanı, launch'lar kapalı; başta ve sonda doğrulandı).
 
-## Bulgular
+## Bulgular ve gözlemler
 
-**Sözleşme hatası bulunmadı.** Tüm senaryolar wei düzeyinde doğrulandı. Muhasebe değişmezi (bakiyeler toplamı = totalBalances = vault ETH bakiyesi) her adımda korundu. v2 değişikliği (senaryo 13) beklendiği gibi çalışıyor.
+Kontratlarda hata bulunmadı; kapsanan tüm senaryolar wei düzeyinde beklendiği gibi çalıştı. Muhasebe değişmezi (bakiyeler toplamı = totalBalances = vault ETH bakiyesi) her adımda korundu. Notlar:
 
-| # | Önem | Konu | Açıklama / öneri |
+| # | Önem | Konu | Açıklama |
 |---|---|---|---|
-| 1 | Orta (operasyonel) | Hazine LMS anahtarı v1 ve v2'de aynı | v2 vault'u, v1 ile aynı hazine ana anahtarıyla dağıtıldı. Anahtar türetmesi chain id ve epoch'a bağlı, vault adresine bağlı değil. v1'de leaf 0 harcandı; v2 ise zincirde `nextLeaf=0` gösteriyor. Leaf'i zincirden okuyan bir araç (örneğin admin arayüzü) v2'de leaf 0'ı tekrar imzalarsa, aynı one-time leaf iki farklı mesajı imzalamış olur ve bu, LM-OTS güvenliğini zayıflatır. Bu testte leaf 0 atlandı (v2 hazine nextLeaf'i 0 → 2). Öneri: hazine leaf'lerini tüm dağıtımlar boyunca zincir dışında takip etmek (veya en az v1'de kullanılan en yüksek leaf + 1'den başlamak). Mainnet için yeni bir master ya da epoch kullanmak. Arayüzde hazine imzalamadan önce bu kontrolü zorunlu kılmak. |
-| 2 | Düşük | Hesap bakiye limiti yalnızca `depositETH`'te | `ACCOUNT_BALANCE_CAP` satış, mint ve royalty kredilerine uygulanmıyor; bunlara yalnızca `GLOBAL_TVL_CAP` uygulanıyor. Toplam TVL limite ulaşırsa çekim yapılana kadar mint ve buy `CapExceeded` ile durur. Bu, beta sigortası olarak bilinçli bir tercih; hazine düzenli çekim yapmalı. |
-| 3 | Bilgi | Cüzdan başı mint limiti `msg.sender` bazlı | Limit PQ hesap başına değil, cüzdan başınadır. Birden çok cüzdanla aşılabilir (tasarım gereği). |
-| 4 | Bilgi | Vault'a doğrudan gönderilen NFT kurtarılamaz | `depositNFT` dışında vault'a gönderilen bir token hiçbir hesaba atanmaz; kurtarma fonksiyonu yok. Arayüzde uyarı verilmeli. |
-| 5 | Bilgi | Recovery yeni anahtarı kalıcı yakılır | İptal edilen recovery'nin yeni anahtarı tekrar kullanılamaz (`KeyAlreadyUsed` doğrulandı). Güvenli bir davranış; istemci her denemede yeni bir anahtar türetmeli. |
+| 1 | Orta (tasarım notu) | Commit-reveal hedefi L2 bloğu değil | Robinhood Chain bir Arbitrum Orbit zinciri. Solidity'deki `block.number` üst zincirin blok numarasını döndürüyor (ölçüm: L2 blok 161857141'de `block.number` = 12284177), `blockhash()` da RPC'nin verdiği L2 blok hash'i değil, ArbOS'un kaydettiği bir değer (ölçümde `blockhash(n-1)` RPC'deki hash'ten farklı çıktı). Yani "sonraki blok" üst zincirin sonraki bloğu. Pratikte trait'ler mint'ten **19 saniye** sonra okunabildi ([mint](https://explorer.testnet.chain.robinhood.com/tx/0x02b6859c6b7931787f18042b44c1aea7a4334e5225a6d8e35aa5b3cefc9f71c8)). Mint'i yapan, hedef blok hash'ini mint anında bilemez; seed'in rastgeleliği sıralayıcının (sequencer) dürüstlüğüne dayanıyor (kontrat yorumunda da böyle yazıyor). Arayüzdeki "sonraki blokta açılır" metni bu gecikmeyi (saniyeler) karşılamalı. Mainnet'te üst zincir blok süresi farklıysa gecikme de değişir. |
+| 2 | Bilgi | Uygulama OpFailed'i çoğunlukla önlüyor | `session.execute` op'u önce `runOp` simülasyonuyla deniyor ve başarısız olacaksa hiçbir şey imzalamıyor (doğrulandı: leaf harcanmadı). OpFailed'e uygulama üzerinden yalnızca yarışla ulaşılabildi: aynı anda başlatılan iki çekimin ikincisi leaf 2'yi yaktı ([tx](https://explorer.testnet.chain.robinhood.com/tx/0x66408b5d3deabe63fc1a960f7e79e7bb9acb1ff36e65e1f543072cdfe3fadb13)); uygulama `OpFailedError` verdi ve o leaf'i bir daha kullanmadı, zincir de aynı imzanın tekrarını `BadLeaf` ile reddetti. |
+| 3 | Bilgi | Hazine süpürmesinde dış gelir | Test başlamadan hemen önce başka bir cüzdan (0x970E…6cc9, hesap 2) Genesis #1'i mint etti ([tx](https://explorer.testnet.chain.robinhood.com/tx/0xd44fbf333a9778473c92c69ca2d9ce04f04fe6b3bcbcb286c082e598477f614b)). Bu yüzden hazine süpürmesi testin 0.00983 ETH'lik gelirine ek olarak bu 0.0014 ETH'yi de deployer'a taşıdı (toplam 0.01123 ETH, [tx](https://explorer.testnet.chain.robinhood.com/tx/0x38b905a87536b055e8f466f6a71f756f794ce57b5ced3cf5640cd7b62ce0e5a2)). Gelirin sahip cüzdanına yönlendirilmesi sahibe bırakıldı. Net maliyet hesabında bu tutar dışarıda tutuldu. |
+| 4 | Bilgi | Kurtarmanın tamamlanması canlıda test edilmedi | `RECOVERY_DELAY` 3 gün. Başlatma, erken tamamlama reddi, iptal ve iptal edilen anahtarın yeniden kullanılamaması canlıda doğrulandı; `finalizeRecovery`'nin başarılı yolu yalnızca yerel testlerde (`contracts/test/`) kapsanıyor. |
+| 5 | Bilgi | İlk koşuda iki kontrol test düzeneği yüzünden kaldı | (a) "İptal edilmiş listing'i satın alma" eth_call'u, E'nin cüzdanında 0.002 ETH olmadığı için node tarafından bakiye hatasıyla reddedildi; kontrol, değer için gönderen deployer olacak şekilde tekrarlandı ve `ListingInactive` ile geçti. (b) Net maliyet kontrolü madde 3'teki dış geliri hesaba katmıyordu; formül düzeltilip yeniden hesaplandı. İkisi de kontrat davranışıyla ilgili değil. |
+| 6 | Bilgi | L1 ücreti | Bu testnette makbuzlardaki `gasUsedForL1` 0 geliyor. Mainnet'te imzalı her op (~2.5 KB calldata) ve hesap açma (~5 KB) için L1 veri ücreti eklenecek. |
 
-v1 raporundaki "rotasyon listing'leri öldürmüyor" bulgusu v2'de giderildi. Ayrıca `SetCosigner` artık listing'leri öldürüyor (senaryo 13).
+## Son durum
 
-## Anomaliler
+- Vault hesapları: hazine 1; test hesapları A=3, B=4, C=5, D=6, E=7, F=8, H=9, G=10 (hesap 2 başka bir kullanıcıya ait). NFT'ler arayüz demosu için hesaplarda bırakıldı.
+- Açık listing'ler: #4 (D, token 7, 0.0008 ETH, rotasyondan sonra yeni anahtarla) ve #6 (E hesabı, token 4, 0.0009 ETH, cosigner devrinden sonra H cüzdanıyla).
+- E hesabının cosigner'ı artık H cüzdanı. F'nin kurtarma anahtarı değişti, bekleyen recovery yok.
+- Tüm test hesaplarının ve hazinenin vault bakiyesi 0. Test cüzdanlarındaki ETH deployer'a süpürüldü (her birinde ~0.00001 ETH toz kaldı).
+- Testin toplam maliyeti yalnızca gas: **0.0002101156 ETH** (71 işlem). Mint ve satış için kullanılan ETH hazine süpürmesi ve çekimlerle deployer'a geri döndü. Deployer bakiyesi 0.0396174 → 0.0407864 ETH (madde 3'teki 0.0014 ETH dış gelir dahil).
 
-- Bu testnette Arbitrum makbuzlarındaki `gasUsedForL1` tüm işlemlerde 0 geldi; L1 veri ücreti yansımıyor. Mainnet maliyeti daha yüksek olacaktır (her imzalı op ~2.5 KB, hesap açma ~5 KB calldata).
-- Değer taşıyan `eth_call` simülasyonları, çağıran cüzdanda o değer kadar bakiye olmasını gerektiriyor (node bakiye kontrolü yapıyor). v2 betiği bu yüzden ilgili cüzdanları simülasyondan önce dolduruyor.
-- OpenZeppelin ERC721, vault onayı yokken `depositNFT` ile başkasının token'ını çekme girişimini `ERC721InsufficientApproval`, onay varken `ERC721IncorrectOwner` ile reddediyor. İkisi de doğru bir reddir.
-- RPC kaynaklı bir hata veya yeniden deneme gerekmedi.
+## Geçmiş
 
-## İşlem başına gerçek maliyet (gas fiyatı 0.01 gwei, L1 ücreti 0, Genesis fiyatı 0.0014 ETH)
-
-| İşlem | Gas | Gas ücreti (ETH) | Kullanıcının toplam ödediği (ETH) |
-|---|---|---|---|
-| openAccount | 814k–856k | ~0.0000083 | ~0.0000083 (yalnızca gas) |
-| mint x1 | 255,164 | 0.00000255 | 0.00140255 |
-| mint x2 | 393,458 | 0.00000393 | 0.00280393 |
-| mint x3 | 531,753–600,153 | 0.0000053–0.0000060 | ~0.0042057 |
-| execute List | 458k–504k | ~0.0000048 | ~0.0000048 (yalnızca gas) |
-| buy (0.001 ETH listing) | 182,869 | 0.00000183 | 0.00100183 |
-| execute Cancel | ~345k | ~0.0000034 | yalnızca gas |
-| execute TransferNft | 423k–431k | ~0.0000043 | yalnızca gas |
-| execute UnvaultNft | 425,206 | 0.0000043 | yalnızca gas |
-| execute WithdrawEth | 351k–360k | ~0.0000035 | yalnızca gas |
-| execute RotateKey | 688,973 | 0.0000069 | yalnızca gas |
-| execute SetCosigner | 379,320 | 0.0000038 | yalnızca gas |
-| startRecovery | 715k–723k | ~0.0000072 | yalnızca gas |
-
-Mint'te gas, fiyattan bağımsızdır: ilk token ~255k gas, her ek token ~138k gas. Toplam maliyetin %99.8'inden fazlası mint fiyatıdır. Her imzalı `execute` çağrısının yaklaşık 300k gas'ı LMS doğrulamasından gelir. Bir mint'in 0.0014 ETH'lik geliri hazineye şöyle bölünür: %2.5 platform ücreti (0.000035) ve 0.001365 creator payı. Genesis'in creator'ı hazine olduğu için mint gelirinin tamamı hazineye gider.
-
-## Son durum (v2)
-
-- Vault hesapları: 1 hazine + A–F (A=2, B=3, C=4, D=5, E=6, F=7). NFT'ler UI demosu için hesaplarda bırakıldı.
-- UI demosu için açık listing'ler:
-  - #5: A, token 3, 0.0012 ETH.
-  - #7: D, token 7, 0.003 ETH. Rotasyondan sonra yeni anahtarla açıldı.
-  - #9: E, token 1, 0.0025 ETH. Cosigner değişiminden sonra F cüzdanıyla açıldı.
-- Launch'lar kapalı ve admin deployer olarak kaldı; ikisi de testte doğrulandı.
-- Test cüzdanlarındaki ETH deployer'a geri süpürüldü; her cüzdanda ~0.00001 ETH toz bırakıldı.
-
-## v1 koşusu (önceki dağıtım)
-
-İlk koşu v1 dağıtımına karşı yapıldı (vault `0xbe6cd289f96debfafa709908f20a75ca588daedf`, factory `0x8975e72c700a7cabf13ccdfdb46b263cf977ddb5`, Genesis `0x313aEB59804Fc03973be5B8E834edBFFc2122c15`, fiyat 0.0007 ETH). Senaryo 1–12 orada da **97/97** geçti. O koşunun bulgusu, `_rotate`'in `listingGen`'i artırmamasıydı; rotasyondan önce açılan listing'ler geçerli kalıyordu. v2'deki değişiklikler:
-
-- `_rotate` ve `_setCosigner` artık `listingGen += 1` yapıyor; anahtar veya cosigner cüzdanı değişince açık listing'ler ölüyor.
-- Genesis fiyatı 0.0007 → 0.0014 ETH oldu. Arz (3333) ve cüzdan başı limit (3) aynı kaldı.
-
-Bu koşuya, değişikliği doğrulayan senaryo 13 eklendi. v1'in test durumu ve anahtarları ayrı dosyalarda (`-v1` eki) saklanıyor.
+- **v1** (vault `0xbe6cd289f96debfafa709908f20a75ca588daedf`): 97/97 kontrol geçti. Bulgu: anahtar rotasyonu açık listing'leri öldürmüyordu; v2'de düzeltildi.
+- **v2** (vault `0xfe50c546331b55924966b32b98707bec89883591`): 103/103 kontrol geçti. Sonraki güvenlik incelemesi bu koşuların kapsamadığı sorunlar buldu (leaf'in başarısız op'ta yanmaması, deadline olmaması, kanıtların bağlanmaması, hazine anahtarının dağıtımlar arasında paylaşılması, tavanların satış/mint'i durdurabilmesi, vault'a düz transfer, mint anında görülebilen trait'ler). Bunlar v3'te değişti ve bu raporda canlıda doğrulandı.
+- Eski koşuların durum dosyaları ve anahtarları ayrı dosyalarda (`-v1`, v2 için ekisiz `e2e-state.json`) saklanıyor; v2 durum dosyasına dokunulmadı.
 
 
 ## 0. Fonlama — —
 
-Deployer'dan test cüzdanlarına ETH gönderimi.
+Deployer'dan test cüzdanlarına yalnızca eksik kadar ETH gönderildi. A–F cüzdanlarında önceki koşulardan yalnızca ~0.0000104 ETH toz vardı; süpürülecek anlamlı bakiye yoktu.
 
 İşlemler:
 
-- eth transfer `fund-A` — başarılı — gas 21000 — [0x8791b5c75b914d2e9cabe95db7ed14b070e60a99ec49d2a9f18aa222db916a27](https://explorer.testnet.chain.robinhood.com/tx/0x8791b5c75b914d2e9cabe95db7ed14b070e60a99ec49d2a9f18aa222db916a27)
-- eth transfer `fund-B` — başarılı — gas 21000 — [0xf4b71e3f07d1c370896797406c0dac4c794eff7a043efad7e6c8e044391cea6e](https://explorer.testnet.chain.robinhood.com/tx/0xf4b71e3f07d1c370896797406c0dac4c794eff7a043efad7e6c8e044391cea6e)
-- eth transfer `fund-C` — başarılı — gas 21000 — [0xe45891011b239f4180eb2d7b8aeba3c45530a1f6c4337d1d6823ad7f6767d051](https://explorer.testnet.chain.robinhood.com/tx/0xe45891011b239f4180eb2d7b8aeba3c45530a1f6c4337d1d6823ad7f6767d051)
-- eth transfer `fund-D` — başarılı — gas 21000 — [0xb02ec7b99e8fecb3035bd0ee8272ba7c48b84245be8a736004ea2fd8e219b76e](https://explorer.testnet.chain.robinhood.com/tx/0xb02ec7b99e8fecb3035bd0ee8272ba7c48b84245be8a736004ea2fd8e219b76e)
-- eth transfer `fund-E` — başarılı — gas 21000 — [0x4af6f943666782175938caab9cd84be6fa486fb0e44f942fbe710762892b7efe](https://explorer.testnet.chain.robinhood.com/tx/0x4af6f943666782175938caab9cd84be6fa486fb0e44f942fbe710762892b7efe)
-- eth transfer `fund-F` — başarılı — gas 21000 — [0x51489b8cc58466f5f2ec1cfef6014c9b293df84b53eb53ca2ef54e7df4b6f022](https://explorer.testnet.chain.robinhood.com/tx/0x51489b8cc58466f5f2ec1cfef6014c9b293df84b53eb53ca2ef54e7df4b6f022)
-- eth transfer `topup-E-1` — başarılı — gas 21000 — [0xd270a544bae3922ab163435052346b2e5e2db51632428c432a02999ea8c08b40](https://explorer.testnet.chain.robinhood.com/tx/0xd270a544bae3922ab163435052346b2e5e2db51632428c432a02999ea8c08b40)
-- eth transfer `topup-C-1` — başarılı — gas 21000 — [0x35d06d5ff5cd03e6c4f3b042b5f7fec70157211125d87945dfa16e16c1169d11](https://explorer.testnet.chain.robinhood.com/tx/0x35d06d5ff5cd03e6c4f3b042b5f7fec70157211125d87945dfa16e16c1169d11)
+- eth transfer `fund-A` — başarılı — gas 21000 — [0xb668c45f62ebebf494809f6a0e4d7771c7ac9c351dfafb5d30e6bfd8674e4137](https://explorer.testnet.chain.robinhood.com/tx/0xb668c45f62ebebf494809f6a0e4d7771c7ac9c351dfafb5d30e6bfd8674e4137)
+- eth transfer `fund-B` — başarılı — gas 21000 — [0xebe566b3145dab6ba54a0f95beb61de25e00cdb5f98773bff1b4b32fcb56b3f4](https://explorer.testnet.chain.robinhood.com/tx/0xebe566b3145dab6ba54a0f95beb61de25e00cdb5f98773bff1b4b32fcb56b3f4)
+- eth transfer `fund-C` — başarılı — gas 21000 — [0xe9500caf9652a10cd8c58a99e652944f64367c9bc699b7b3058e0c8f23f3a51a](https://explorer.testnet.chain.robinhood.com/tx/0xe9500caf9652a10cd8c58a99e652944f64367c9bc699b7b3058e0c8f23f3a51a)
+- eth transfer `fund-D` — başarılı — gas 21000 — [0x21defc0c4d2c30c464418e811306b376fe49a25da180b525ea3c13c406ac2dd8](https://explorer.testnet.chain.robinhood.com/tx/0x21defc0c4d2c30c464418e811306b376fe49a25da180b525ea3c13c406ac2dd8)
+- eth transfer `fund-E` — başarılı — gas 21000 — [0x1baa7c6a3a407e5831ad0ad929a82edfa8c901b72136a2e2e5a6f7ca73c47556](https://explorer.testnet.chain.robinhood.com/tx/0x1baa7c6a3a407e5831ad0ad929a82edfa8c901b72136a2e2e5a6f7ca73c47556)
+- eth transfer `fund-F` — başarılı — gas 21000 — [0x88a7c7d3421fe99d44ce2d015d0542b038e3468f38bed9128a12ac62afd5480a](https://explorer.testnet.chain.robinhood.com/tx/0x88a7c7d3421fe99d44ce2d015d0542b038e3468f38bed9128a12ac62afd5480a)
+- eth transfer `fund-G` — başarılı — gas 21000 — [0xaac73e52e4cc0c4e80bce8b3e7e21d20d99eb8b1c37a1bb4bf7925341e4e32f0](https://explorer.testnet.chain.robinhood.com/tx/0xaac73e52e4cc0c4e80bce8b3e7e21d20d99eb8b1c37a1bb4bf7925341e4e32f0)
+- eth transfer `fund-H` — başarılı — gas 21000 — [0x55af6bf50359b64252fa251786e7fe68db0abb06709e21d352aaf821d8cdab05](https://explorer.testnet.chain.robinhood.com/tx/0x55af6bf50359b64252fa251786e7fe68db0abb06709e21d352aaf821d8cdab05)
 
-## 1. Hesap açma — GEÇTİ
+## 1. Hesap açma (yeni kanıt biçimi) — GEÇTİ
 
-A–F cüzdanları rastgele 32 baytlık master'lardan türetilen LMS anahtarlarıyla, leaf 0 proof-of-possession imzalarıyla PQ hesap açar. Kayıtlı anahtarın tekrar kullanımı ve başka cosigner'a bağlı PoP reddedilmeli.
+A–F ve H betikle, G uygulamanın kendi koduyla hesap açtı. Her hesap için yeni rastgele 32 baytlık ana ve kurtarma master'ları kullanıldı; ağaçlar v3 vault adresine bağlı. Her iki anahtar leaf 0 ile openPopDigest(ana, kurtarma, cosigner) imzalar.
 
 | Test | Beklenen | Gerçekleşen | Sonuç | Tx |
 |---|---|---|---|---|
-| A PQ hesap açar (id 2) | cosigner=cüzdan, nextLeaf=1, recoveryNextLeaf=1, epoch=0 | cosigner=true nextLeaf=1 rec=1 epoch=0 | GEÇTİ | [open-A](https://explorer.testnet.chain.robinhood.com/tx/0xac1d236c90f178e97acb4f0859f0a044f49b24317f1a76719d8eb76e2b819e29) |
-| B PQ hesap açar (id 3) | cosigner=cüzdan, nextLeaf=1, recoveryNextLeaf=1, epoch=0 | cosigner=true nextLeaf=1 rec=1 epoch=0 | GEÇTİ | [open-B](https://explorer.testnet.chain.robinhood.com/tx/0x9c35e6b9856d38198dcdab64c2ea1770d26b9b55bfa7f1b5f8724db5329ff04a) |
-| C PQ hesap açar (id 4) | cosigner=cüzdan, nextLeaf=1, recoveryNextLeaf=1, epoch=0 | cosigner=true nextLeaf=1 rec=1 epoch=0 | GEÇTİ | [open-C](https://explorer.testnet.chain.robinhood.com/tx/0xc816de92dc83692f438f39a34f490353a41be9b0a643040efa47a3f175604676) |
-| D PQ hesap açar (id 5) | cosigner=cüzdan, nextLeaf=1, recoveryNextLeaf=1, epoch=0 | cosigner=true nextLeaf=1 rec=1 epoch=0 | GEÇTİ | [open-D](https://explorer.testnet.chain.robinhood.com/tx/0x696892962917e76d0e0b1d819a8015f1622267e3a9154a8271a956de54c8016f) |
-| E PQ hesap açar (id 6) | cosigner=cüzdan, nextLeaf=1, recoveryNextLeaf=1, epoch=0 | cosigner=true nextLeaf=1 rec=1 epoch=0 | GEÇTİ | [open-E](https://explorer.testnet.chain.robinhood.com/tx/0x62bfbcf524556204fd6c8d06aaf8370a307162ced6929115be8d427927c18b46) |
-| F PQ hesap açar (id 7) | cosigner=cüzdan, nextLeaf=1, recoveryNextLeaf=1, epoch=0 | cosigner=true nextLeaf=1 rec=1 epoch=0 | GEÇTİ | [open-F](https://explorer.testnet.chain.robinhood.com/tx/0x24c63cc2c13f8a66cf698ffb8bf92551916d73287d83b51da993dffd4b11b5f1) |
-| Kayıtlı anahtarla tekrar hesap açma | KeyAlreadyUsed | KeyAlreadyUsed | GEÇTİ | eth_call |
-| Başka cosigner'a bağlı PoP (B, A'nın PoP'unu kullanır) | BadSignature | BadSignature | GEÇTİ | eth_call |
-| Kayıtlı anahtar: zincirde gönderilen tx | status=reverted | status=reverted | GEÇTİ | [1-reuse-key-onchain](https://explorer.testnet.chain.robinhood.com/tx/0x5c92bd22ed017352c50a24648dd85966d834ca8f872614b5f377839acd2beeaa) |
+| H'nin ana anahtar kanıtı, başka bir kurtarma anahtarı ve başka cosigner (B) ile | BadSignature | BadSignature | GEÇTİ | eth_call |
+| A PQ hesap açar (hesap 3) | cosigner=cüzdan, nextLeaf=1, recoveryNextLeaf=1, epoch=0, anahtar kayıtlı | cosigner=true nextLeaf=1 rec=1 epoch=0 keyUsed=true | GEÇTİ | [open-A](https://explorer.testnet.chain.robinhood.com/tx/0x4b1b45d5609bd57813b89e4161afd98b7f4ace10efb794eba32b18cb1b123e3d) |
+| B PQ hesap açar (hesap 4) | cosigner=cüzdan, nextLeaf=1, recoveryNextLeaf=1, epoch=0, anahtar kayıtlı | cosigner=true nextLeaf=1 rec=1 epoch=0 keyUsed=true | GEÇTİ | [open-B](https://explorer.testnet.chain.robinhood.com/tx/0xc46780a97c98a2c23a537bd9d569188de31edccfd7708bf0a00689877008741b) |
+| C PQ hesap açar (hesap 5) | cosigner=cüzdan, nextLeaf=1, recoveryNextLeaf=1, epoch=0, anahtar kayıtlı | cosigner=true nextLeaf=1 rec=1 epoch=0 keyUsed=true | GEÇTİ | [open-C](https://explorer.testnet.chain.robinhood.com/tx/0x8b327b060d2c331631b40990bdb6fd096eefa26a30b96f194681bf13299773e7) |
+| D PQ hesap açar (hesap 6) | cosigner=cüzdan, nextLeaf=1, recoveryNextLeaf=1, epoch=0, anahtar kayıtlı | cosigner=true nextLeaf=1 rec=1 epoch=0 keyUsed=true | GEÇTİ | [open-D](https://explorer.testnet.chain.robinhood.com/tx/0xec1e775c020e5d167f952402306cc0a2ab2a935bf3bf22c021415b3c880fb88d) |
+| E PQ hesap açar (hesap 7) | cosigner=cüzdan, nextLeaf=1, recoveryNextLeaf=1, epoch=0, anahtar kayıtlı | cosigner=true nextLeaf=1 rec=1 epoch=0 keyUsed=true | GEÇTİ | [open-E](https://explorer.testnet.chain.robinhood.com/tx/0xa0b4328bf4a7098e838b0312e2586c0ac32642d9b26beb0e3ce17a37f034c7b0) |
+| F PQ hesap açar (hesap 8) | cosigner=cüzdan, nextLeaf=1, recoveryNextLeaf=1, epoch=0, anahtar kayıtlı | cosigner=true nextLeaf=1 rec=1 epoch=0 keyUsed=true | GEÇTİ | [open-F](https://explorer.testnet.chain.robinhood.com/tx/0xf169609833450d416d6bd719d5614d0cc011f5e8980ae7808a4d59f358e3037d) |
+| H PQ hesap açar (hesap 9) | cosigner=cüzdan, nextLeaf=1, recoveryNextLeaf=1, epoch=0, anahtar kayıtlı | cosigner=true nextLeaf=1 rec=1 epoch=0 keyUsed=true | GEÇTİ | [open-H](https://explorer.testnet.chain.robinhood.com/tx/0xf75f283206e9818c8f102af6a6291b77736e515653a9da40699ce5e342424a79) |
+| B, A'nın (A cüzdanına bağlı) açılış kanıtlarını kendi cüzdanından gönderir | BadSignature | BadSignature | GEÇTİ | eth_call |
+| Kayıtlı anahtarlarla tekrar hesap açma (A, aynı kanıtlar) | KeyAlreadyUsed, tx reverted | eth_call: KeyAlreadyUsed, tx reverted, gas 620546 | GEÇTİ | [1-reuse-key-tx](https://explorer.testnet.chain.robinhood.com/tx/0xb5608a721fc18f3b866dc717886df6442fff80b6991aee1c591e3987f8b37621) |
 
 İşlemler:
 
-- openAccount `open-A` — başarılı — gas 826667 — [0xac1d236c90f178e97acb4f0859f0a044f49b24317f1a76719d8eb76e2b819e29](https://explorer.testnet.chain.robinhood.com/tx/0xac1d236c90f178e97acb4f0859f0a044f49b24317f1a76719d8eb76e2b819e29)
-- openAccount `open-B` — başarılı — gas 839354 — [0x9c35e6b9856d38198dcdab64c2ea1770d26b9b55bfa7f1b5f8724db5329ff04a](https://explorer.testnet.chain.robinhood.com/tx/0x9c35e6b9856d38198dcdab64c2ea1770d26b9b55bfa7f1b5f8724db5329ff04a)
-- openAccount `open-C` — başarılı — gas 814196 — [0xc816de92dc83692f438f39a34f490353a41be9b0a643040efa47a3f175604676](https://explorer.testnet.chain.robinhood.com/tx/0xc816de92dc83692f438f39a34f490353a41be9b0a643040efa47a3f175604676)
-- openAccount `open-D` — başarılı — gas 822578 — [0x696892962917e76d0e0b1d819a8015f1622267e3a9154a8271a956de54c8016f](https://explorer.testnet.chain.robinhood.com/tx/0x696892962917e76d0e0b1d819a8015f1622267e3a9154a8271a956de54c8016f)
-- openAccount `open-E` — başarılı — gas 856082 — [0x62bfbcf524556204fd6c8d06aaf8370a307162ced6929115be8d427927c18b46](https://explorer.testnet.chain.robinhood.com/tx/0x62bfbcf524556204fd6c8d06aaf8370a307162ced6929115be8d427927c18b46)
-- openAccount `open-F` — başarılı — gas 826715 — [0x24c63cc2c13f8a66cf698ffb8bf92551916d73287d83b51da993dffd4b11b5f1](https://explorer.testnet.chain.robinhood.com/tx/0x24c63cc2c13f8a66cf698ffb8bf92551916d73287d83b51da993dffd4b11b5f1)
-- openAccount (revert) `1-reuse-key-onchain` — revert (beklenen) — gas 620645 — [0x5c92bd22ed017352c50a24648dd85966d834ca8f872614b5f377839acd2beeaa](https://explorer.testnet.chain.robinhood.com/tx/0x5c92bd22ed017352c50a24648dd85966d834ca8f872614b5f377839acd2beeaa)
+- openAccount `open-A` — başarılı — gas 826740 — [0x4b1b45d5609bd57813b89e4161afd98b7f4ace10efb794eba32b18cb1b123e3d](https://explorer.testnet.chain.robinhood.com/tx/0x4b1b45d5609bd57813b89e4161afd98b7f4ace10efb794eba32b18cb1b123e3d)
+- openAccount `open-B` — başarılı — gas 805851 — [0xc46780a97c98a2c23a537bd9d569188de31edccfd7708bf0a00689877008741b](https://explorer.testnet.chain.robinhood.com/tx/0xc46780a97c98a2c23a537bd9d569188de31edccfd7708bf0a00689877008741b)
+- openAccount `open-C` — başarılı — gas 814185 — [0x8b327b060d2c331631b40990bdb6fd096eefa26a30b96f194681bf13299773e7](https://explorer.testnet.chain.robinhood.com/tx/0x8b327b060d2c331631b40990bdb6fd096eefa26a30b96f194681bf13299773e7)
+- openAccount `open-D` — başarılı — gas 826752 — [0xec1e775c020e5d167f952402306cc0a2ab2a935bf3bf22c021415b3c880fb88d](https://explorer.testnet.chain.robinhood.com/tx/0xec1e775c020e5d167f952402306cc0a2ab2a935bf3bf22c021415b3c880fb88d)
+- openAccount `open-E` — başarılı — gas 805791 — [0xa0b4328bf4a7098e838b0312e2586c0ac32642d9b26beb0e3ce17a37f034c7b0](https://explorer.testnet.chain.robinhood.com/tx/0xa0b4328bf4a7098e838b0312e2586c0ac32642d9b26beb0e3ce17a37f034c7b0)
+- openAccount `open-F` — başarılı — gas 805791 — [0xf169609833450d416d6bd719d5614d0cc011f5e8980ae7808a4d59f358e3037d](https://explorer.testnet.chain.robinhood.com/tx/0xf169609833450d416d6bd719d5614d0cc011f5e8980ae7808a4d59f358e3037d)
+- openAccount `open-H` — başarılı — gas 814125 — [0xf75f283206e9818c8f102af6a6291b77736e515653a9da40699ce5e342424a79](https://explorer.testnet.chain.robinhood.com/tx/0xf75f283206e9818c8f102af6a6291b77736e515653a9da40699ce5e342424a79)
+- openAccount (revert) `1-reuse-key-tx` — revert (beklenen) — gas 620546 — [0xb5608a721fc18f3b866dc717886df6442fff80b6991aee1c591e3987f8b37621](https://explorer.testnet.chain.robinhood.com/tx/0xb5608a721fc18f3b866dc717886df6442fff80b6991aee1c591e3987f8b37621)
 
-## 2. Mint ve limitler — GEÇTİ
+## 2. Mint, limitler ve commit-reveal — GEÇTİ
 
-Genesis mint'i (0.0014 ETH), cüzdan başı 3 limiti, yanlış ödeme, vault holdings/ownerOf, hazine geliri ve on-chain tokenURI.
+Genesis mint'i (0.0014 ETH): B 2, A 3, D 1, C 1 adet. A'nın 4. mint'i (cüzdan limiti) ve H'nin A'nın hesabına mint'i (hesap limiti) reddedilmeli. C'nin mint'i commit-reveal için en son yapıldı.
 
 | Test | Beklenen | Gerçekleşen | Sonuç | Tx |
 |---|---|---|---|---|
-| A'nın 4. mint'i | WalletLimit | WalletLimit | GEÇTİ | eth_call |
-| 4. mint zincirde gönderildi | status=reverted, ETH iade | status=reverted | GEÇTİ | [2-walletlimit-onchain](https://explorer.testnet.chain.robinhood.com/tx/0x087641c2466dd3bbbeaa59089dac859ec08e48ed86900558f09baff46dfb6bda) |
 | Eksik ödeme (B, 1 adet, 0.0013 ETH) | WrongPayment | WrongPayment | GEÇTİ | eth_call |
 | Fazla ödeme (B, 1 adet, 0.0015 ETH) | WrongPayment | WrongPayment | GEÇTİ | eth_call |
-| A vault holdings + ownerOf (token 1,2,3) | holdings=[1,2,3], ownerOf=vault, ownerAccount=2 | holdings=[1,2,3], ownerOf=0xFe50c546331b55924966b32B98707Bec89883591, ownerAccount=2 | GEÇTİ | eth_call |
-| B vault holdings + ownerOf (token 4,5) | holdings=[4,5], ownerOf=vault, ownerAccount=3 | holdings=[4,5], ownerOf=0xFe50c546331b55924966b32B98707Bec89883591, ownerAccount=3 | GEÇTİ | eth_call |
-| C vault holdings + ownerOf (token 6) | holdings=[6], ownerOf=vault, ownerAccount=4 | holdings=[6], ownerOf=0xFe50c546331b55924966b32B98707Bec89883591, ownerAccount=4 | GEÇTİ | eth_call |
-| D vault holdings + ownerOf (token 7,8,9) | holdings=[7,8,9], ownerOf=vault, ownerAccount=5 | holdings=[7,8,9], ownerOf=0xFe50c546331b55924966b32B98707Bec89883591, ownerAccount=5 | GEÇTİ | eth_call |
-| totalMinted artışı | 9 | 9 | GEÇTİ | eth_call |
-| Hazine bakiyesi tüm mint gelirini alır (fee %2.5 + creator payı) | +12600000000000000 wei (fee 315000000000000 + creator 12285000000000000) | +12600000000000000 wei | GEÇTİ | eth_call |
-| tokenURI(1) eth_call | base64 JSON + SVG image + traits | name="Qwaddle Genesis #1", svg 20588 bayt, 10 trait: Background=Midnight Sun; Body=Emperor; Belly=Plain; Feet=Snow Boots; Neck=Forest Scarf; Charm=None; Eyes=Bright; Beak=Classic; Headwear=None; Held Item=Ice Axe | GEÇTİ | eth_call |
+| A'nın 4. mint'i (cüzdan başı 3) | WalletLimit, tx reverted | eth_call: WalletLimit, tx reverted, gas 28453 | GEÇTİ | [2-walletlimit-tx](https://explorer.testnet.chain.robinhood.com/tx/0x794d9bfec5ef6cfdbaac4f3cc1c20c6a18974b6b3b0c246eb8dc12e58228460a) |
+| H (mintedBy=0) A'nın hesabına (mintedTo=3) 1 mint dener (hesap başı limit) | WalletLimit, tx reverted | eth_call: WalletLimit, tx reverted, gas 30725 | GEÇTİ | [2-accountlimit-tx](https://explorer.testnet.chain.robinhood.com/tx/0xda5e40ba0bd885bba5605f2f479a8b9722ae2266e93fc3518a1dcf0708f6d0b1) |
+| C'nin token #8'i: mint bloğunda (L2 161857141, Solidity block.number 12284177) traitsOf / seedOf / tokenURI | NotRevealed / NotRevealed / NotRevealed | NotRevealed / NotRevealed / NotRevealed | GEÇTİ | [mint-C](https://explorer.testnet.chain.robinhood.com/tx/0x02b6859c6b7931787f18042b44c1aea7a4334e5225a6d8e35aa5b3cefc9f71c8) |
+| Hedef blok geçtikten sonra traitsOf(#8) okunur (reveal() çağrılmadan) | trait dizisi döner | [1,4,0,0,0,0,0,1,1,6] (19s, 6 NotRevealed yoklaması, Solidity block.number 12284177 -> 12284179) | GEÇTİ | [mint-C](https://explorer.testnet.chain.robinhood.com/tx/0x02b6859c6b7931787f18042b44c1aea7a4334e5225a6d8e35aa5b3cefc9f71c8) |
+| H (mint etmeyen herhangi biri) reveal(10) çağırır | Revealed olayı, revealedBatches=5, seed ve trait'ler değişmez | batch 1 (ilk token 2), batch 2 (ilk token 4), batch 3 (ilk token 7), batch 4 (ilk token 8); revealedBatches 1 -> 5; seed aynı=true; traits aynı=true | GEÇTİ | [reveal-H](https://explorer.testnet.chain.robinhood.com/tx/0x1be022aa2a086025bd76677c4620ef7a82750def014e31cc6e0ae5e55b26a310) |
+| A: 3 mint (token 4,5,6) | holdings=[4,5,6], ownerOf=vault, ownerAccount=3, mintedBy=mintedTo=3 | holdings=[4,5,6], ownerOf=vault, ownerAccount=3, mintedBy=3, mintedTo=3 | GEÇTİ | [mint-A](https://explorer.testnet.chain.robinhood.com/tx/0xad4861e0aac52fcc4546a6c35257549910ce551eb47f496930c1b21ccc2a72cf) |
+| B: 2 mint (token 2,3) | holdings=[2,3], ownerOf=vault, ownerAccount=4, mintedBy=mintedTo=2 | holdings=[2,3], ownerOf=vault, ownerAccount=4, mintedBy=2, mintedTo=2 | GEÇTİ | [mint-B](https://explorer.testnet.chain.robinhood.com/tx/0x9dcdaf2e2fe1e01352b1241300b63dc0e5ac3c6de431e9ae4145643d5cda8733) |
+| C: 1 mint (token 8) | holdings=[8], ownerOf=vault, ownerAccount=5, mintedBy=mintedTo=1 | holdings=[8], ownerOf=vault, ownerAccount=5, mintedBy=1, mintedTo=1 | GEÇTİ | [mint-C](https://explorer.testnet.chain.robinhood.com/tx/0x02b6859c6b7931787f18042b44c1aea7a4334e5225a6d8e35aa5b3cefc9f71c8) |
+| D: 1 mint (token 7) | holdings=[7], ownerOf=vault, ownerAccount=6, mintedBy=mintedTo=1 | holdings=[7], ownerOf=vault, ownerAccount=6, mintedBy=1, mintedTo=1 | GEÇTİ | [mint-D](https://explorer.testnet.chain.robinhood.com/tx/0xd831eadf03336cc4418ec7d4f35c94c513811d90ee1013a7b1a0df0262fa5455) |
+| totalMinted artışı | +7 | 1 -> 8 | GEÇTİ | eth_call |
+| Hazine (hesap 1, Genesis'in creator'ı) mint gelirinin tamamını alır | +9800000000000000 wei (ücret 245000000000000 + creator 9555000000000000) | +9800000000000000 wei | GEÇTİ | eth_call |
+| tokenURI(4) eth_call | base64 JSON + SVG + trait'ler | name="Qwaddle Genesis #4", svg 21582 bayt, 10 trait: Background=Polar Dawn; Body=Adelie; Belly=Snowflake; Feet=Ice Skates; Neck=Bow Tie; Charm=Compass; Eyes=Side Eye; Beak=Coral; Headwear=Knit Beanie; Held Item=Lantern | GEÇTİ | eth_call |
 
 İşlemler:
 
-- mint x3 `mint-A` — başarılı — gas 600153 — [0x9947711144b186679610ea0e99ed614ae65d56e894b3c5d27d1767a3d6f4de0d](https://explorer.testnet.chain.robinhood.com/tx/0x9947711144b186679610ea0e99ed614ae65d56e894b3c5d27d1767a3d6f4de0d)
-- mint (revert) `2-walletlimit-onchain` — revert (beklenen) — gas 28430 — [0x087641c2466dd3bbbeaa59089dac859ec08e48ed86900558f09baff46dfb6bda](https://explorer.testnet.chain.robinhood.com/tx/0x087641c2466dd3bbbeaa59089dac859ec08e48ed86900558f09baff46dfb6bda)
-- mint x2 `mint-B` — başarılı — gas 393458 — [0x25b2f5e7dd3ee703b1c69db4fb74fcc2d6a6ece14fd5f021796e4a879ea861cb](https://explorer.testnet.chain.robinhood.com/tx/0x25b2f5e7dd3ee703b1c69db4fb74fcc2d6a6ece14fd5f021796e4a879ea861cb)
-- mint x1 `mint-C` — başarılı — gas 255164 — [0xdcae298efed17cd2c0f9f66edf730bcf628ac259f086687bdf67a3c7d464493e](https://explorer.testnet.chain.robinhood.com/tx/0xdcae298efed17cd2c0f9f66edf730bcf628ac259f086687bdf67a3c7d464493e)
-- mint x3 `mint-D` — başarılı — gas 531753 — [0xdb942a77b10bbb3c5d1465430b96aaca1b9df0fac3c551b4221badd7e26c0d2b](https://explorer.testnet.chain.robinhood.com/tx/0xdb942a77b10bbb3c5d1465430b96aaca1b9df0fac3c551b4221badd7e26c0d2b)
+- mint x2 `mint-B` — başarılı — gas 489168 — [0x9dcdaf2e2fe1e01352b1241300b63dc0e5ac3c6de431e9ae4145643d5cda8733](https://explorer.testnet.chain.robinhood.com/tx/0x9dcdaf2e2fe1e01352b1241300b63dc0e5ac3c6de431e9ae4145643d5cda8733)
+- mint x3 `mint-A` — başarılı — gas 544193 — [0xad4861e0aac52fcc4546a6c35257549910ce551eb47f496930c1b21ccc2a72cf](https://explorer.testnet.chain.robinhood.com/tx/0xad4861e0aac52fcc4546a6c35257549910ce551eb47f496930c1b21ccc2a72cf)
+- mint x1 `mint-D` — başarılı — gas 312175 — [0xd831eadf03336cc4418ec7d4f35c94c513811d90ee1013a7b1a0df0262fa5455](https://explorer.testnet.chain.robinhood.com/tx/0xd831eadf03336cc4418ec7d4f35c94c513811d90ee1013a7b1a0df0262fa5455)
+- mint (revert) `2-walletlimit-tx` — revert (beklenen) — gas 28453 — [0x794d9bfec5ef6cfdbaac4f3cc1c20c6a18974b6b3b0c246eb8dc12e58228460a](https://explorer.testnet.chain.robinhood.com/tx/0x794d9bfec5ef6cfdbaac4f3cc1c20c6a18974b6b3b0c246eb8dc12e58228460a)
+- mint (revert) `2-accountlimit-tx` — revert (beklenen) — gas 30725 — [0xda5e40ba0bd885bba5605f2f479a8b9722ae2266e93fc3518a1dcf0708f6d0b1](https://explorer.testnet.chain.robinhood.com/tx/0xda5e40ba0bd885bba5605f2f479a8b9722ae2266e93fc3518a1dcf0708f6d0b1)
+- mint x1 `mint-C` — başarılı — gas 312175 — [0x02b6859c6b7931787f18042b44c1aea7a4334e5225a6d8e35aa5b3cefc9f71c8](https://explorer.testnet.chain.robinhood.com/tx/0x02b6859c6b7931787f18042b44c1aea7a4334e5225a6d8e35aa5b3cefc9f71c8)
+- reveal() `reveal-H` — başarılı — gas 143091 — [0x1be022aa2a086025bd76677c4620ef7a82750def014e31cc6e0ae5e55b26a310](https://explorer.testnet.chain.robinhood.com/tx/0x1be022aa2a086025bd76677c4620ef7a82750def014e31cc6e0ae5e55b26a310)
 
 ## 3. Listeleme ve satın alma — GEÇTİ
 
-A token X'i 0.001 ETH'ye listeler, E satın alır. Satıcı payı, hazine (pazar ücreti + royalty) ve NFT hareketi wei düzeyinde kontrol edilir.
+A token'ını LMS imzası ve 30 dk deadline ile 0.0005 ETH'ye listeler, E kendi cüzdanından satın alır. Satıcı payı, hazine (ücret + royalty) ve NFT hareketi wei düzeyinde kontrol edildi.
 
 | Test | Beklenen | Gerçekleşen | Sonuç | Tx |
 |---|---|---|---|---|
-| A token #1'i 0.001 ETH'ye listeler (listing 1) | isListingValid=true | isListingValid=true | GEÇTİ | [list-X](https://explorer.testnet.chain.robinhood.com/tx/0xe6aa0c574d933fcd0c3ede70ab95497bb25a44f7d924b75c0a1cafef7b5b3ed8) |
-| A'nın vault bakiyesi | +940000000000000 wei (fiyat - %1 - %5) | +940000000000000 wei | GEÇTİ | [buy-X](https://explorer.testnet.chain.robinhood.com/tx/0xc426a2ed4b4494921735beefecdd4079d5352bd946a11e7a2572bbdafbef250f) |
-| Hazine fee + royalty alır | +60000000000000 wei (10000000000000 + 50000000000000) | +60000000000000 wei | GEÇTİ | [buy-X](https://explorer.testnet.chain.robinhood.com/tx/0xc426a2ed4b4494921735beefecdd4079d5352bd946a11e7a2572bbdafbef250f) |
-| E'nin vault bakiyesi değişmez (cüzdandan ödedi) | +0 | +0 | GEÇTİ | eth_call |
-| NFT #1 E'nin hesabına geçer | ownerAccount=6, E holdings içerir, A içermez | ownerAccount=6, E=[1], A=[3,2] | GEÇTİ | eth_call |
-| Satılan listing kapanır | isListingValid=false | isListingValid=false | GEÇTİ | eth_call |
+| A token #4'i 0.0005 ETH'ye listeler (listing 1, leaf 1, deadline +30 dk) | isListingValid=true | isListingValid=true | GEÇTİ | [list-X](https://explorer.testnet.chain.robinhood.com/tx/0x533834a29554f69c2793ff4c579a4eef6d7d027e2cf2ff3349395b7453322c45) |
+| Fazla msg.value ile satın alma (0.0006) | WrongPrice | WrongPrice | GEÇTİ | eth_call |
+| Eksik msg.value ile satın alma (0.0004) | WrongPrice, tx reverted | eth_call: WrongPrice, tx reverted, gas 47061 | GEÇTİ | [3-price-low-tx](https://explorer.testnet.chain.robinhood.com/tx/0x8eeaf7db5d6847d9d280d52c6c0e664117d4e9fa98e96ba0ab62db4072e8319c) |
+| A'nın vault bakiyesi | +470000000000000 wei (fiyat - %1 ücret - %5 royalty) | +470000000000000 wei | GEÇTİ | [buy-X](https://explorer.testnet.chain.robinhood.com/tx/0x86f59a065412b006c2bf0a0f7d1b23b125d8ae947da8b4ec50ff55d1b992beea) |
+| Hazine ücret + royalty alır | +30000000000000 wei | +30000000000000 wei | GEÇTİ | [buy-X](https://explorer.testnet.chain.robinhood.com/tx/0x86f59a065412b006c2bf0a0f7d1b23b125d8ae947da8b4ec50ff55d1b992beea) |
+| NFT #4 E'nin hesabına geçer, listing kapanır | ownerAccount=7, E'de var, A'da yok, isListingValid=false | ownerAccount=7, E=[4], A=[5,6], valid=false | GEÇTİ | [buy-X](https://explorer.testnet.chain.robinhood.com/tx/0x86f59a065412b006c2bf0a0f7d1b23b125d8ae947da8b4ec50ff55d1b992beea) |
 
 İşlemler:
 
-- execute List `list-X` — başarılı — gas 503910 — [0xe6aa0c574d933fcd0c3ede70ab95497bb25a44f7d924b75c0a1cafef7b5b3ed8](https://explorer.testnet.chain.robinhood.com/tx/0xe6aa0c574d933fcd0c3ede70ab95497bb25a44f7d924b75c0a1cafef7b5b3ed8)
-- buy `buy-X` — başarılı — gas 182869 — [0xc426a2ed4b4494921735beefecdd4079d5352bd946a11e7a2572bbdafbef250f](https://explorer.testnet.chain.robinhood.com/tx/0xc426a2ed4b4494921735beefecdd4079d5352bd946a11e7a2572bbdafbef250f)
+- execute List `list-X` — başarılı — gas 493172 — [0x533834a29554f69c2793ff4c579a4eef6d7d027e2cf2ff3349395b7453322c45](https://explorer.testnet.chain.robinhood.com/tx/0x533834a29554f69c2793ff4c579a4eef6d7d027e2cf2ff3349395b7453322c45)
+- buy (revert) `3-price-low-tx` — revert (beklenen) — gas 47061 — [0x8eeaf7db5d6847d9d280d52c6c0e664117d4e9fa98e96ba0ab62db4072e8319c](https://explorer.testnet.chain.robinhood.com/tx/0x8eeaf7db5d6847d9d280d52c6c0e664117d4e9fa98e96ba0ab62db4072e8319c)
+- buy `buy-X` — başarılı — gas 182768 — [0x86f59a065412b006c2bf0a0f7d1b23b125d8ae947da8b4ec50ff55d1b992beea](https://explorer.testnet.chain.robinhood.com/tx/0x86f59a065412b006c2bf0a0f7d1b23b125d8ae947da8b4ec50ff55d1b992beea)
 
 ## 4. Saldırılar — GEÇTİ
 
-Her biri başarısız olmalı. Önce eth_call (simulateContract) ile custom error doğrulanır; bir kısmı zincire de gönderilip revert ettiği gösterilir.
+Her biri reddedilmeli. Önce eth_call ile custom error adı doğrulandı; işaretli olanlar ayrıca zincire gönderildi ve revert etti.
 
 | Test | Beklenen | Gerçekleşen | Sonuç | Tx |
 |---|---|---|---|---|
-| (b) A'nın imzası, opData'da fiyat değiştirilmiş (0.001 -> 0.0000001) | BadSignature | BadSignature | GEÇTİ | eth_call |
-| (ek) Aynı imza başka op tipiyle (List imzası TransferNft olarak) | BadSignature | BadSignature | GEÇTİ | eth_call |
-| (c) B, A'nın geçerli imzalı op'unu kendi cüzdanından gönderir | NotCosigner | NotCosigner | GEÇTİ | eth_call |
-| (c) zincirde gönderildi | status=reverted | status=reverted | GEÇTİ | [4c-notcosigner-onchain](https://explorer.testnet.chain.robinhood.com/tx/0x55ec3d03b5ae7ce240e6ce337d911c11e496b11c73871efdba70f7ad596b563c) |
-| (ek) A'nın imzası B'nin hesap id'si ile (B cüzdanından) | BadSignature | BadSignature | GEÇTİ | eth_call |
-| (h) Eksik msg.value ile satın alma (0.0009) | WrongPrice | WrongPrice | GEÇTİ | eth_call |
-| (h) Fazla msg.value ile satın alma (0.0011) | WrongPrice | WrongPrice | GEÇTİ | eth_call |
-| (h) yanlış msg.value zincirde gönderildi | status=reverted | status=reverted | GEÇTİ | [4h-wrongvalue-onchain](https://explorer.testnet.chain.robinhood.com/tx/0xf9816b2d91f78cc11c8190c2d5a3ce458207ca3d7462546341c72087ab3e4227) |
-| (a) A'nın kullanılmış list imzasının aynen tekrarı | BadLeaf | BadLeaf | GEÇTİ | eth_call |
-| (a) tekrar zincirde gönderildi | status=reverted | status=reverted | GEÇTİ | [4a-replay-onchain](https://explorer.testnet.chain.robinhood.com/tx/0x094952249564f213d2ebbe4d3b7db7fccf92e736c40f1f189e3e9a57b8c3d0d9) |
-| (d) nextLeaf'ten düşük leaf ile yeni op (eski leaf imzası, withdraw) | BadLeaf | BadLeaf | GEÇTİ | eth_call |
-| (d) leaf 0 (PoP imzası) ile op | BadLeaf | BadLeaf | GEÇTİ | eth_call |
-| (e) keyEpoch+1 ile imza (leaf 900) | BadSignature | BadSignature | GEÇTİ | eth_call |
-| (e) chainId 31337 için imza (leaf 901) | BadSignature | BadSignature | GEÇTİ | eth_call |
-| (e) farklı vault adresi için imza (leaf 902) | BadSignature | BadSignature | GEÇTİ | eth_call |
-| (ek) Bakiyeden fazla withdraw (geçerli imza, leaf 903) | InsufficientBalance | InsufficientBalance | GEÇTİ | eth_call |
-| (f) B, A'nın token #2'sini kendi hesabından listeler | NotHolder | NotHolder | GEÇTİ | eth_call |
-| (f) B, A'nın token #2'sini kendi hesabından transfer eder | NotHolder | NotHolder | GEÇTİ | eth_call |
-| (f) B, A'nın token #2'sini kendi cüzdanına unvault eder | NotHolder | NotHolder | GEÇTİ | eth_call |
-| (g) A listeler (#2), token B'ye transfer edilir, E eski listing'i almaya çalışır | ListingInactive | ListingInactive | GEÇTİ | eth_call |
-| (g) transfer sonrası durum | isListingValid=false, ownerAccount=3, tx reverted | isListingValid=false, ownerAccount=3, tx reverted | GEÇTİ | [list-Y](https://explorer.testnet.chain.robinhood.com/tx/0x5fe45d301044fd970d28297537eec28a9c0b458458b398e1cb46c52788b00ea5)<br>[transfer-Y-to-B](https://explorer.testnet.chain.robinhood.com/tx/0x0bb306b7cc3f73294683a5b59448bc0ac7aebf860f545ea9a0cf8ba462520a15)<br>[4g-stale-onchain](https://explorer.testnet.chain.robinhood.com/tx/0xcef317f7fb227ab0dd37b52045321db632b1d4967c6f2730467c3026b1da932f) |
-| (i) Fabrikaya ait olmayan çağıran recordMint | NotCollection | NotCollection | GEÇTİ | eth_call |
-| (i) Fabrikaya ait olmayan koleksiyonla depositNFT | NotCollection | NotCollection | GEÇTİ | eth_call |
-| (i) recordMint zincirde gönderildi | status=reverted | status=reverted | GEÇTİ | [4i-recordmint-onchain](https://explorer.testnet.chain.robinhood.com/tx/0xc6e14b53ad209b40353a84afb1723368c0b107c8b7e2e866d55e47ce96ed3460) |
-| (j) Admin olmayan setCreatorAllowed | NotAdmin | NotAdmin | GEÇTİ | eth_call |
-| (j) Admin olmayan openLaunches | NotAdmin | NotAdmin | GEÇTİ | eth_call |
-| (ek) Admin olmayan transferAdmin | NotAdmin | NotAdmin | GEÇTİ | eth_call |
-| (ek) Bekleyen admin yokken acceptAdmin | NotAdmin | NotAdmin | GEÇTİ | eth_call |
-| (j) Allowlist dışı cüzdan createCollection | LaunchesClosed | LaunchesClosed | GEÇTİ | eth_call |
-| (j) setCreatorAllowed zincirde gönderildi; durum değişmedi | reverted, allowedCreator(A)=false, launchesOpen=false, admin=deployer | reverted, allowed=false, open=false, admin=true | GEÇTİ | [4j-allow-onchain](https://explorer.testnet.chain.robinhood.com/tx/0x4538538976d79aa9a4bd6a0616aea85ee2ad9722f6cc487dd4e4896f3c1dc9d1) |
+| A'nın gerçek imzası, opData'da fiyat 0.0005 -> 0.0000001 değiştirilmiş | BadSignature, tx reverted | eth_call: BadSignature, tx reverted, gas 325742 | GEÇTİ | [4-tamper-price-tx](https://explorer.testnet.chain.robinhood.com/tx/0x2402f35733259db14a872c93c560aeaf07c286c8fee656e059dc4983278a3018) |
+| A'nın gerçek imzası, deadline +1 gün uzatılmış | BadSignature | BadSignature | GEÇTİ | eth_call |
+| A'nın imzasında tek bir hex hanesi değiştirilmiş | BadSignature | BadSignature | GEÇTİ | eth_call |
+| Aynı imza/veri başka op tipiyle (List imzası TransferNft olarak) | BadSignature | BadSignature | GEÇTİ | eth_call |
+| B, A'nın geçerli imzalı op'unu kendi cüzdanından gönderir | NotCosigner, tx reverted | eth_call: NotCosigner, tx reverted, gas 125420 | GEÇTİ | [4-notcosigner-tx](https://explorer.testnet.chain.robinhood.com/tx/0xbf23c0110105f25c429ad55297bd231c9227dc9b78f7c8b12310b1df5d696f86) |
+| A'nın imzası B'nin hesap id'siyle (B cüzdanından) | BadSignature | BadSignature | GEÇTİ | eth_call |
+| A'nın zincire inmiş list imzasının aynen tekrarı | BadLeaf, tx reverted | eth_call: BadLeaf, tx reverted, gas 125420 | GEÇTİ | [4-replay-tx](https://explorer.testnet.chain.robinhood.com/tx/0x9bc12c9ce3a05196fb629727a66e1f0ca5cb3ee78b8db3ee84a744433d8dfc3e) |
+| Kullanılmış leaf'in imzası başka op'a taşınır (withdraw) | BadLeaf | BadLeaf | GEÇTİ | eth_call |
+| Leaf 0 (hesap açılış kanıtı) ile op | BadLeaf | BadLeaf | GEÇTİ | eth_call |
+| Süresi geçmiş deadline (blok zamanı - 60 s, leaf 900) | Expired, tx reverted | eth_call: Expired, tx reverted, gas 124980 | GEÇTİ | [4-expired-tx](https://explorer.testnet.chain.robinhood.com/tx/0xda874fe2bc59038cdb76b1e45766be392dfdf8dc0868d1b9ad3bff2e39bb53c0) |
+| Sahte imza (doğru biçim, rastgele hash'ler, leaf 52) | BadSignature, tx reverted | eth_call: BadSignature, tx reverted, gas 338164 | GEÇTİ | [4-forged-tx](https://explorer.testnet.chain.robinhood.com/tx/0x488875e23a5b84cf5d0675592d8e7f461ea9c5bf3849582e92b0bebc0425a5d6) |
+| Sahte imzalı tx sonrası A'nın nextLeaf'i | 2 (değişmez) | 2 | GEÇTİ | eth_call |
+| chainId 31337 için imza (leaf 902) | BadSignature | BadSignature | GEÇTİ | eth_call |
+| Başka vault adresi (v2 vault) için imza (leaf 904) | BadSignature | BadSignature | GEÇTİ | eth_call |
+| keyEpoch+1 için imza (leaf 906) | BadSignature | BadSignature | GEÇTİ | eth_call |
+| B, A'nın token #5'sini kendi hesabından listeler (eth_call, leaf 900) | execute false döner (op gövdesi NotHolder ile düşer), NFT yerinde | error=yok, sonuç=false, ownerAccount=3 | GEÇTİ | eth_call |
+| B, A'nın token #5'sini kendi cüzdanına çıkarır (eth_call, leaf 902) | execute false döner (op gövdesi NotHolder ile düşer), NFT yerinde | error=yok, sonuç=false, ownerAccount=3 | GEÇTİ | eth_call |
+| Koleksiyon olmayan çağıran recordMint | NotCollection | NotCollection | GEÇTİ | eth_call |
+| Admin olmayan setCreatorAllowed | NotAdmin | NotAdmin | GEÇTİ | eth_call |
+| Admin olmayan openLaunches | NotAdmin | NotAdmin | GEÇTİ | eth_call |
+| Bekleyen admin olmayan cüzdan acceptAdmin | NotAdmin | NotAdmin | GEÇTİ | eth_call |
+| Allowlist dışı cüzdan createCollection | LaunchesClosed | LaunchesClosed | GEÇTİ | eth_call |
+| Admin olmayan setCreatorAllowed zincirde | NotAdmin, tx reverted | eth_call: NotAdmin, tx reverted, gas 24116 | GEÇTİ | [4-allow-onchain-tx](https://explorer.testnet.chain.robinhood.com/tx/0x5348b80141795626bb9cf4bddf163577bbbfc274a6a4e6d5c80c8651286ab36d) |
+| Fabrika durumu değişmedi | admin=deployer, pendingAdmin=sahip cüzdanı, launchesOpen=false, allowedCreator(A)=false | admin=deployer, pendingAdmin=sahip cüzdanı, launchesOpen=false, allowed=false | GEÇTİ | eth_call |
 
 İşlemler:
 
-- execute (revert) `4c-notcosigner-onchain` — revert (beklenen) — gas 125130 — [0x55ec3d03b5ae7ce240e6ce337d911c11e496b11c73871efdba70f7ad596b563c](https://explorer.testnet.chain.robinhood.com/tx/0x55ec3d03b5ae7ce240e6ce337d911c11e496b11c73871efdba70f7ad596b563c)
-- buy (revert) `4h-wrongvalue-onchain` — revert (beklenen) — gas 47084 — [0xf9816b2d91f78cc11c8190c2d5a3ce458207ca3d7462546341c72087ab3e4227](https://explorer.testnet.chain.robinhood.com/tx/0xf9816b2d91f78cc11c8190c2d5a3ce458207ca3d7462546341c72087ab3e4227)
-- execute (revert) `4a-replay-onchain` — revert (beklenen) — gas 125130 — [0x094952249564f213d2ebbe4d3b7db7fccf92e736c40f1f189e3e9a57b8c3d0d9](https://explorer.testnet.chain.robinhood.com/tx/0x094952249564f213d2ebbe4d3b7db7fccf92e736c40f1f189e3e9a57b8c3d0d9)
-- execute List `list-Y` — başarılı — gas 503538 — [0x5fe45d301044fd970d28297537eec28a9c0b458458b398e1cb46c52788b00ea5](https://explorer.testnet.chain.robinhood.com/tx/0x5fe45d301044fd970d28297537eec28a9c0b458458b398e1cb46c52788b00ea5)
-- execute TransferNft `transfer-Y-to-B` — başarılı — gas 431361 — [0x0bb306b7cc3f73294683a5b59448bc0ac7aebf860f545ea9a0cf8ba462520a15](https://explorer.testnet.chain.robinhood.com/tx/0x0bb306b7cc3f73294683a5b59448bc0ac7aebf860f545ea9a0cf8ba462520a15)
-- buy (revert) `4g-stale-onchain` — revert (beklenen) — gas 29177 — [0xcef317f7fb227ab0dd37b52045321db632b1d4967c6f2730467c3026b1da932f](https://explorer.testnet.chain.robinhood.com/tx/0xcef317f7fb227ab0dd37b52045321db632b1d4967c6f2730467c3026b1da932f)
-- recordMint (revert) `4i-recordmint-onchain` — revert (beklenen) — gas 32440 — [0xc6e14b53ad209b40353a84afb1723368c0b107c8b7e2e866d55e47ce96ed3460](https://explorer.testnet.chain.robinhood.com/tx/0xc6e14b53ad209b40353a84afb1723368c0b107c8b7e2e866d55e47ce96ed3460)
-- setCreatorAllowed (revert) `4j-allow-onchain` — revert (beklenen) — gas 24183 — [0x4538538976d79aa9a4bd6a0616aea85ee2ad9722f6cc487dd4e4896f3c1dc9d1](https://explorer.testnet.chain.robinhood.com/tx/0x4538538976d79aa9a4bd6a0616aea85ee2ad9722f6cc487dd4e4896f3c1dc9d1)
+- execute (revert) `4-tamper-price-tx` — revert (beklenen) — gas 325742 — [0x2402f35733259db14a872c93c560aeaf07c286c8fee656e059dc4983278a3018](https://explorer.testnet.chain.robinhood.com/tx/0x2402f35733259db14a872c93c560aeaf07c286c8fee656e059dc4983278a3018)
+- execute (revert) `4-notcosigner-tx` — revert (beklenen) — gas 125420 — [0xbf23c0110105f25c429ad55297bd231c9227dc9b78f7c8b12310b1df5d696f86](https://explorer.testnet.chain.robinhood.com/tx/0xbf23c0110105f25c429ad55297bd231c9227dc9b78f7c8b12310b1df5d696f86)
+- execute (revert) `4-replay-tx` — revert (beklenen) — gas 125420 — [0x9bc12c9ce3a05196fb629727a66e1f0ca5cb3ee78b8db3ee84a744433d8dfc3e](https://explorer.testnet.chain.robinhood.com/tx/0x9bc12c9ce3a05196fb629727a66e1f0ca5cb3ee78b8db3ee84a744433d8dfc3e)
+- execute (revert) `4-expired-tx` — revert (beklenen) — gas 124980 — [0xda874fe2bc59038cdb76b1e45766be392dfdf8dc0868d1b9ad3bff2e39bb53c0](https://explorer.testnet.chain.robinhood.com/tx/0xda874fe2bc59038cdb76b1e45766be392dfdf8dc0868d1b9ad3bff2e39bb53c0)
+- execute (revert) `4-forged-tx` — revert (beklenen) — gas 338164 — [0x488875e23a5b84cf5d0675592d8e7f461ea9c5bf3849582e92b0bebc0425a5d6](https://explorer.testnet.chain.robinhood.com/tx/0x488875e23a5b84cf5d0675592d8e7f461ea9c5bf3849582e92b0bebc0425a5d6)
+- setCreatorAllowed (revert) `4-allow-onchain-tx` — revert (beklenen) — gas 24116 — [0x5348b80141795626bb9cf4bddf163577bbbfc274a6a4e6d5c80c8651286ab36d](https://explorer.testnet.chain.robinhood.com/tx/0x5348b80141795626bb9cf4bddf163577bbbfc274a6a4e6d5c80c8651286ab36d)
 
-## 5. İptal ve fiyat düzenleme — GEÇTİ
+## 5. İptal ve OpFailed (leaf yakılması) — GEÇTİ
 
-Listing iptali ve iptal + yeniden listeleme ile fiyat düzenleme.
+İmza doğrulandıktan sonra op gövdesi başarısız olursa tx başarılı olur, OpFailed çıkar ve leaf harcanır. Betiğin leaf koruması ve zincir aynı leaf'i tekrar kabul etmemeli.
 
 | Test | Beklenen | Gerçekleşen | Sonuç | Tx |
 |---|---|---|---|---|
-| Zaten listeli token'ı tekrar listeleme | AlreadyListed | AlreadyListed | GEÇTİ | eth_call |
-| A listing #3'i iptal eder | active=false, isListingValid=false | active=false, isListingValid=false | GEÇTİ | [list-Z](https://explorer.testnet.chain.robinhood.com/tx/0xb3dd3b780f7d2d84879aa59501ebe80d0f5f66516fa862121ac4137169fc31ff)<br>[cancel-Z](https://explorer.testnet.chain.robinhood.com/tx/0xcdb812c3e75d65a46a4226ad4d91806a1959ef7d7e87fe394287b3bf824010bf) |
-| İptal edilmiş listing'i satın alma | ListingInactive | ListingInactive | GEÇTİ | eth_call |
-| İptal edilmiş listing'i tekrar iptal (geçerli imza) | ListingInactive | ListingInactive | GEÇTİ | eth_call |
-| Fiyat düzenleme: #4 (0.0015) iptal, #5 (0.0012) yeni | eski geçersiz, yeni geçerli, price=0.0012, activeListing=5 | eski valid=false, yeni valid=true, price=1200000000000000, activeListing=5 | GEÇTİ | [relist-Z](https://explorer.testnet.chain.robinhood.com/tx/0x22731da70dee73b3438361b85a9c7a5c7641f2c22d66926de0d23a15f3a968d5)<br>[edit-cancel-Z](https://explorer.testnet.chain.robinhood.com/tx/0xbd91ecb761c7812363d2631284a038a4d7950d0035d56641b96f4ed103ff3153)<br>[edit-relist-Z](https://explorer.testnet.chain.robinhood.com/tx/0x66883345a8a9634e8c716bcf74f5b5e256262a2325b8b7fb4b60341b6359f9c9) |
+| Listeli token'ı tekrar listeleme (leaf 3) | tx başarılı, OpFailed(AlreadyListed), LeafUsed(3), nextLeaf 3 -> 4, eski listing aynı fiyatla geçerli | tx success, OpFailed(AlreadyListed), nextLeaf 3 -> 4, listing #2 valid=true price=2000000000000000 | GEÇTİ | [relist-Z-opfailed](https://explorer.testnet.chain.robinhood.com/tx/0x43f75ce38e922f12695adc1df4c1ba737672b6e8a3bb400a9c133f37a9843494) |
+| Betik, harcanan leaf 3 ile başka bir mesaj (Cancel) imzalamaya çalışır | LEAF REUSE BLOCKED | LEAF REUSE BLOCKED | GEÇTİ | eth_call |
+| OpFailed ile harcanan leaf 3 imzasının tekrar gönderilmesi | BadLeaf, tx reverted | eth_call: BadLeaf, tx reverted, gas 125450 | GEÇTİ | [5-burned-replay-tx](https://explorer.testnet.chain.robinhood.com/tx/0x0dd175ea5751a44f47f77428574997822f3f52052c1be3b05e8011ff59686ba0) |
+| A listing #2'i iptal eder | active=false, isListingValid=false, activeListing=0 | active=false, valid=false, activeListing=0 | GEÇTİ | [list-Z](https://explorer.testnet.chain.robinhood.com/tx/0xcdb85d01e2ec9864ff80e3130dcaa3014a6e049943ee850f00d925f0ce222e37)<br>[cancel-Z](https://explorer.testnet.chain.robinhood.com/tx/0x7e0aa36a61609ef602d3105eff00440e60843588e89f7db88ad76332f45e7dfc) |
+| İptal edilmiş listing'i satın alma (eth_call, değer için gönderen deployer) | ListingInactive | ListingInactive | GEÇTİ | eth_call |
 
 İşlemler:
 
-- execute List `list-Z` — başarılı — gas 474183 — [0xb3dd3b780f7d2d84879aa59501ebe80d0f5f66516fa862121ac4137169fc31ff](https://explorer.testnet.chain.robinhood.com/tx/0xb3dd3b780f7d2d84879aa59501ebe80d0f5f66516fa862121ac4137169fc31ff)
-- execute Cancel `cancel-Z` — başarılı — gas 344705 — [0xcdb812c3e75d65a46a4226ad4d91806a1959ef7d7e87fe394287b3bf824010bf](https://explorer.testnet.chain.robinhood.com/tx/0xcdb812c3e75d65a46a4226ad4d91806a1959ef7d7e87fe394287b3bf824010bf)
-- execute List `relist-Z` — başarılı — gas 474229 — [0x22731da70dee73b3438361b85a9c7a5c7641f2c22d66926de0d23a15f3a968d5](https://explorer.testnet.chain.robinhood.com/tx/0x22731da70dee73b3438361b85a9c7a5c7641f2c22d66926de0d23a15f3a968d5)
-- execute Cancel `edit-cancel-Z` — başarılı — gas 344727 — [0xbd91ecb761c7812363d2631284a038a4d7950d0035d56641b96f4ed103ff3153](https://explorer.testnet.chain.robinhood.com/tx/0xbd91ecb761c7812363d2631284a038a4d7950d0035d56641b96f4ed103ff3153)
-- execute List `edit-relist-Z` — başarılı — gas 495132 — [0x66883345a8a9634e8c716bcf74f5b5e256262a2325b8b7fb4b60341b6359f9c9](https://explorer.testnet.chain.robinhood.com/tx/0x66883345a8a9634e8c716bcf74f5b5e256262a2325b8b7fb4b60341b6359f9c9)
+- execute List `list-Z` — başarılı — gas 484454 — [0xcdb85d01e2ec9864ff80e3130dcaa3014a6e049943ee850f00d925f0ce222e37](https://explorer.testnet.chain.robinhood.com/tx/0xcdb85d01e2ec9864ff80e3130dcaa3014a6e049943ee850f00d925f0ce222e37)
+- execute List (OpFailed) `relist-Z-opfailed` — başarılı — gas 353602 — [0x43f75ce38e922f12695adc1df4c1ba737672b6e8a3bb400a9c133f37a9843494](https://explorer.testnet.chain.robinhood.com/tx/0x43f75ce38e922f12695adc1df4c1ba737672b6e8a3bb400a9c133f37a9843494)
+- execute (revert) `5-burned-replay-tx` — revert (beklenen) — gas 125450 — [0x0dd175ea5751a44f47f77428574997822f3f52052c1be3b05e8011ff59686ba0](https://explorer.testnet.chain.robinhood.com/tx/0x0dd175ea5751a44f47f77428574997822f3f52052c1be3b05e8011ff59686ba0)
+- execute Cancel `cancel-Z` — başarılı — gas 342426 — [0x7e0aa36a61609ef602d3105eff00440e60843588e89f7db88ad76332f45e7dfc](https://explorer.testnet.chain.robinhood.com/tx/0x7e0aa36a61609ef602d3105eff00440e60843588e89f7db88ad76332f45e7dfc)
 
-## 6. Transfer, unvault, yeniden yatırma — GEÇTİ
+## 6. Transfer, unvault, doğrudan transfer, yeniden yatırma — GEÇTİ
 
-B → C hesap içi transfer; C token'ı cüzdanına çıkarır (everLeft), approve + depositNFT ile geri koyar.
+B → C hesap içi transfer; C token'ı EOA'sına çıkarır; vault'a düz transferFrom reddedilir; approve + depositNFT ile geri konur.
 
 | Test | Beklenen | Gerçekleşen | Sonuç | Tx |
 |---|---|---|---|---|
-| B token #4'yi C hesabına transfer eder | ownerAccount=4 | ownerAccount=4, C=[6,4], B=[2,5] | GEÇTİ | [transfer-B-to-C](https://explorer.testnet.chain.robinhood.com/tx/0xf8ef0ecdf1978d00eff7797679e354951de37aa3365f31a8f9645e6b070eef26) |
-| C token #6'yi cüzdanına çıkarır | ownerOf=C cüzdanı, everLeft=true, ownerAccount=0 | ownerOf=C, everLeft=true, ownerAccount=0 | GEÇTİ | [unvault-C](https://explorer.testnet.chain.robinhood.com/tx/0xd0b44641de86cad9d188a3ea68b0558557e4375b8cf7ff033cf7b58ece3da104) |
-| (ek) B, C'nin cüzdanındaki token'ı depositNFT ile çekmeye çalışır (vault onaysız) | ERC721InsufficientApproval | ERC721InsufficientApproval | GEÇTİ | eth_call |
-| (ek) Vault onaylıyken B, C'nin token'ını kendi hesabına depositNFT | ERC721IncorrectOwner | ERC721IncorrectOwner | GEÇTİ | eth_call |
-| C token #6'yi depositNFT ile geri koyar | ownerOf=vault, ownerAccount=4, holdings=[4,6] | ownerOf=vault, ownerAccount=4, holdings=[4,6] | GEÇTİ | [approve-C](https://explorer.testnet.chain.robinhood.com/tx/0x9d79bc7e5ecb909b2f188441d5e7492d97f2132a2a86808ab8a81c7cf0b3e8d5)<br>[deposit-C](https://explorer.testnet.chain.robinhood.com/tx/0x3bc536e2de01bddbae6d3f5ee140f1caa17894e61cf715deac86e295f88502d5) |
+| B token #2'yi C hesabına gönderir | ownerAccount=5 | ownerAccount=5, C=[2,8], B=[3] | GEÇTİ | [transfer-B-to-C](https://explorer.testnet.chain.robinhood.com/tx/0x8804cc8be33ba351a1e728ee5670b6af38a30e357b83535d5217a2db1b2521a6) |
+| C token #8'yi kendi EOA'sına çıkarır | ownerOf=C cüzdanı, everLeft=true, ownerAccount=0 | ownerOf=C, everLeft=true, ownerAccount=0 | GEÇTİ | [unvault-C](https://explorer.testnet.chain.robinhood.com/tx/0xa7db19568b3f086f760597a8c946508d3ef8cc8320c2131ede720753b9c977e6) |
+| C, token #8'yi transferFrom ile doğrudan vault adresine gönderir | NoDirectDeposit, tx reverted | eth_call: NoDirectDeposit, tx reverted, gas 23350 | GEÇTİ | [6-direct-transfer-tx](https://explorer.testnet.chain.robinhood.com/tx/0x79728c593c39e0bcac8723d5fca73e5b3556c5ccc16b806f9d5669e095c7fd54) |
+| Aynısı safeTransferFrom ile | NoDirectDeposit | NoDirectDeposit | GEÇTİ | eth_call |
+| B, C'nin cüzdanındaki token'ı depositNFT ile kendi hesabına çekmeye çalışır (onay yok) | ERC721InsufficientApproval | ERC721InsufficientApproval | GEÇTİ | eth_call |
+| Vault onaylıyken B, C'nin token'ını kendi hesabına depositNFT ile çeker | ERC721IncorrectOwner | ERC721IncorrectOwner | GEÇTİ | eth_call |
+| C token #8'yi depositNFT ile geri koyar | ownerOf=vault, ownerAccount=5, holdings=[2,8] | ownerOf=vault, ownerAccount=5, holdings=[2,8] | GEÇTİ | [approve-C](https://explorer.testnet.chain.robinhood.com/tx/0x3a6177b5ea646627b10d1aeb424266db021e781d83b984e9f464e9001b7720d7)<br>[deposit-C](https://explorer.testnet.chain.robinhood.com/tx/0x41c038491d2c89c32e7907ef59fd6be325853f251fb6ec21d727071aea2f3769) |
 
 İşlemler:
 
-- execute TransferNft `transfer-B-to-C` — başarılı — gas 423289 — [0xf8ef0ecdf1978d00eff7797679e354951de37aa3365f31a8f9645e6b070eef26](https://explorer.testnet.chain.robinhood.com/tx/0xf8ef0ecdf1978d00eff7797679e354951de37aa3365f31a8f9645e6b070eef26)
-- execute UnvaultNft `unvault-C` — başarılı — gas 425206 — [0xd0b44641de86cad9d188a3ea68b0558557e4375b8cf7ff033cf7b58ece3da104](https://explorer.testnet.chain.robinhood.com/tx/0xd0b44641de86cad9d188a3ea68b0558557e4375b8cf7ff033cf7b58ece3da104)
-- ERC721 approve `approve-C` — başarılı — gas 48752 — [0x9d79bc7e5ecb909b2f188441d5e7492d97f2132a2a86808ab8a81c7cf0b3e8d5](https://explorer.testnet.chain.robinhood.com/tx/0x9d79bc7e5ecb909b2f188441d5e7492d97f2132a2a86808ab8a81c7cf0b3e8d5)
-- depositNFT `deposit-C` — başarılı — gas 149177 — [0x3bc536e2de01bddbae6d3f5ee140f1caa17894e61cf715deac86e295f88502d5](https://explorer.testnet.chain.robinhood.com/tx/0x3bc536e2de01bddbae6d3f5ee140f1caa17894e61cf715deac86e295f88502d5)
+- execute TransferNft `transfer-B-to-C` — başarılı — gas 437808 — [0x8804cc8be33ba351a1e728ee5670b6af38a30e357b83535d5217a2db1b2521a6](https://explorer.testnet.chain.robinhood.com/tx/0x8804cc8be33ba351a1e728ee5670b6af38a30e357b83535d5217a2db1b2521a6)
+- execute UnvaultNft `unvault-C` — başarılı — gas 439806 — [0xa7db19568b3f086f760597a8c946508d3ef8cc8320c2131ede720753b9c977e6](https://explorer.testnet.chain.robinhood.com/tx/0xa7db19568b3f086f760597a8c946508d3ef8cc8320c2131ede720753b9c977e6)
+- transferFrom (revert) `6-direct-transfer-tx` — revert (beklenen) — gas 23350 — [0x79728c593c39e0bcac8723d5fca73e5b3556c5ccc16b806f9d5669e095c7fd54](https://explorer.testnet.chain.robinhood.com/tx/0x79728c593c39e0bcac8723d5fca73e5b3556c5ccc16b806f9d5669e095c7fd54)
+- ERC721 approve `approve-C` — başarılı — gas 48746 — [0x3a6177b5ea646627b10d1aeb424266db021e781d83b984e9f464e9001b7720d7](https://explorer.testnet.chain.robinhood.com/tx/0x3a6177b5ea646627b10d1aeb424266db021e781d83b984e9f464e9001b7720d7)
+- depositNFT `deposit-C` — başarılı — gas 149238 — [0x41c038491d2c89c32e7907ef59fd6be325853f251fb6ec21d727071aea2f3769](https://explorer.testnet.chain.robinhood.com/tx/0x41c038491d2c89c32e7907ef59fd6be325853f251fb6ec21d727071aea2f3769)
 
 ## 7. ETH çekme — GEÇTİ
 
-A vault bakiyesinin yarısını cüzdanına çeker; tutarlar gas dahil birebir kontrol edilir.
+A satış gelirinin tamamını EOA'sına çeker.
 
 | Test | Beklenen | Gerçekleşen | Sonuç | Tx |
 |---|---|---|---|---|
-| A vault bakiyesinden 470000000000000 wei çeker | vault -470000000000000, cüzdan +470000000000000 - gas(3512890000000), totalBalances -470000000000000 | vault -470000000000000, cüzdan 466487110000000, totalBalances -470000000000000 | GEÇTİ | [withdraw-A](https://explorer.testnet.chain.robinhood.com/tx/0x459dec97f0ddcb92b18e76417cc9fe3dd9b300caa1f3f4943cf8b13239213d71) |
+| A vault bakiyesinin tamamını (470000000000000 wei, satış geliri) EOA'sına çeker | vault -470000000000000, cüzdan +470000000000000 - gas(3651420000000), totalBalances -470000000000000 | vault -470000000000000, cüzdan 466348580000000, totalBalances -470000000000000 | GEÇTİ | [withdraw-A](https://explorer.testnet.chain.robinhood.com/tx/0x29bcf990d97c7ec0a54f41940967fbec036b6d56e5733a9e6d44f5e2e48482e2) |
 
 İşlemler:
 
-- execute WithdrawEth `withdraw-A` — başarılı — gas 351289 — [0x459dec97f0ddcb92b18e76417cc9fe3dd9b300caa1f3f4943cf8b13239213d71](https://explorer.testnet.chain.robinhood.com/tx/0x459dec97f0ddcb92b18e76417cc9fe3dd9b300caa1f3f4943cf8b13239213d71)
+- execute WithdrawEth `withdraw-A` — başarılı — gas 365142 — [0x29bcf990d97c7ec0a54f41940967fbec036b6d56e5733a9e6d44f5e2e48482e2](https://explorer.testnet.chain.robinhood.com/tx/0x29bcf990d97c7ec0a54f41940967fbec036b6d56e5733a9e6d44f5e2e48482e2)
 
-## 8. Anahtar rotasyonu — GEÇTİ
+## 8. Anahtar rotasyonu listing'leri öldürür — GEÇTİ
 
-D yeni anahtara (epoch 1, PoP) geçer; eski anahtar reddedilir, yeni anahtar çalışır.
+D listeler, sonra RotateKey (keyPopDigest kanıtı). Eski listing ölür, satın alma reddedilir, eski anahtar reddedilir, yeni anahtar çalışır.
 
 | Test | Beklenen | Gerçekleşen | Sonuç | Tx |
 |---|---|---|---|---|
-| D yeni anahtara döner (epoch 1, PoP) | keyEpoch=1, nextLeaf=1, main.I=0x6c885d9e223c6519f87c509a44654771 | keyEpoch=1, nextLeaf=1, main.I=0x6c885d9e223c6519f87c509a44654771 | GEÇTİ | [rotate-D](https://explorer.testnet.chain.robinhood.com/tx/0x6c37fac34564614afb70a6474727d13fae24aa058e1af9b91c68eb78124cbdfc) |
-| Eski anahtarla (yeni epoch digest'i) op | BadSignature | BadSignature | GEÇTİ | eth_call |
-| Eski anahtarla (eski epoch digest'i) op | BadSignature | BadSignature | GEÇTİ | eth_call |
-| Yeni anahtarla op (token #7 listelenir) | başarılı, listing geçerli | listing #7 valid=true | GEÇTİ | [list-D-newkey](https://explorer.testnet.chain.robinhood.com/tx/0xf3807a73d8b8141fb35f3054c2c3b7f2bd65dcfce8e98ec2b423ac3849fa2d1c) |
+| RotateKey, yeni anahtarın kanıtı başka amaç (RotateRecovery) için imzalanmış (eth_call, leaf 900) | execute false döner (op gövdesi BadSignature), anahtar değişmez | error=yok, sonuç=false | GEÇTİ | eth_call |
+| D yeni anahtara döner (epoch 1, keyPopDigest kanıtı) | keyEpoch=1, nextLeaf=1, main.I=0x7fb45b368f0e9a1374309fc3e010c85d | keyEpoch=1, nextLeaf=1, main.I=0x7fb45b368f0e9a1374309fc3e010c85d | GEÇTİ | [rotate-D](https://explorer.testnet.chain.robinhood.com/tx/0x2d277cf5d7836d7ca8e00e3bbf7ab92d057f10b9e224f891b239fdd8abdebb3b) |
+| Rotasyondan önceki listing #3 | isListingValid=false, listingGen 0 -> 1 | isListingValid=false, listingGen 0 -> 1 | GEÇTİ | [list-D-prerotate](https://explorer.testnet.chain.robinhood.com/tx/0xfa92a963587b12f1b749d42bc6fdaf8184fbd20f3b0e3ecb58466ced8fa09d13)<br>[rotate-D](https://explorer.testnet.chain.robinhood.com/tx/0x2d277cf5d7836d7ca8e00e3bbf7ab92d057f10b9e224f891b239fdd8abdebb3b) |
+| E, rotasyon öncesi listing'i (#3) satın almaya çalışır | ListingInactive, tx reverted | eth_call: ListingInactive, tx reverted, gas 33570 | GEÇTİ | [8-buy-dead-tx](https://explorer.testnet.chain.robinhood.com/tx/0x2cbf39e18f8f7ac92e1b86bd5e239faf29f6c7b38ef0b0ec24a1e6369314a514) |
+| Eski anahtarla yeni epoch digest'i (leaf 902) | BadSignature | BadSignature | GEÇTİ | eth_call |
+| Eski anahtarla eski epoch digest'i (leaf 904) | BadSignature | BadSignature | GEÇTİ | eth_call |
+| Yeni anahtarla token #7 yeniden listelenir | yeni listing geçerli, eski geçersiz | #4 valid=true, #3 valid=false | GEÇTİ | [list-D-newkey](https://explorer.testnet.chain.robinhood.com/tx/0xc4ac491cece4444b182a18d6105a3a559a21a80b6bcb9474762b0b75e33d4f1d) |
 
 İşlemler:
 
-- execute RotateKey `rotate-D` — başarılı — gas 688973 — [0x6c37fac34564614afb70a6474727d13fae24aa058e1af9b91c68eb78124cbdfc](https://explorer.testnet.chain.robinhood.com/tx/0x6c37fac34564614afb70a6474727d13fae24aa058e1af9b91c68eb78124cbdfc)
-- execute List `list-D-newkey` — başarılı — gas 457667 — [0xf3807a73d8b8141fb35f3054c2c3b7f2bd65dcfce8e98ec2b423ac3849fa2d1c](https://explorer.testnet.chain.robinhood.com/tx/0xf3807a73d8b8141fb35f3054c2c3b7f2bd65dcfce8e98ec2b423ac3849fa2d1c)
+- execute List `list-D-prerotate` — başarılı — gas 484430 — [0xfa92a963587b12f1b749d42bc6fdaf8184fbd20f3b0e3ecb58466ced8fa09d13](https://explorer.testnet.chain.robinhood.com/tx/0xfa92a963587b12f1b749d42bc6fdaf8184fbd20f3b0e3ecb58466ced8fa09d13)
+- execute RotateKey `rotate-D` — başarılı — gas 711912 — [0x2d277cf5d7836d7ca8e00e3bbf7ab92d057f10b9e224f891b239fdd8abdebb3b](https://explorer.testnet.chain.robinhood.com/tx/0x2d277cf5d7836d7ca8e00e3bbf7ab92d057f10b9e224f891b239fdd8abdebb3b)
+- buy (revert) `8-buy-dead-tx` — revert (beklenen) — gas 33570 — [0x2cbf39e18f8f7ac92e1b86bd5e239faf29f6c7b38ef0b0ec24a1e6369314a514](https://explorer.testnet.chain.robinhood.com/tx/0x2cbf39e18f8f7ac92e1b86bd5e239faf29f6c7b38ef0b0ec24a1e6369314a514)
+- execute List `list-D-newkey` — başarılı — gas 455299 — [0xc4ac491cece4444b182a18d6105a3a559a21a80b6bcb9474762b0b75e33d4f1d](https://explorer.testnet.chain.robinhood.com/tx/0xc4ac491cece4444b182a18d6105a3a559a21a80b6bcb9474762b0b75e33d4f1d)
 
-## 9. Cosigner değişimi — GEÇTİ
+## 9. Cosigner: öneri + kabul — GEÇTİ
 
-E cosigner'ını F'nin cüzdanına taşır; eski cüzdan reddedilir, F cüzdanı + E anahtarı çalışır.
+E, H cüzdanını önerir (SET_COSIGNER), H acceptCosigner ile kabul eder. Kabulden önce H op gönderemez, başka cüzdan kabul edemez; kabulden sonra eski listing ölür, eski cüzdan reddedilir.
 
 | Test | Beklenen | Gerçekleşen | Sonuç | Tx |
 |---|---|---|---|---|
-| E cosigner'ını F cüzdanına taşır | cosignerOf(E)=F, accountsOf(F) içerir 6 | cosigner=F, accountsOf(F)=[7,6] | GEÇTİ | [setcosigner-E](https://explorer.testnet.chain.robinhood.com/tx/0x083823b6d297ab0d7445c808751a482fff3c78a933493383650cfb3e2ff1ff8f) |
-| E'nin eski cüzdanı E imzalı op'u gönderir | NotCosigner | NotCosigner | GEÇTİ | eth_call |
-| Eski cüzdan: zincirde gönderildi | status=reverted | status=reverted | GEÇTİ | [9-old-wallet-onchain](https://explorer.testnet.chain.robinhood.com/tx/0xcb69429b67810aeeabb472dd79239e2cda4ba0b4e765887ada15513dd6b7c694) |
-| F cüzdanı + E anahtarı E hesabı için op (token #1 listelenir) | başarılı | listing #9 valid=true | GEÇTİ | [list-E-via-F](https://explorer.testnet.chain.robinhood.com/tx/0x1c5c1579a1ca8a8d9e5d3cb596e89a5222c37099654b031aebc91ceb91abb4b5) |
+| E, H cüzdanını cosigner olarak önerir | pendingCosigner=H, cosigner hâlâ E, listing hâlâ geçerli | pending=H, cosigner=E, listing valid=true | GEÇTİ | [propose-cosigner-E](https://explorer.testnet.chain.robinhood.com/tx/0xcbc7ccedac842c9534dd59f1c0935ecb376a25ff2932a063a9cfca5c914ea99f) |
+| H, kabul etmeden E imzalı op gönderir | NotCosigner | NotCosigner | GEÇTİ | eth_call |
+| B (önerilmeyen cüzdan) acceptCosigner çağırır | NotCosigner, tx reverted | eth_call: NotCosigner, tx reverted, gas 31215 | GEÇTİ | [9-wrong-accept-tx](https://explorer.testnet.chain.robinhood.com/tx/0xb9444d21e140ff9664b2097a1216014583cb53f8822eb4fd2c2895d8c81dbdd0) |
+| H kabul eder | cosignerOf(E)=H, pendingCosigner=0, accountsOf(H) 7 içerir, listing #5 ölür (listingGen +1) | cosigner=H, pending=0x0000000000000000000000000000000000000000, accountsOf(H)=[9,7], valid=false, listingGen 0 -> 1 | GEÇTİ | [accept-cosigner-H](https://explorer.testnet.chain.robinhood.com/tx/0xdb8cfb6b6c2c7ff2ed715911c7d7182c7097d7d5d68a00ed20bb26852df5f120) |
+| E'nin eski cüzdanı E imzalı op'u gönderir | NotCosigner, tx reverted | eth_call: NotCosigner, tx reverted, gas 125570 | GEÇTİ | [9-old-wallet-tx](https://explorer.testnet.chain.robinhood.com/tx/0xa424c3ee385da10154b2874f6606f309316bc783108a005274b8fc2d63d57961) |
+| H cüzdanı + E'nin LMS anahtarı: token #4 yeniden listelenir | başarılı, listing geçerli | #6 valid=true | GEÇTİ | [list-E-via-H](https://explorer.testnet.chain.robinhood.com/tx/0x6d36de8fa97721937db46d8f056a4dbf6ee6beb5eb348dd58cc62996b5284b2b) |
 
 İşlemler:
 
-- execute SetCosigner `setcosigner-E` — başarılı — gas 379320 — [0x083823b6d297ab0d7445c808751a482fff3c78a933493383650cfb3e2ff1ff8f](https://explorer.testnet.chain.robinhood.com/tx/0x083823b6d297ab0d7445c808751a482fff3c78a933493383650cfb3e2ff1ff8f)
-- execute (revert) `9-old-wallet-onchain` — revert (beklenen) — gas 125040 — [0xcb69429b67810aeeabb472dd79239e2cda4ba0b4e765887ada15513dd6b7c694](https://explorer.testnet.chain.robinhood.com/tx/0xcb69429b67810aeeabb472dd79239e2cda4ba0b4e765887ada15513dd6b7c694)
-- execute List (F cüzdanından) `list-E-via-F` — başarılı — gas 470208 — [0x1c5c1579a1ca8a8d9e5d3cb596e89a5222c37099654b031aebc91ceb91abb4b5](https://explorer.testnet.chain.robinhood.com/tx/0x1c5c1579a1ca8a8d9e5d3cb596e89a5222c37099654b031aebc91ceb91abb4b5)
+- execute List `list-E-precosigner` — başarılı — gas 480317 — [0xf02b4dcc3d967808a340dbdf39cc03435e86ad590a6696795659702303123c1b](https://explorer.testnet.chain.robinhood.com/tx/0xf02b4dcc3d967808a340dbdf39cc03435e86ad590a6696795659702303123c1b)
+- execute SetCosigner (öneri) `propose-cosigner-E` — başarılı — gas 353654 — [0xcbc7ccedac842c9534dd59f1c0935ecb376a25ff2932a063a9cfca5c914ea99f](https://explorer.testnet.chain.robinhood.com/tx/0xcbc7ccedac842c9534dd59f1c0935ecb376a25ff2932a063a9cfca5c914ea99f)
+- acceptCosigner (revert) `9-wrong-accept-tx` — revert (beklenen) — gas 31215 — [0xb9444d21e140ff9664b2097a1216014583cb53f8822eb4fd2c2895d8c81dbdd0](https://explorer.testnet.chain.robinhood.com/tx/0xb9444d21e140ff9664b2097a1216014583cb53f8822eb4fd2c2895d8c81dbdd0)
+- acceptCosigner `accept-cosigner-H` — başarılı — gas 81042 — [0xdb8cfb6b6c2c7ff2ed715911c7d7182c7097d7d5d68a00ed20bb26852df5f120](https://explorer.testnet.chain.robinhood.com/tx/0xdb8cfb6b6c2c7ff2ed715911c7d7182c7097d7d5d68a00ed20bb26852df5f120)
+- execute (revert) `9-old-wallet-tx` — revert (beklenen) — gas 125570 — [0xa424c3ee385da10154b2874f6606f309316bc783108a005274b8fc2d63d57961](https://explorer.testnet.chain.robinhood.com/tx/0xa424c3ee385da10154b2874f6606f309316bc783108a005274b8fc2d63d57961)
+- execute List (H cüzdanından) `list-E-via-H` — başarılı — gas 472121 — [0x6d36de8fa97721937db46d8f056a4dbf6ee6beb5eb348dd58cc62996b5284b2b](https://explorer.testnet.chain.robinhood.com/tx/0x6d36de8fa97721937db46d8f056a4dbf6ee6beb5eb348dd58cc62996b5284b2b)
 
-## 10. Kurtarma (recovery) — GEÇTİ
+## 10. Kurtarma anahtarı rotasyonu ve recovery — GEÇTİ
 
-F kurtarma anahtarıyla recovery başlatır, ana anahtarla iptal eder; zamanlayıcı ve iptal durumları kontrol edilir.
+F kurtarma anahtarını ROTATE_RECOVERY ile değiştirir. Eski kurtarma anahtarı reddedilir; yeni anahtarla recovery başlar (B gönderir), ana anahtar iptal eder. RECOVERY_DELAY 3 gün olduğu için finalize bu koşuda test edilemedi.
 
 | Test | Beklenen | Gerçekleşen | Sonuç | Tx |
 |---|---|---|---|---|
-| F kurtarma anahtarıyla recovery başlatır (deployer gönderir) | readyAt = blok zamanı + 259200s, newMain=0x8fe664fcb153971396fc061b4093a768 | readyAt=1796833130 (blok 1796573930, fark 259200s), newMain=0x8fe664fcb153971396fc061b4093a768 | GEÇTİ | [startrecovery-F-1](https://explorer.testnet.chain.robinhood.com/tx/0x84890722a1e92be934b4d60126d7d22ce6a154bf133ebffc861b5941bf42de21) |
+| F kurtarma anahtarını değiştirir (ROTATE_RECOVERY, keyPopDigest kanıtı) | recovery.I=0x5c1636a295e0b2626221f52a61d89c0a, recoveryNextLeaf=1 | recovery.I=0x5c1636a295e0b2626221f52a61d89c0a, recoveryNextLeaf=1 | GEÇTİ | [rotate-recovery-F](https://explorer.testnet.chain.robinhood.com/tx/0x3eecfda268af337f4be70729a2150e74b04cc104a64a5ff7be81ecee1c41608d) |
+| Değiştirilen eski kurtarma anahtarıyla startRecovery (leaf 900) | BadSignature, tx reverted | eth_call: BadSignature, tx reverted, gas 632027 | GEÇTİ | [10-old-recovery-tx](https://explorer.testnet.chain.robinhood.com/tx/0xd570e593f678c433e945ed1870dbe2c43820aa3d2a907e1b040b2c1c04c818c6) |
+| Yeni kurtarma anahtarı, süresi geçmiş deadline (leaf 900) | Expired | Expired | GEÇTİ | eth_call |
+| F'nin yeni kurtarma anahtarıyla recovery başlar (leaf 1; B cüzdanı gönderir) | readyAt = blok zamanı + 259200s, newMain=0x45fcfcf52175945a8a9d21128d319b42 | readyAt fark=259200s, newMain=0x45fcfcf52175945a8a9d21128d319b42, recoveryNextLeaf=2 | GEÇTİ | [startrecovery-F](https://explorer.testnet.chain.robinhood.com/tx/0xaf82711e8c35fdd3a9a8abb1565d409687df05f393d5752bc3e56bcd7e73a99c) |
 | Kullanılmış recovery imzasının tekrarı | BadLeaf | BadLeaf | GEÇTİ | eth_call |
-| Gecikme dolmadan finalizeRecovery | RecoveryNotReady | RecoveryNotReady | GEÇTİ | eth_call |
-| F ana anahtarı recovery'yi iptal eder | readyAt=0, newCosigner=0x0 | readyAt=0, newCosigner=0x0000000000000000000000000000000000000000 | GEÇTİ | [cancelrecovery-F-1](https://explorer.testnet.chain.robinhood.com/tx/0x7752c90257b6fc5f2e75d5e2c5b7ebbc24ac557a7292f834ad7f01855dc98ac3) |
-| Bekleyen recovery yokken finalizeRecovery | NoRecovery | NoRecovery | GEÇTİ | eth_call |
-| İptal edilen recovery'nin yeni anahtarıyla tekrar başlatma (yeni recovery leaf) | KeyAlreadyUsed | KeyAlreadyUsed | GEÇTİ | eth_call |
-| İkinci recovery: gecikme dolmadan finalizeRecovery | RecoveryNotReady | RecoveryNotReady | GEÇTİ | eth_call |
-| İkinci recovery: zamanlayıcı | readyAt = 1796573936 + 259200 | readyAt=1796833136, finalize -> RecoveryNotReady | GEÇTİ | [startrecovery-F-2](https://explorer.testnet.chain.robinhood.com/tx/0xb6086d294eba02e327c9cfc0095cdf2a28377298f42b7d480a75d99202d4262e) |
-| Son durum: bekleyen recovery yok, hesap değişmedi | readyAt=0, cosigner=F, epoch=0, recoveryNextLeaf=3 | readyAt=0, cosigner=F, epoch=0, recoveryNextLeaf=3 | GEÇTİ | [cancelrecovery-F-2](https://explorer.testnet.chain.robinhood.com/tx/0x5b7a6eb7d27c87eca0115914030730c7503e1c1158df26052cf046b7d181b3d9) |
+| Gecikme dolmadan finalizeRecovery (yeni cosigner F) | RecoveryNotReady | RecoveryNotReady | GEÇTİ | eth_call |
+| İptalden sonra finalizeRecovery | NoRecovery | NoRecovery | GEÇTİ | eth_call |
+| İptal edilen recovery'nin yeni ana anahtarıyla tekrar (leaf 902) | KeyAlreadyUsed | KeyAlreadyUsed | GEÇTİ | eth_call |
+| F ana anahtarı recovery'yi iptal eder; son durum | readyAt=0, cosigner=F, epoch=0, recoveryNextLeaf=2 | readyAt=0, cosigner=F, epoch=0, recoveryNextLeaf=2 | GEÇTİ | [cancelrecovery-F](https://explorer.testnet.chain.robinhood.com/tx/0x1eb5e79a0aa067e4dc09c7f1cab6403aa10024997c9cfc7e631c8ffd1c8893cb) |
 
 İşlemler:
 
-- startRecovery `startrecovery-F-1` — başarılı — gas 715038 — [0x84890722a1e92be934b4d60126d7d22ce6a154bf133ebffc861b5941bf42de21](https://explorer.testnet.chain.robinhood.com/tx/0x84890722a1e92be934b4d60126d7d22ce6a154bf133ebffc861b5941bf42de21)
-- execute CancelRecovery `cancelrecovery-F-1` — başarılı — gas 325351 — [0x7752c90257b6fc5f2e75d5e2c5b7ebbc24ac557a7292f834ad7f01855dc98ac3](https://explorer.testnet.chain.robinhood.com/tx/0x7752c90257b6fc5f2e75d5e2c5b7ebbc24ac557a7292f834ad7f01855dc98ac3)
-- startRecovery `startrecovery-F-2` — başarılı — gas 723492 — [0xb6086d294eba02e327c9cfc0095cdf2a28377298f42b7d480a75d99202d4262e](https://explorer.testnet.chain.robinhood.com/tx/0xb6086d294eba02e327c9cfc0095cdf2a28377298f42b7d480a75d99202d4262e)
-- execute CancelRecovery `cancelrecovery-F-2` — başarılı — gas 329524 — [0x5b7a6eb7d27c87eca0115914030730c7503e1c1158df26052cf046b7d181b3d9](https://explorer.testnet.chain.robinhood.com/tx/0x5b7a6eb7d27c87eca0115914030730c7503e1c1158df26052cf046b7d181b3d9)
+- execute RotateRecovery `rotate-recovery-F` — başarılı — gas 646807 — [0x3eecfda268af337f4be70729a2150e74b04cc104a64a5ff7be81ecee1c41608d](https://explorer.testnet.chain.robinhood.com/tx/0x3eecfda268af337f4be70729a2150e74b04cc104a64a5ff7be81ecee1c41608d)
+- startRecovery (revert) `10-old-recovery-tx` — revert (beklenen) — gas 632027 — [0xd570e593f678c433e945ed1870dbe2c43820aa3d2a907e1b040b2c1c04c818c6](https://explorer.testnet.chain.robinhood.com/tx/0xd570e593f678c433e945ed1870dbe2c43820aa3d2a907e1b040b2c1c04c818c6)
+- startRecovery `startrecovery-F` — başarılı — gas 695366 — [0xaf82711e8c35fdd3a9a8abb1565d409687df05f393d5752bc3e56bcd7e73a99c](https://explorer.testnet.chain.robinhood.com/tx/0xaf82711e8c35fdd3a9a8abb1565d409687df05f393d5752bc3e56bcd7e73a99c)
+- execute CancelRecovery `cancelrecovery-F` — başarılı — gas 335514 — [0x1eb5e79a0aa067e4dc09c7f1cab6403aa10024997c9cfc7e631c8ffd1c8893cb](https://explorer.testnet.chain.robinhood.com/tx/0x1eb5e79a0aa067e4dc09c7f1cab6403aa10024997c9cfc7e631c8ffd1c8893cb)
 
-## 11. Hazine — GEÇTİ
+## 11. Uygulama kodu (G hesabı) — GEÇTİ
 
-Hazine (hesap 1) ana LMS anahtarı + deployer cosigner ile gelirin bir kısmını deployer'a çeker.
+G'nin bütün işlemleri app/src/lib/session.ts fonksiyonlarıyla yapıldı (Web Worker, localStorage, import.meta.env ve /deployments fetch'i yerine süreç içi karşılıkları; uygulama dosyalarında değişiklik yok). Uygulama, başarısız olacak bir op'u imzalamadan önce reddeder (preflight). OpFailed'e uygulama üzerinden ancak yarışla (iki sekme, aynı anda iki çekim) ulaşılır: ikinci çekim leaf'i yakar, istemci o leaf'i tekrar kullanmayı reddeder.
 
 | Test | Beklenen | Gerçekleşen | Sonuç | Tx |
 |---|---|---|---|---|
-| Hazine (hesap 1) 1000000000000000 wei'yi deployer'a çeker (hazine ana anahtarı + deployer cosigner) | hazine -1000000000000000, deployer +1000000000000000 - gas(3596730000000) | hazine -1000000000000000, deployer 996403270000000 | GEÇTİ | [withdraw-treasury](https://explorer.testnet.chain.robinhood.com/tx/0x8ab42660f062b29435e8da9074ba36bcb92259ec61391c229f1bc5646d08460e) |
-| Hazine imzasını başka cüzdan gönderir | NotCosigner | NotCosigner | GEÇTİ | eth_call |
+| G hesabını uygulamanın kendi koduyla açar (session.openAccount, hesap 10) | cosigner=G, nextLeaf=1, main.I = betiğin bağımsız türettiği anahtar | cosigner=true, nextLeaf=1, main.I eşleşir=true | GEÇTİ | [app-open-G](https://explorer.testnet.chain.robinhood.com/tx/0xb164b8b29cde38284d40a495206d45897fe3aef84b793bf4011c2ce5fb8b6eee) |
+| G, session.depositETH ile 0.0002 ETH yatırır | balance=0.0002 ETH | balance=200000000000000 | GEÇTİ | [app-deposit-G](https://explorer.testnet.chain.robinhood.com/tx/0xcb278de149a9358e92760849a0c004d8d101ded6afd4a4b1146857b5249ec65f) |
+| session.execute: bakiyeden fazla çekim (0.0003, bakiye 0.0002) | imzalamadan önce reddedilir, leaf harcanmaz | "This would fail: Not enough balance in the PQ account. Nothing was signed."; nextLeaf 1 -> 1; yerel leaf kaydı 0 -> 0 | GEÇTİ | eth_call |
+| İki eşzamanlı session.execute (her biri 0.00015 çeker, bakiye 0.0002) | biri başarılı; diğeri tx başarılı + OpFailed(InsufficientBalance), uygulama OpFailedError atar; bakiye 0.00005 | app-withdraw-1-G: leaf 1, tx success, OpFailed=yok; app-withdraw-2-G: leaf 2, tx success, OpFailed=InsufficientBalance; uygulama: ok / OpFailedError: The vault accepted the signature but the operation failed: Not enough balance in the PQ account. One-time key #2 is used up; nothing else changed.; bakiye 50000000000000 | GEÇTİ | [app-withdraw-1-G](https://explorer.testnet.chain.robinhood.com/tx/0xf47402e23ea47594148fa14e1bbe6f94c362762b45e78d2dd97a72b864df97cc)<br>[app-withdraw-2-G](https://explorer.testnet.chain.robinhood.com/tx/0x66408b5d3deabe63fc1a960f7e79e7bb9acb1ff36e65e1f543072cdfe3fadb13) |
+| İstemci (keystore.claimLeaf, pq.signOp) OpFailed ile harcanan leaf 2'i tekrar kullanmayı reddeder | ikisi de hata, nextSafeLeaf > 2 | claimLeaf: "one-time key #2 was already used"; signOp: "one-time key #2 was already used"; nextSafeLeaf=3, zincir nextLeaf=3 | GEÇTİ | eth_call |
+| Harcanan leaf 2'in imzası (aynı tx girdisi) tekrar gönderilir | BadLeaf, tx reverted | eth_call: BadLeaf, tx reverted, gas 125070 | GEÇTİ | [11-chain-refuses-tx](https://explorer.testnet.chain.robinhood.com/tx/0xd7e691e3ececa6b2e63df6eebbdb6fb90232f354e5b914611776d251dbcfbb07) |
+| session.execute ile kalan 0.00005 ETH çekilir | harcanan leaf'ten büyük leaf, bakiye 0, cüzdan +0.00005 - gas | leaf 3, bakiye 0, cüzdan 46474250000000 (gas 3525750000000) | GEÇTİ | [app-withdraw-G](https://explorer.testnet.chain.robinhood.com/tx/0x263311d469d7aab0021606e5e7b1c68a1aee5726098923ee90dd2a09b8feee39) |
 
 İşlemler:
 
-- execute WithdrawEth (hazine) `withdraw-treasury` — başarılı — gas 359673 — [0x8ab42660f062b29435e8da9074ba36bcb92259ec61391c229f1bc5646d08460e](https://explorer.testnet.chain.robinhood.com/tx/0x8ab42660f062b29435e8da9074ba36bcb92259ec61391c229f1bc5646d08460e)
+- app: openAccount `app-open-G` — başarılı — gas 839223 — [0xb164b8b29cde38284d40a495206d45897fe3aef84b793bf4011c2ce5fb8b6eee](https://explorer.testnet.chain.robinhood.com/tx/0xb164b8b29cde38284d40a495206d45897fe3aef84b793bf4011c2ce5fb8b6eee)
+- app: depositETH `app-deposit-G` — başarılı — gas 55833 — [0xcb278de149a9358e92760849a0c004d8d101ded6afd4a4b1146857b5249ec65f](https://explorer.testnet.chain.robinhood.com/tx/0xcb278de149a9358e92760849a0c004d8d101ded6afd4a4b1146857b5249ec65f)
+- app: execute `app-withdraw-1-G` — başarılı — gas 348983 — [0xf47402e23ea47594148fa14e1bbe6f94c362762b45e78d2dd97a72b864df97cc](https://explorer.testnet.chain.robinhood.com/tx/0xf47402e23ea47594148fa14e1bbe6f94c362762b45e78d2dd97a72b864df97cc)
+- app: execute `app-withdraw-2-G` — başarılı — gas 334836 — [0x66408b5d3deabe63fc1a960f7e79e7bb9acb1ff36e65e1f543072cdfe3fadb13](https://explorer.testnet.chain.robinhood.com/tx/0x66408b5d3deabe63fc1a960f7e79e7bb9acb1ff36e65e1f543072cdfe3fadb13)
+- execute (revert) `11-chain-refuses-tx` — revert (beklenen) — gas 125070 — [0xd7e691e3ececa6b2e63df6eebbdb6fb90232f354e5b914611776d251dbcfbb07](https://explorer.testnet.chain.robinhood.com/tx/0xd7e691e3ececa6b2e63df6eebbdb6fb90232f354e5b914611776d251dbcfbb07)
+- app: execute `app-withdraw-G` — başarılı — gas 352575 — [0x263311d469d7aab0021606e5e7b1c68a1aee5726098923ee90dd2a09b8feee39](https://explorer.testnet.chain.robinhood.com/tx/0x263311d469d7aab0021606e5e7b1c68a1aee5726098923ee90dd2a09b8feee39)
 
-## 12. Leaf muhasebesi — GEÇTİ
+## 12. Uygulamanın okuma yolları — GEÇTİ
 
-Her hesap için nextLeaf'in başarılı her imzalı op'ta tam bir kez ilerlediği kontrol edilir.
-
-| Test | Beklenen | Gerçekleşen | Sonuç | Tx |
-|---|---|---|---|---|
-| A (hesap 2) leaf sayımı | nextLeaf=10 (1 + 9 başarılı op), recoveryNextLeaf=1 | nextLeaf=10, recoveryNextLeaf=1, epoch=0 | GEÇTİ | eth_call |
-| B (hesap 3) leaf sayımı | nextLeaf=2 (1 + 1 başarılı op), recoveryNextLeaf=1 | nextLeaf=2, recoveryNextLeaf=1, epoch=0 | GEÇTİ | eth_call |
-| C (hesap 4) leaf sayımı | nextLeaf=2 (1 + 1 başarılı op), recoveryNextLeaf=1 | nextLeaf=2, recoveryNextLeaf=1, epoch=0 | GEÇTİ | eth_call |
-| D (hesap 5) leaf sayımı (rotasyon öncesi 2 op, epoch 0 nextLeaf 3; rotasyon nextLeaf'i 1'e sıfırlar) | nextLeaf=2 (1 + 1 başarılı op), recoveryNextLeaf=1 | nextLeaf=2, recoveryNextLeaf=1, epoch=1 | GEÇTİ | eth_call |
-| E (hesap 6) leaf sayımı | nextLeaf=4 (1 + 3 başarılı op), recoveryNextLeaf=1 | nextLeaf=4, recoveryNextLeaf=1, epoch=0 | GEÇTİ | eth_call |
-| F (hesap 7) leaf sayımı | nextLeaf=3 (1 + 2 başarılı op), recoveryNextLeaf=3 | nextLeaf=3, recoveryNextLeaf=3, epoch=0 | GEÇTİ | eth_call |
-| Hazine (hesap 1) leaf sayımı | nextLeaf=2 (1 + 1 başarılı op), recoveryNextLeaf=0 | nextLeaf=2, recoveryNextLeaf=0, epoch=0 | GEÇTİ | eth_call |
-
-## 13. v2 değişikliği: anahtar/cosigner değişimi açık listing'leri öldürür — GEÇTİ
-
-Listeleme sonrası RotateKey: eski listing geçersiz olmalı, satın alma ListingInactive ile reddedilmeli, aynı token yeni anahtarla tekrar listelenebilmeli. Listeleme sonrası SetCosigner: listing geçersiz olmalı.
+app/src/lib/session.ts, market.ts ve home.ts okuma fonksiyonlarının sonuçları doğrudan sözleşme okumalarıyla karşılaştırıldı.
 
 | Test | Beklenen | Gerçekleşen | Sonuç | Tx |
 |---|---|---|---|---|
-| D token #7'yi listeler (#6), sonra RotateKey | isListingValid=false, listingGen 0 -> 1 | isListingValid=false, listingGen 0 -> 1 | GEÇTİ | [list-D-prerotate](https://explorer.testnet.chain.robinhood.com/tx/0x37332f5209b2888b20f55356d2614d155d42bd28442df03e5e3218cb9600ecdc)<br>[rotate-D](https://explorer.testnet.chain.robinhood.com/tx/0x6c37fac34564614afb70a6474727d13fae24aa058e1af9b91c68eb78124cbdfc) |
-| E rotasyon öncesi listing'i (#6) satın almaya çalışır | ListingInactive | ListingInactive | GEÇTİ | eth_call |
-| Ölü listing'i satın alma zincirde gönderildi | status=reverted, ETH iade | status=reverted | GEÇTİ | [13-rotate-buy-onchain](https://explorer.testnet.chain.robinhood.com/tx/0x4abe1e9cc95c21cf61637a7543a7aaf3c2ce03fb4d6b8d68631a68fc1354eb48) |
-| Rotasyondan sonra aynı token (#7) yeni anahtarla tekrar listelenir | yeni listing geçerli, eski geçersiz | yeni #7 valid=true, eski #6 valid=false | GEÇTİ | [list-D-newkey](https://explorer.testnet.chain.robinhood.com/tx/0xf3807a73d8b8141fb35f3054c2c3b7f2bd65dcfce8e98ec2b423ac3849fa2d1c) |
-| E token #1'i listeler (#8), sonra SetCosigner | önce geçerli, sonra isListingValid=false, listingGen 0 -> 1 | önce true, sonra false, listingGen 0 -> 1 | GEÇTİ | [list-E-precosigner](https://explorer.testnet.chain.robinhood.com/tx/0x0194444f6507094bdd410f669d8082b044efec23e2b92e2c3588277d000f6cb3)<br>[setcosigner-E](https://explorer.testnet.chain.robinhood.com/tx/0x083823b6d297ab0d7445c808751a482fff3c78a933493383650cfb3e2ff1ff8f) |
-| C, cosigner değişiminden önceki listing'i (#8) satın almaya çalışır | ListingInactive | ListingInactive | GEÇTİ | eth_call |
+| session.holdings (holdingsCount + holdingsPage) her hesap için holdingsOf ile aynı | 8/8 eşleşir | 8/8 eşleşir | GEÇTİ | eth_call |
+| market.activeListings, 1..listingCount isListingValid taramasıyla aynı | [4,6] | [4,6] | GEÇTİ | eth_call |
+| market.tokenState + tokenTraits, 7 token için zincirle aynı | hepsi eşleşir | hepsi eşleşir | GEÇTİ | eth_call |
+| market.readCollection + home.mintedBy | totalMinted=8, official=true, mintedBy uygulama/zincir eşit | totalMinted=8, official=true, price=1400000000000000, A=3/3 B=2/2 C=1/1 D=1/1 H=0/0 | GEÇTİ | eth_call |
+| market.activity satış satırları = Sold olayları | 1 | 1 (toplam 17 satır) | GEÇTİ | eth_call |
+| session.accountsOfWallet(H): H'nin cosigner olduğu hesaplar | [9, 7] | [9,7] | GEÇTİ | eth_call |
+| session.accountsOfWallet(E): cosigner devrinden sonra E cüzdanı | [] (hesap H'ye geçti) | [] | GEÇTİ | eth_call |
+
+## 13. Hazine geliri ve süpürme — GEÇTİ
+
+Hazine (hesap 1) gelirinin tamamı scripts/treasury-ops.ts ile deployer'a çekildi (sahip cüzdanına değil).
+
+| Test | Beklenen | Gerçekleşen | Sonuç | Tx |
+|---|---|---|---|---|
+| scripts/treasury-ops.ts withdraw <deployer> all: hazine gelirinin tamamı (11230000000000000 wei) deployer'a (leaf 0) | hazine 0, deployer +11230000000000000 - gas(3435700000000), OpFailed yok | hazine 0, deployer 11226564300000000, OpFailed=0; çıktı: tx 0x38b905a87536b055e8f466f6a71f756f794ce57b5ced3cf5640cd7b62ce0e5a2 \| withdrew 11230000000000000 wei to 0xaBb5585D7cF77feE095a57F55F899c537C929385 with leaf 0 | GEÇTİ | [treasury-sweep](https://explorer.testnet.chain.robinhood.com/tx/0x38b905a87536b055e8f466f6a71f756f794ce57b5ced3cf5640cd7b62ce0e5a2) |
+| Hazinenin imzalı op'u başka cüzdandan (A) gönderilir | NotCosigner | NotCosigner | GEÇTİ | eth_call |
 
 İşlemler:
 
-- execute List `list-D-prerotate` — başarılı — gas 482625 — [0x37332f5209b2888b20f55356d2614d155d42bd28442df03e5e3218cb9600ecdc](https://explorer.testnet.chain.robinhood.com/tx/0x37332f5209b2888b20f55356d2614d155d42bd28442df03e5e3218cb9600ecdc)
-- buy (revert) `13-rotate-buy-onchain` — revert (beklenen) — gas 33592 — [0x4abe1e9cc95c21cf61637a7543a7aaf3c2ce03fb4d6b8d68631a68fc1354eb48](https://explorer.testnet.chain.robinhood.com/tx/0x4abe1e9cc95c21cf61637a7543a7aaf3c2ce03fb4d6b8d68631a68fc1354eb48)
-- execute List `list-E-precosigner` — başarılı — gas 469962 — [0x0194444f6507094bdd410f669d8082b044efec23e2b92e2c3588277d000f6cb3](https://explorer.testnet.chain.robinhood.com/tx/0x0194444f6507094bdd410f669d8082b044efec23e2b92e2c3588277d000f6cb3)
+- treasury-ops withdraw (execute WithdrawEth) `treasury-sweep` — başarılı — gas 343570 — [0x38b905a87536b055e8f466f6a71f756f794ce57b5ced3cf5640cd7b62ce0e5a2](https://explorer.testnet.chain.robinhood.com/tx/0x38b905a87536b055e8f466f6a71f756f794ce57b5ced3cf5640cd7b62ce0e5a2)
+
+## 14. Leaf muhasebesi — GEÇTİ
+
+Her hesap için LeafUsed olayları ve on-chain sayaçlar karşılaştırıldı.
+
+| Test | Beklenen | Gerçekleşen | Sonuç | Tx |
+|---|---|---|---|---|
+| A (hesap 3): her LeafUsed tam bir kez, nextLeaf = son leaf + 1 | nextLeaf=6, recoveryNextLeaf=1 | nextLeaf=6, recoveryNextLeaf=1, epoch=0, ana leaf'ler [1,2,3,4,5], kurtarma [], OpFailed=1 | GEÇTİ | eth_call |
+| B (hesap 4): her LeafUsed tam bir kez, nextLeaf = son leaf + 1 | nextLeaf=2, recoveryNextLeaf=1 | nextLeaf=2, recoveryNextLeaf=1, epoch=0, ana leaf'ler [1], kurtarma [], OpFailed=0 | GEÇTİ | eth_call |
+| C (hesap 5): her LeafUsed tam bir kez, nextLeaf = son leaf + 1 | nextLeaf=2, recoveryNextLeaf=1 | nextLeaf=2, recoveryNextLeaf=1, epoch=0, ana leaf'ler [1], kurtarma [], OpFailed=0 | GEÇTİ | eth_call |
+| D (hesap 6): her LeafUsed tam bir kez, nextLeaf = son leaf + 1 | nextLeaf=2, recoveryNextLeaf=1 | nextLeaf=2, recoveryNextLeaf=1, epoch=1, ana leaf'ler [1,2,1], kurtarma [], OpFailed=0 | GEÇTİ | eth_call |
+| E (hesap 7): her LeafUsed tam bir kez, nextLeaf = son leaf + 1 | nextLeaf=4, recoveryNextLeaf=1 | nextLeaf=4, recoveryNextLeaf=1, epoch=0, ana leaf'ler [1,2,3], kurtarma [], OpFailed=0 | GEÇTİ | eth_call |
+| F (hesap 8): her LeafUsed tam bir kez, nextLeaf = son leaf + 1 | nextLeaf=3, recoveryNextLeaf=2 | nextLeaf=3, recoveryNextLeaf=2, epoch=0, ana leaf'ler [1,2], kurtarma [1], OpFailed=0 | GEÇTİ | eth_call |
+| G (hesap 10): her LeafUsed tam bir kez, nextLeaf = son leaf + 1 | nextLeaf=4, recoveryNextLeaf=1 | nextLeaf=4, recoveryNextLeaf=1, epoch=0, ana leaf'ler [1,2,3], kurtarma [], OpFailed=1 | GEÇTİ | eth_call |
+| H (hesap 9): her LeafUsed tam bir kez, nextLeaf = son leaf + 1 | nextLeaf=1, recoveryNextLeaf=1 | nextLeaf=1, recoveryNextLeaf=1, epoch=0, ana leaf'ler [], kurtarma [], OpFailed=0 | GEÇTİ | eth_call |
+| Hazine (hesap 1): her LeafUsed tam bir kez, nextLeaf = son leaf + 1 | nextLeaf=1, recoveryNextLeaf=0 | nextLeaf=1, recoveryNextLeaf=0, epoch=0, ana leaf'ler [0], kurtarma [], OpFailed=0 | GEÇTİ | eth_call |
 
 ## Muhasebe değişmezi — GEÇTİ
 
-Her ana adımdan sonra: hesap bakiyeleri toplamı == totalBalances == vault'un ETH bakiyesi.
+Ana adımlardan sonra: tüm hesap bakiyeleri toplamı == totalBalances == vault'un ETH bakiyesi.
 
 | Test | Beklenen | Gerçekleşen | Sonuç | Tx |
 |---|---|---|---|---|
-| Toplam bakiye tutarlılığı (mint) | sum(balance) == totalBalances == vault ETH | sum=12600000000000000 total=12600000000000000 held=12600000000000000 | GEÇTİ | eth_call |
-| Toplam bakiye tutarlılığı (buy) | sum(balance) == totalBalances == vault ETH | sum=13600000000000000 total=13600000000000000 held=13600000000000000 | GEÇTİ | eth_call |
-| Toplam bakiye tutarlılığı (withdraw) | sum(balance) == totalBalances == vault ETH | sum=13130000000000000 total=13130000000000000 held=13130000000000000 | GEÇTİ | eth_call |
-| Toplam bakiye tutarlılığı (treasury) | sum(balance) == totalBalances == vault ETH | sum=12130000000000000 total=12130000000000000 held=12130000000000000 | GEÇTİ | eth_call |
+| Bakiye tutarlılığı (mint) | sum(balance) == totalBalances == vault ETH | sum=11200000000000000 total=11200000000000000 held=11200000000000000 | GEÇTİ | eth_call |
+| Bakiye tutarlılığı (buy) | sum(balance) == totalBalances == vault ETH | sum=11700000000000000 total=11700000000000000 held=11700000000000000 | GEÇTİ | eth_call |
+| Bakiye tutarlılığı (withdraw) | sum(balance) == totalBalances == vault ETH | sum=11230000000000000 total=11230000000000000 held=11230000000000000 | GEÇTİ | eth_call |
+| Bakiye tutarlılığı (app) | sum(balance) == totalBalances == vault ETH | sum=11230000000000000 total=11230000000000000 held=11230000000000000 | GEÇTİ | eth_call |
+| Bakiye tutarlılığı (treasury-before) | sum(balance) == totalBalances == vault ETH | sum=11230000000000000 total=11230000000000000 held=11230000000000000 | GEÇTİ | eth_call |
+| Bakiye tutarlılığı (treasury) | sum(balance) == totalBalances == vault ETH | sum=0 total=0 held=0 | GEÇTİ | eth_call |
+
+## 15. Son durum ve maliyet — GEÇTİ
+
+Cüzdanlar deployer'a süpürüldükten sonra net harcama ve yönetici durumu.
+
+| Test | Beklenen | Gerçekleşen | Sonuç | Tx |
+|---|---|---|---|---|
+| Son durum: fabrika admin rolüne dokunulmadı | admin=deployer, pendingAdmin=sahip cüzdanı, launchesOpen=false | admin=deployer, pendingAdmin=sahip cüzdanı, launchesOpen=false | GEÇTİ | eth_call |
+| Sahip cüzdanından gönderilen ya da ona giden test işlemi | yok | yok | GEÇTİ | eth_call |
+| Net harcama: başlangıç - son (deployer + 8 cüzdan + vault'taki test/hazine bakiyesi) + hazineden süpürülen dış gelir (1400000000000000 wei) | = toplam gas ücreti 210115600000000 wei, < 0.02 ETH | 210115600000000 wei | GEÇTİ | eth_call |
 
 ## Temizlik — —
 
@@ -408,43 +410,55 @@ Test cüzdanlarındaki artan ETH deployer'a geri gönderildi.
 
 İşlemler:
 
-- eth transfer `sweep-A-1796573959885` — başarılı — gas 21000 — [0x2de23688176abfd6c27043a0bc4ba17e3c31b4e9414e372b513831945eb308ac](https://explorer.testnet.chain.robinhood.com/tx/0x2de23688176abfd6c27043a0bc4ba17e3c31b4e9414e372b513831945eb308ac)
-- eth transfer `sweep-B-1796573961900` — başarılı — gas 21000 — [0x326c4ff215501797c1fc8e68f1829f535ebfcf3857c694c8d1884b62d7919718](https://explorer.testnet.chain.robinhood.com/tx/0x326c4ff215501797c1fc8e68f1829f535ebfcf3857c694c8d1884b62d7919718)
-- eth transfer `sweep-C-1796573963847` — başarılı — gas 21000 — [0xf61fcc14e50d8074d584e48a4c2f1ab8a14be6df3024575f4c14e0abeed56d2d](https://explorer.testnet.chain.robinhood.com/tx/0xf61fcc14e50d8074d584e48a4c2f1ab8a14be6df3024575f4c14e0abeed56d2d)
-- eth transfer `sweep-D-1796573965748` — başarılı — gas 21000 — [0xc951e0f31409bd87ed55eb1af015703c6cdd16a905520baa54020b995e0b6b3d](https://explorer.testnet.chain.robinhood.com/tx/0xc951e0f31409bd87ed55eb1af015703c6cdd16a905520baa54020b995e0b6b3d)
-- eth transfer `sweep-E-1796573967724` — başarılı — gas 21000 — [0x41dc2d985cd55e656d52650fa6a0f67212fae4bc8dd5331e1da1643b319020d2](https://explorer.testnet.chain.robinhood.com/tx/0x41dc2d985cd55e656d52650fa6a0f67212fae4bc8dd5331e1da1643b319020d2)
-- eth transfer `sweep-F-1796573969144` — başarılı — gas 21000 — [0xf9a1cceae748133f3877d8ed7aecdc48c0cb0239904e85ee47a96268593957b0](https://explorer.testnet.chain.robinhood.com/tx/0xf9a1cceae748133f3877d8ed7aecdc48c0cb0239904e85ee47a96268593957b0)
+- eth transfer `sweep-A-1` — başarılı — gas 21000 — [0x8dd5a870ba2a29af15a3a9cfc63b5b14fd9507a3ba47231100d7e7f68e7b7f9c](https://explorer.testnet.chain.robinhood.com/tx/0x8dd5a870ba2a29af15a3a9cfc63b5b14fd9507a3ba47231100d7e7f68e7b7f9c)
+- eth transfer `sweep-B-1` — başarılı — gas 21000 — [0x352b684bdb0535f5e927fa1c249674a62c32d789dafcd68280abcef5c62b7283](https://explorer.testnet.chain.robinhood.com/tx/0x352b684bdb0535f5e927fa1c249674a62c32d789dafcd68280abcef5c62b7283)
+- eth transfer `sweep-C-1` — başarılı — gas 21000 — [0x1f86f631e9f283548f76ad82a70a0f213c185282854e69c0ba0d9a1c4ea3228b](https://explorer.testnet.chain.robinhood.com/tx/0x1f86f631e9f283548f76ad82a70a0f213c185282854e69c0ba0d9a1c4ea3228b)
+- eth transfer `sweep-D-1` — başarılı — gas 21000 — [0x4c3ed1dfdaf2e349c8c29d7a0b22fa42ca53e79bf3dc1df287d1485cfdfb4fe5](https://explorer.testnet.chain.robinhood.com/tx/0x4c3ed1dfdaf2e349c8c29d7a0b22fa42ca53e79bf3dc1df287d1485cfdfb4fe5)
+- eth transfer `sweep-E-1` — başarılı — gas 21000 — [0xa6e491d9bc49915c44cbc2842b7f66ca5f0b55948096a31f2743d5faa69405dd](https://explorer.testnet.chain.robinhood.com/tx/0xa6e491d9bc49915c44cbc2842b7f66ca5f0b55948096a31f2743d5faa69405dd)
+- eth transfer `sweep-F-1` — başarılı — gas 21000 — [0xc9ca321b7da5dff3ad06db40fa9bde73dcc852f034b9e954c67b7430e8456215](https://explorer.testnet.chain.robinhood.com/tx/0xc9ca321b7da5dff3ad06db40fa9bde73dcc852f034b9e954c67b7430e8456215)
+- eth transfer `sweep-G-1` — başarılı — gas 21000 — [0x389bd2bfc93836e629b98a5ba4420055af7434012e5436bc333ece1c35d4de38](https://explorer.testnet.chain.robinhood.com/tx/0x389bd2bfc93836e629b98a5ba4420055af7434012e5436bc333ece1c35d4de38)
+- eth transfer `sweep-H-1` — başarılı — gas 21000 — [0x118291073e01cd8f2ad82d524f6f5d97786ebe01a1652330fb592530a78f0075](https://explorer.testnet.chain.robinhood.com/tx/0x118291073e01cd8f2ad82d524f6f5d97786ebe01a1652330fb592530a78f0075)
 
 ## Gas ve maliyet
 
-Gas fiyatı testte sabit 0.01 gwei idi. Arbitrum Nitro makbuzlarındaki `gasUsedForL1` alanı tüm işlemlerde 0 geldi (bu testnet L1 veri ücreti yansıtmıyor); bu yüzden L1 ücreti 0 olarak raporlanmıştır. Mainnet'te calldata'sı büyük olan işlemler (LMS imzası 2508 bayt, hesap açma ~5 KB) için L1 bileşeni baskın olacaktır.
+Gas fiyatı koşu boyunca 0.01 gwei idi. Makbuzlardaki `gasUsedForL1` alanı bu testnette 0 geliyor (L1 veri ücreti yansımıyor); mainnet'te calldata'sı büyük işlemlerde (imzalı op ~2.5 KB, hesap açma ~5 KB) L1 bileşeni eklenecektir.
 
-| İşlem tipi | Adet | Gas (min–maks) | Ortalama gas | gasUsedForL1 | Ortalama ücret (ETH) |
-|---|---|---|---|---|---|
-| ERC721 approve | 1 | 48752–48752 | 48752 | 0 | 0.00000048752 |
-| buy (revert) | 3 | 29177–47084 | 36617 | 0 | 0.000000366176666666 |
-| buy | 1 | 182869–182869 | 182869 | 0 | 0.00000182869 |
-| depositNFT | 1 | 149177–149177 | 149177 | 0 | 0.00000149177 |
-| eth transfer | 14 | 21000–21000 | 21000 | 0 | 0.00000021 |
-| execute (revert) | 3 | 125040–125130 | 125100 | 0 | 0.000001251 |
-| execute Cancel | 2 | 344705–344727 | 344716 | 0 | 0.00000344716 |
-| execute CancelRecovery | 2 | 325351–329524 | 327437 | 0 | 0.000003274375 |
-| execute List (F cüzdanından) | 1 | 470208–470208 | 470208 | 0 | 0.00000470208 |
-| execute List | 8 | 457667–503910 | 482655 | 0 | 0.0000048265575 |
-| execute RotateKey | 1 | 688973–688973 | 688973 | 0 | 0.00000688973 |
-| execute SetCosigner | 1 | 379320–379320 | 379320 | 0 | 0.0000037932 |
-| execute TransferNft | 2 | 423289–431361 | 427325 | 0 | 0.00000427325 |
-| execute UnvaultNft | 1 | 425206–425206 | 425206 | 0 | 0.00000425206 |
-| execute WithdrawEth (hazine) | 1 | 359673–359673 | 359673 | 0 | 0.00000359673 |
-| execute WithdrawEth | 1 | 351289–351289 | 351289 | 0 | 0.00000351289 |
-| mint (revert) | 1 | 28430–28430 | 28430 | 0 | 0.0000002843 |
-| mint x1 | 1 | 255164–255164 | 255164 | 0 | 0.00000255164 |
-| mint x2 | 1 | 393458–393458 | 393458 | 0 | 0.00000393458 |
-| mint x3 | 2 | 531753–600153 | 565953 | 0 | 0.00000565953 |
-| openAccount (revert) | 1 | 620645–620645 | 620645 | 0 | 0.00000620645 |
-| openAccount | 6 | 814196–856082 | 830932 | 0 | 0.00000830932 |
-| recordMint (revert) | 1 | 32440–32440 | 32440 | 0 | 0.0000003244 |
-| setCreatorAllowed (revert) | 1 | 24183–24183 | 24183 | 0 | 0.00000024183 |
-| startRecovery | 2 | 715038–723492 | 719265 | 0 | 0.00000719265 |
+| İşlem tipi | Adet | Gas (min–maks) | Ortalama gas | Ortalama ücret (ETH) |
+|---|---|---|---|---|
+| ERC721 approve | 1 | 48746–48746 | 48746 | 0.00000048746 |
+| acceptCosigner (revert) | 1 | 31215–31215 | 31215 | 0.00000031215 |
+| acceptCosigner | 1 | 81042–81042 | 81042 | 0.00000081042 |
+| app: depositETH | 1 | 55833–55833 | 55833 | 0.00000055833 |
+| app: execute | 3 | 334836–352575 | 345464 | 0.000003454646666666 |
+| app: openAccount | 1 | 839223–839223 | 839223 | 0.00000839223 |
+| buy (revert) | 2 | 33570–47061 | 40315 | 0.000000403155 |
+| buy | 1 | 182768–182768 | 182768 | 0.00000182768 |
+| depositNFT | 1 | 149238–149238 | 149238 | 0.00000149238 |
+| eth transfer | 16 | 21000–21000 | 21000 | 0.00000021 |
+| execute (revert) | 8 | 124980–338164 | 176977 | 0.00000176977 |
+| execute Cancel | 1 | 342426–342426 | 342426 | 0.00000342426 |
+| execute CancelRecovery | 1 | 335514–335514 | 335514 | 0.00000335514 |
+| execute List (H cüzdanından) | 1 | 472121–472121 | 472121 | 0.00000472121 |
+| execute List (OpFailed) | 1 | 353602–353602 | 353602 | 0.00000353602 |
+| execute List | 5 | 455299–493172 | 479534 | 0.000004795344 |
+| execute RotateKey | 1 | 711912–711912 | 711912 | 0.00000711912 |
+| execute RotateRecovery | 1 | 646807–646807 | 646807 | 0.00000646807 |
+| execute SetCosigner (öneri) | 1 | 353654–353654 | 353654 | 0.00000353654 |
+| execute TransferNft | 1 | 437808–437808 | 437808 | 0.00000437808 |
+| execute UnvaultNft | 1 | 439806–439806 | 439806 | 0.00000439806 |
+| execute WithdrawEth | 1 | 365142–365142 | 365142 | 0.00000365142 |
+| mint (revert) | 2 | 28453–30725 | 29589 | 0.00000029589 |
+| mint x1 | 2 | 312175–312175 | 312175 | 0.00000312175 |
+| mint x2 | 1 | 489168–489168 | 489168 | 0.00000489168 |
+| mint x3 | 1 | 544193–544193 | 544193 | 0.00000544193 |
+| openAccount (revert) | 1 | 620546–620546 | 620546 | 0.00000620546 |
+| openAccount | 7 | 805791–826752 | 814176 | 0.000008141764285714 |
+| reveal() | 1 | 143091–143091 | 143091 | 0.00000143091 |
+| setCreatorAllowed (revert) | 1 | 24116–24116 | 24116 | 0.00000024116 |
+| startRecovery (revert) | 1 | 632027–632027 | 632027 | 0.00000632027 |
+| startRecovery | 1 | 695366–695366 | 695366 | 0.00000695366 |
+| transferFrom (revert) | 1 | 23350–23350 | 23350 | 0.0000002335 |
+| treasury-ops withdraw (execute WithdrawEth) | 1 | 343570–343570 | 343570 | 0.0000034357 |
 
-Testteki tüm işlemlerin toplam gas ücreti: 0.00018805171 ETH (59 işlem).
+Toplam gas ücreti: **0.0002101156 ETH** (71 işlem).
+Net harcama (başlangıçtaki deployer + 8 cüzdan bakiyesi eksi sondaki bakiyeler ve vault'ta kalanlar; hazineden süpürülen, testten gelmeyen gelir hariç): **0.0002101156 ETH**. Deployer: 0.03961739582 → 0.04078644022 ETH.

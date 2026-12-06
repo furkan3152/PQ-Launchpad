@@ -846,7 +846,11 @@ async function s5CancelOpFailed() {
     await exec("cancel-Z", "5", "execute Cancel", "A", OpType.Cancel, enc.uint(l1));
     const L1 = await rv<{ active: boolean }>("getListing", [l1]);
     result("5-cancel", "5", `A listing #${l1}'i iptal eder`, "active=false, isListingValid=false, activeListing=0", `active=${L1.active}, valid=${await rv<boolean>("isListingValid", [l1])}, activeListing=${await rv<bigint>("activeListing", [GENESIS, Z])}`, !L1.active && !(await rv<boolean>("isListingValid", [l1])) && (await rv<bigint>("activeListing", [GENESIS, Z])) === 0n, ["list-Z", "cancel-Z"]);
-    await expectRevert("5-buy-cancelled", "5", "İptal edilmiş listing'i satın alma", "ListingInactive", { from: addr("E"), address: VAULT, fn: "buy", args: [l1, idOf("E")], value: parseEther("0.002") });
+  });
+  await step("5-buy-cancelled", async () => {
+    // eth_call only; sent "from" the deployer because it holds the 0.002 ETH value the node checks for.
+    const l1 = BigInt(st.vals["listZ.id"] as string);
+    await expectRevert("5-buy-cancelled", "5", "İptal edilmiş listing'i satın alma (eth_call, değer için gönderen deployer)", "ListingInactive", { from: deployer.address, address: VAULT, fn: "buy", args: [l1, idOf("E")], value: parseEther("0.002") });
   });
 }
 
@@ -1381,13 +1385,19 @@ async function finish() {
     const startW = st.vals["start.wallets"] as Record<string, string>;
     const start = big(st.vals["start.deployer"]) + Object.values(startW).reduce((s, v) => s + BigInt(v), 0n);
     const end = depEnd + (Object.values(walletsEnd) as string[]).reduce((s, v) => s + BigInt(v), 0n) + vaultLeft;
+    // The treasury sweep also moved treasury revenue that did not come from this test (mints by
+    // other users) to the deployer; count it out so the figure is this test's own spending.
+    const ours = PRICE * 7n + (LIST_PRICE * 600n) / 10_000n;
+    const external = big(st.vals["13.bal"] ?? "0") - ours;
+    st.vals["external.treasury"] = external.toString();
     st.vals["end.deployer"] = depEnd.toString();
     st.vals["end.wallets"] = walletsEnd;
     st.vals["end.vaultLeft"] = vaultLeft.toString();
-    st.vals["net.spent"] = (start - end).toString();
+    st.vals["net.spent"] = (start - end + external).toString();
     save();
     const fees = Object.values(st.txs).reduce((s, t) => s + BigInt(t.feeWei ?? "0"), 0n);
-    result("15-cost", "15", "Net harcama (deployer + 8 cüzdan + test hesaplarının/hazinenin vault bakiyesi, başlangıç - son)", `= toplam gas ücreti ${fees} wei, < 0.02 ETH`, `${start - end} wei`, start - end === fees && start - end < parseEther("0.02"));
+    const net = start - end + external;
+    result("15-cost", "15", `Net harcama: başlangıç - son (deployer + 8 cüzdan + vault'taki test/hazine bakiyesi) + hazineden süpürülen dış gelir (${external} wei)`, `= toplam gas ücreti ${fees} wei, < 0.02 ETH`, `${net} wei`, net === fees && net < parseEther("0.02"));
     const [admin, pending, open] = await Promise.all([
       rv<Address>("admin", [], FACTORY, FABI),
       rv<Address>("pendingAdmin", [], FACTORY, FABI),
@@ -1413,7 +1423,7 @@ const SCENARIOS: [string, string, string][] = [
   ["8", "8. Anahtar rotasyonu listing'leri öldürür", "D listeler, sonra RotateKey (keyPopDigest kanıtı). Eski listing ölür, satın alma reddedilir, eski anahtar reddedilir, yeni anahtar çalışır."],
   ["9", "9. Cosigner: öneri + kabul", "E, H cüzdanını önerir (SET_COSIGNER), H acceptCosigner ile kabul eder. Kabulden önce H op gönderemez, başka cüzdan kabul edemez; kabulden sonra eski listing ölür, eski cüzdan reddedilir."],
   ["10", "10. Kurtarma anahtarı rotasyonu ve recovery", "F kurtarma anahtarını ROTATE_RECOVERY ile değiştirir. Eski kurtarma anahtarı reddedilir; yeni anahtarla recovery başlar (B gönderir), ana anahtar iptal eder. RECOVERY_DELAY 3 gün olduğu için finalize bu koşuda test edilemedi."],
-  ["11", "11. Uygulama kodu (G hesabı)", "G'nin bütün işlemleri app/src/lib/session.ts fonksiyonlarıyla yapıldı (Web Worker ve localStorage yerine süreç içi karşılıkları). Bakiyeden fazla çekim OpFailed ile leaf yakar; istemci o leaf'i tekrar kullanmayı reddeder."],
+  ["11", "11. Uygulama kodu (G hesabı)", "G'nin bütün işlemleri app/src/lib/session.ts fonksiyonlarıyla yapıldı (Web Worker, localStorage, import.meta.env ve /deployments fetch'i yerine süreç içi karşılıkları; uygulama dosyalarında değişiklik yok). Uygulama, başarısız olacak bir op'u imzalamadan önce reddeder (preflight). OpFailed'e uygulama üzerinden ancak yarışla (iki sekme, aynı anda iki çekim) ulaşılır: ikinci çekim leaf'i yakar, istemci o leaf'i tekrar kullanmayı reddeder."],
   ["12", "12. Uygulamanın okuma yolları", "app/src/lib/session.ts, market.ts ve home.ts okuma fonksiyonlarının sonuçları doğrudan sözleşme okumalarıyla karşılaştırıldı."],
   ["13", "13. Hazine geliri ve süpürme", "Hazine (hesap 1) gelirinin tamamı scripts/treasury-ops.ts ile deployer'a çekildi (sahip cüzdanına değil)."],
   ["14", "14. Leaf muhasebesi", "Her hesap için LeafUsed olayları ve on-chain sayaçlar karşılaştırıldı."],
@@ -1493,7 +1503,7 @@ function report(extra: string) {
   const total = Object.values(st.txs).reduce((a, t) => a + BigInt(t.feeWei ?? "0"), 0n);
   L.push(`Toplam gas ücreti: **${eth(total)} ETH** (${Object.keys(st.txs).length} işlem).`);
   if (st.vals["net.spent"]) {
-    L.push(`Net harcama (başlangıçtaki deployer + 8 cüzdan bakiyesi eksi sondaki bakiyeler ve vault'ta kalanlar): **${eth(big(st.vals["net.spent"]))} ETH**. Deployer: ${eth(big(st.vals["start.deployer"]))} → ${eth(big(st.vals["end.deployer"]))} ETH.`);
+    L.push(`Net harcama (başlangıçtaki deployer + 8 cüzdan bakiyesi eksi sondaki bakiyeler ve vault'ta kalanlar; hazineden süpürülen, testten gelmeyen gelir hariç): **${eth(big(st.vals["net.spent"]))} ETH**. Deployer: ${eth(big(st.vals["start.deployer"]))} → ${eth(big(st.vals["end.deployer"]))} ETH.`);
   }
   L.push("");
   return L.join("\n");
