@@ -107,6 +107,14 @@ if (chainId === 31337n || process.env.DEPLOY_GENESIS === "1") {
   console.log(`Genesis collection ${address} sealed with ${genesis.categories.length} trait categories`);
 }
 
+// Launching starts closed: only the deployer (the team) and creators it allowlists can
+// launch, so Genesis mints first. Open it later from the app's admin page, or here with
+// OPEN_LAUNCHES=1 (irreversible).
+if (process.env.OPEN_LAUNCHES === "1") {
+  await publicClient.waitForTransactionReceipt({ hash: await factory.write.openLaunches() });
+  console.log("Launches opened to everyone");
+}
+
 const out = {
   chainId: Number(chainId),
   vault: vault.address,

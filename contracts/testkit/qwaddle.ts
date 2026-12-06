@@ -70,7 +70,8 @@ export const PRIMARY_FEE_BPS = 250n;
 export const ACCOUNT_CAP = 10n ** 18n * 50n;
 export const TVL_CAP = 10n ** 18n * 1000n;
 
-export async function deploy() {
+/** Deploys the stack. Launching is opened by default so tests can use any creator. */
+export async function deploy(opts: { launchesOpen?: boolean } = {}) {
   const conn = await network.create();
   const { viem } = conn;
   const publicClient = await viem.getPublicClient();
@@ -92,5 +93,6 @@ export async function deploy() {
     pubHex(key("treasury", KeyPurpose.Recovery)),
   ]);
   if (vault.address.toLowerCase() !== predicted.toLowerCase()) throw new Error("vault address mismatch");
+  if (opts.launchesOpen ?? true) await factory.write.openLaunches();
   return { ...conn, viem, publicClient, wallets, factory, vault, renderer };
 }
