@@ -89,9 +89,13 @@ Kurtarma (kurtarma anahtarıyla imzalı, cosigner gerekmez):
 - `startRecovery(accountId, newCosigner, newMainPub, newMainPop, recoverySig)` → `readyAt = now + RECOVERY_DELAY`. Yaprak numarası imzanın kendisinden okunur. Herkes gönderebilir (cüzdan kayıpsa da çalışır).
 - `finalizeRecovery(accountId)` → süre dolunca (herkes çağırabilir) cosigner ve ana anahtar değişir, `keyEpoch++`, `listingGen++` ile eski anahtarla açılmış tüm ilanlar geçersiz olur.
 
-### 5.3 `QwaddleFactory` ve `QwaddleCollection`
-- `createCollection(name, symbol, baseURI, maxSupply, price, maxPerWallet, startTime, endTime, royaltyBps, creatorAccountId)` → yeni değiştirilemez ERC-721 (OpenZeppelin tabanlı).
-- `mint(quantity, toAccountId)` payable — NFT vault'a mint edilir ve `toAccountId` hesabına yazılır. Gelir: platform payı `treasuryAccountId`'ye, kalanı creator'ın PQ hesabına.
+### 5.3 `QwaddleFactory`, `QwaddleCollection`, `QwaddleRenderer`
+- `createCollection(Config)` → yeni değiştirilemez ERC-721. `Config`: name (1-64), symbol (1-16), description (0-1000), baseURI, maxSupply, price, maxPerWallet, startTime, endTime, royaltyBps, creatorAccountId. Metinler yalnızca yazdırılabilir ASCII, `"` ve `\` yok (JSON'a olduğu gibi gömülür). `msg.sender`, `creatorAccountId` hesabının cosigner'ı olmalı.
+- **URI modu** (baseURI dolu): `tokenURI = baseURI + id`. Baştan mühürlü.
+- **Zincir üstü trait modu** (baseURI boş): yaratıcı `setPalette(rgb)` (1-255 renk, bir kez), `addCategory(name)` (en fazla 16), `addTraits(category, names, weights, layers)` (kategori başına en fazla 64; ağırlık 1-10.000; isim 1-32 karakter) çağırır, sonra `seal()`. Katman: 32x32, RLE (adet 1-255, renk indeksi; 0 = şeffaf), SSTORE2 ile saklanır, `PixelLayers.validate` ile tam 1024 piksel ve geçerli renk kontrol edilir. Mühürden önce mint yok, mühürden sonra değişiklik yok.
+- `mint(quantity, toAccountId)` payable — NFT vault'a mint edilir ve `toAccountId` hesabına yazılır. Trait modunda her token için `seedOf[id]` sabitlenir; `traitsOf(id)` ağırlıklı seçimi tohumdan hesaplar. Gelir: platform payı hazineye, kalanı creator'ın PQ hesabına.
+- `QwaddleRenderer` durumsuz: katmanları birleştirip yatay aynı renk dizilerini `<rect>` olarak yazan SVG ve base64 JSON metadata üretir (`tokenURI`, `imageOf`, `contractURI`). Sıcak yol assembly ile yazıldı; en kötü durum ~5,5M gaz (view).
+- Bilinen sınır: rastgelelik önceki blok hash'i + prevrandao + mint eden adresten gelir; mint eden işlemi geri çevirerek kendi trait'ini etkileyebilir.
 
 ## 6. Ne PQ, ne klasik
 

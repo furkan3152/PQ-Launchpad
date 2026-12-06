@@ -755,3 +755,12 @@ Diyebiliriz: "Kasadaki NFT'ler ve gelirler yalnızca NIST SP 800-208 LMS (hash t
 
 **15. Kurtarma bekleme süresi neden var?**
 Kurtarma kiti çalınırsa saldırgan hesabı ele geçirmeye çalışabilir. Bekleme süresi, gerçek sahibe `CANCEL_RECOVERY` ile (ana anahtar + cüzdan) durdurma fırsatı verir. Bu yüzden kullanıcıların hesaplarını düzenli kontrol etmesi ve ana anahtarla cüzdanı ayrı ayrı güvende tutması önemlidir.
+
+## Güncelleme: marketplace arayüzü ve zincir üstü trait'ler
+
+- Arayüz artık bir marketplace düzeninde: Explore (öne çıkan, "Minting now", koleksiyon tablosu), koleksiyon sayfası (trait filtreleri, sıralama, Activity), item sayfası (trait'ler ve çıkma şansları, al/sat/gönder/unvault), Create stüdyosu ve Vault. Cüzdan bağlamadan gezilebiliyor.
+- Kullanıcılar ilk günden kendi koleksiyonlarını çıkarabiliyor: PNG yükleyerek ya da yerleşik piksel editörüyle 32x32 trait katmanları hazırlayıp ağırlık veriyor, önizliyor ve tek akışta yayınlıyor. Sanat ve metadata kontratta, `seal()` sonrası değişmiyor.
+- Yeni kontratlar: `PixelLayers` (RLE doğrulama + SSTORE2) ve `QwaddleRenderer` (zincir üstü SVG + JSON). `QwaddleCollection` iki modlu (URI / trait).
+- İlk koleksiyon Qwaddle Genesis: 10 katman, 104 trait (`brand/genesis/`).
+- Logo "Ice Hole" oldu; X kapağı, profil fotoğrafı, bio ve iki yeni animasyon (`colony`, `build`) `brand/` altında.
+- Genel tanıtım: [`qwaddle-genel-tanitim.md`](qwaddle-genel-tanitim.md).

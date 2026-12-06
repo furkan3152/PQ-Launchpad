@@ -1,6 +1,8 @@
 # Qwaddle
 
-Robinhood Chain üzerinde NFT launchpad + marketplace. NFT'ler ve satış gelirleri, hash tabanlı post-kuantum imza (LMS, RFC 8554 / NIST SP 800-208) ile korunan bir kasada (vault) tutulur. Beta sürümünde her işlem LMS imzası **ve** hesaba bağlı cüzdanı birlikte ister.
+![Qwaddle](brand/logo/x-banner-1500x500.png)
+
+Robinhood Chain üzerinde NFT launchpad + marketplace. Herkes kendi koleksiyonunu (32x32 piksel trait'ler, tamamen zincirde) ilk günden çıkarabilir. NFT'ler ve satış gelirleri, hash tabanlı post-kuantum imza (LMS, RFC 8554 / NIST SP 800-208) ile korunan bir kasada (vault) tutulur. Beta sürümünde her işlem LMS imzası **ve** hesaba bağlı cüzdanı birlikte ister.
 
 > Denetlenmemiş beta. Zincir, normal cüzdanlar ve kasa dışına çıkan varlıklar klasik kriptografiyle korunur.
 
@@ -9,9 +11,9 @@ Robinhood Chain üzerinde NFT launchpad + marketplace. NFT'ler ve satış gelirl
 | Klasör | İçerik |
 |---|---|
 | `packages/pq-signer` | LMS imzalayıcı/doğrulayıcı (TypeScript), anahtar türetme, işlem özeti (digest), çevrimdışı `keygen` |
-| `contracts` | `LMSVerifier`, `QwaddleVault`, `QwaddleFactory`, `QwaddleCollection` (Solidity 0.8.28, Hardhat 3) |
-| `app` | Piksel arayüz (Vite + React + viem). PQ anahtarı tarayıcıda, Web Worker içinde |
-| `brand` | Maskot Qelvin, logo, X animasyonları ve paylaşım metinleri |
+| `contracts` | `LMSVerifier`, `QwaddleVault`, `QwaddleFactory`, `QwaddleCollection`, `QwaddleRenderer`, `PixelLayers` (Solidity 0.8.28, Hardhat 3) |
+| `app` | Marketplace arayüzü (Vite + React + viem): Explore, koleksiyon, item, Create stüdyosu, Vault. PQ anahtarı tarayıcıda, Web Worker içinde |
+| `brand` | Logo, X görselleri ve animasyonları, Qwaddle Genesis trait'leri, maskot Qelvin |
 | `docs` | Araştırma, tasarım planı, MVP spesifikasyonu, ekip bilgilendirmesi |
 
 ## Testler
@@ -24,6 +26,7 @@ npm test          # imzalayıcı (RFC 8554 vektörleri) + kontratlar
 - İmzalayıcı, RFC 8554 Ek F test vektörlerini doğrular ve Test Case 2'nin H10/W4 ağacını özel anahtardan bayt bayt yeniden üretir.
 - Solidity doğrulayıcı aynı RFC vektörlerini zincir üzerinde doğrular ve TypeScript imzalayıcıyla diferansiyel test edilir.
 - Vault testleri: cosigner zorunluluğu, yaprak (one-time key) tekrarının reddi, PoP, tavanlar, yeniden giriş (reentrancy), satış/royalty muhasebesi, anahtar döndürme, kurtarma.
+- Trait testleri: yalnızca yaratıcı yükleyebilir, mühürden sonra değişmez, bozuk katman ve JSON'u bozan isimler reddedilir, ağırlıklı dağılım, zincir üstü metadata, en kötü durum render gazı.
 
 ## Yerelde çalıştırma
 
@@ -36,7 +39,7 @@ npm run deploy:local -w contracts     # app/public/deployments/31337.json yazar
 npm run dev -w app                    # http://localhost:5173
 ```
 
-Cüzdanda `http://127.0.0.1:8545` (chain id 31337) ağını ekleyin ve Hardhat'in test hesaplarından birini içe aktarın. Yerel dağıtım, hazineye (hesap #1) ait bir demo koleksiyon da oluşturur.
+Cüzdanda `http://127.0.0.1:8545` (chain id 31337) ağını ekleyin ve Hardhat'in test hesaplarından birini içe aktarın. Yerel dağıtım, Qwaddle Genesis koleksiyonunu `brand/genesis/traits.json`'dan oluşturur, trait'leri yükler ve mühürler. Arayüz cüzdansız da gezilebilir.
 
 ## Testnet dağıtımı
 
@@ -45,4 +48,6 @@ Cüzdanda `http://127.0.0.1:8545` (chain id 31337) ağını ekleyin ve Hardhat'i
 3. `hardhat.config.ts` içine ağı ekleyip `npx hardhat run scripts/deploy.ts --network <ağ>` çalıştırın.
 4. Arayüzü yayınlarken `vite.config.ts` içindeki Content-Security-Policy başlığını sunucuda da uygulayın.
 
-Ayrıntılar: [`docs/mvp-spesifikasyonu.md`](docs/mvp-spesifikasyonu.md) ve [`docs/ekip-bilgilendirme.md`](docs/ekip-bilgilendirme.md).
+Genesis'i testnet'te de oluşturmak için `DEPLOY_GENESIS=1` verin. Arayüzü testnet'e bağlamak için `VITE_CHAIN_ID` ve `VITE_RPC_URL`.
+
+Projenin tamamı: [`docs/qwaddle-genel-tanitim.md`](docs/qwaddle-genel-tanitim.md). Ayrıntılar: [`docs/mvp-spesifikasyonu.md`](docs/mvp-spesifikasyonu.md) ve [`docs/ekip-bilgilendirme.md`](docs/ekip-bilgilendirme.md).
