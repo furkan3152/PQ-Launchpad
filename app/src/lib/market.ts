@@ -371,7 +371,11 @@ export interface Stats {
 
 export function statsFor(address: Address, acts: Activity[], listings: Listing[]): Stats {
   const mine = listings.filter((l) => lc(l.collection) === lc(address));
-  const sales = acts.filter((a) => a.kind === "sale" && lc(a.collection) === lc(address)) as Extract<Activity, { kind: "sale" }>[];
+  // A sale where the buyer account is the seller account moves no value, so it is left
+  // out of volume and the sale count. Trades between accounts of one person cannot be told apart.
+  const sales = (acts.filter((a) => a.kind === "sale" && lc(a.collection) === lc(address)) as Extract<Activity, { kind: "sale" }>[]).filter(
+    (a) => a.account !== a.seller,
+  );
   return {
     floor: mine.length ? mine.reduce((m, l) => (l.price < m ? l.price : m), mine[0]!.price) : null,
     volume: sales.reduce((s, a) => s + a.price, 0n),

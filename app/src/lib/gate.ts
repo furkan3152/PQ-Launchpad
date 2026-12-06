@@ -120,7 +120,10 @@ export async function readGate(r: Reader, account?: Address | null): Promise<Gat
 
 const official = new Map<string, Promise<boolean>>();
 
-/** True for collections created by the admin (house collections). Cached: it never changes. */
+/**
+ * True for house collections: created by the admin for the house account (#1, the
+ * treasury), so their primary revenue goes to the treasury. Cached: it never changes.
+ */
 export function isOfficial(r: Reader, collection: Address): Promise<boolean> {
   const key = `${r.chainId}:${lc(collection)}`;
   let p = official.get(key);

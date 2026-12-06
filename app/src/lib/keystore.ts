@@ -19,6 +19,10 @@ export interface KeyFile {
   vault: string;
   accountId?: string;
   createdAt: number;
+  /** Highest one-time key index used per LMS key id (hex of I), copied in when downloaded. */
+  leaves?: Record<string, number>;
+  /** Digest each key's leaf 0 signed (proof of possession), copied in when downloaded. */
+  pops?: Record<string, string>;
 }
 
 const ITERATIONS = 600_000;
@@ -92,18 +96,65 @@ export function loadKeyFile(chainId: number, vault: string): KeyFile | null {
   return raw ? (JSON.parse(raw) as KeyFile) : null;
 }
 
+const historySlot = (chainId: number, vault: string) => `qwaddle:key-history:${chainId}:${vault.toLowerCase()}`;
+const HISTORY_MAX = 20;
+
+/**
+ * Saves the key file for its chain and vault. A different file already in that slot is
+ * kept in a history list first, so a later save (a new account, a recovery) never
+ * destroys the only copy of an older secret.
+ */
 export function saveKeyFile(file: KeyFile) {
-  localStorage.setItem(slot(file.chainId, file.vault), JSON.stringify(file));
+  const key = slot(file.chainId, file.vault);
+  const old = localStorage.getItem(key);
+  if (old) {
+    const prev = JSON.parse(old) as KeyFile;
+    if (prev.ct !== file.ct) {
+      const hist = keyFileHistory(file.chainId, file.vault).filter((f) => f.ct !== prev.ct);
+      hist.unshift(prev);
+      localStorage.setItem(historySlot(file.chainId, file.vault), JSON.stringify(hist.slice(0, HISTORY_MAX)));
+    }
+  }
+  localStorage.setItem(key, JSON.stringify(file));
+  // Ask the browser not to evict this origin's storage under pressure.
+  void navigator.storage?.persist?.().catch(() => undefined);
 }
 
+/** Key files replaced in this browser, newest first. */
+export function keyFileHistory(chainId: number, vault: string): KeyFile[] {
+  const raw = localStorage.getItem(historySlot(chainId, vault));
+  return raw ? (JSON.parse(raw) as KeyFile[]) : [];
+}
+
+/**
+ * Parses an imported key file. Its leaf records are merged into this browser's records
+ * with a margin (another device may have signed after the file was saved).
+ */
 export function parseKeyFile(text: string): KeyFile {
   const f = JSON.parse(text) as KeyFile;
   if (f.v !== 1 || f.kdf !== "PBKDF2-SHA256" || !f.ct || !f.salt || !f.iv) throw new Error("Not a Qwaddle key file");
+  for (const [id, used] of Object.entries(f.leaves ?? {})) {
+    if (/^[0-9a-f]{32}$/.test(id) && Number.isInteger(used)) markLeafUsed(id, used + NEW_DEVICE_GAP);
+  }
+  for (const [id, digest] of Object.entries(f.pops ?? {})) {
+    if (/^[0-9a-f]{32}$/.test(id) && /^[0-9a-f]{64}$/.test(digest) && localStorage.getItem(popSlot(id)) === null) {
+      localStorage.setItem(popSlot(id), digest);
+    }
+  }
   return f;
 }
 
+/** Downloads the key file with this browser's leaf records in it. */
 export function downloadKeyFile(file: KeyFile) {
-  const blob = new Blob([JSON.stringify(file, null, 2)], { type: "application/json" });
+  const leaves: Record<string, number> = {};
+  const pops: Record<string, string> = {};
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i) ?? "";
+    if (k.startsWith("qwaddle:leaf:")) leaves[k.slice(13)] = Number(localStorage.getItem(k));
+    else if (k.startsWith("qwaddle:pop:")) pops[k.slice(12)] = localStorage.getItem(k) ?? "";
+  }
+  const out: KeyFile = { ...file, leaves, pops };
+  const blob = new Blob([JSON.stringify(out, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = `qwaddle-key-${file.chainId}-${file.accountId ?? "new"}.json`;
@@ -116,21 +167,52 @@ export function downloadKeyFile(file: KeyFile) {
 // A one-time leaf must never sign two different messages. Before any signature leaves
 // the signer, the leaf is recorded here; the next signature uses
 // max(on-chain nextLeaf, highest recorded + 1). A failed or dropped transaction therefore
-// burns its leaf instead of risking reuse. The watermark is keyed by the LMS identifier
-// I, which is unique per key.
+// burns its leaf instead of risking reuse. The record is keyed by the LMS identifier I.
+//
+// The record lives in this browser and in downloaded key files. A key this browser has
+// no record for was used elsewhere (another device, cleared storage), where signatures
+// may exist that have not reached the chain yet, so the first leaf used here skips
+// NEW_DEVICE_GAP leaves past the on-chain counter. Pick, record and sign run under a
+// Web Lock per key so two tabs cannot pick the same leaf.
 
+export const NEW_DEVICE_GAP = 16;
 const leafSlot = (keyIdHex: string) => `qwaddle:leaf:${keyIdHex.toLowerCase()}`;
+const popSlot = (keyIdHex: string) => `qwaddle:pop:${keyIdHex.toLowerCase()}`;
 
 export function nextSafeLeaf(keyIdHex: string, onchainNext: number): number {
   const raw = localStorage.getItem(leafSlot(keyIdHex));
-  const used = raw === null ? -1 : Number(raw);
-  return Math.max(onchainNext, used + 1);
+  if (raw === null) return onchainNext + NEW_DEVICE_GAP;
+  return Math.max(onchainNext, Number(raw) + 1);
 }
 
 export function markLeafUsed(keyIdHex: string, leaf: number) {
   const raw = localStorage.getItem(leafSlot(keyIdHex));
   const used = raw === null ? -1 : Number(raw);
   if (leaf > used) localStorage.setItem(leafSlot(keyIdHex), String(leaf));
+}
+
+/** Records `leaf` (> 0) as used; throws if it or a later leaf was already recorded. */
+export function claimLeaf(keyIdHex: string, leaf: number) {
+  const raw = localStorage.getItem(leafSlot(keyIdHex));
+  if (raw !== null && leaf <= Number(raw)) throw new Error(`one-time key #${leaf} was already used`);
+  localStorage.setItem(leafSlot(keyIdHex), String(leaf));
+}
+
+/** Leaf 0 signs one proof only. Throws if it already signed a different digest. */
+export function checkPopDigest(keyIdHex: string, digestHex: string) {
+  const prev = localStorage.getItem(popSlot(keyIdHex));
+  if (prev !== null && prev !== digestHex.toLowerCase()) {
+    throw new Error("This key already signed a different proof (another wallet or recovery key). Use a new key.");
+  }
+  localStorage.setItem(popSlot(keyIdHex), digestHex.toLowerCase());
+  markLeafUsed(keyIdHex, 0);
+}
+
+/** Runs `fn` while holding a lock on the key's leaf record, across tabs when the browser supports it. */
+export async function withLeafLock<T>(keyIdHex: string, fn: () => Promise<T>): Promise<T> {
+  const locks = (navigator as Navigator & { locks?: LockManager }).locks;
+  if (!locks) return fn();
+  return locks.request(`qwaddle-leaf-${keyIdHex.toLowerCase()}`, fn) as Promise<T>;
 }
 
 /** Recovery secret shown to the user: 64 hex chars in groups of 4. */

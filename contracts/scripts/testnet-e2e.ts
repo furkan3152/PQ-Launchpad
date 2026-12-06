@@ -13,6 +13,12 @@
  * leaves this process, and signing a different digest with a recorded leaf throws.
  * Signatures that are meant to fail and never land use high "burn" leaves (>= 900) that
  * the normal sequence never reaches.
+ *
+ * NOTE: this script targets the previous contract version deployed at VAULT below
+ * (execute without a deadline, single-step SetCosigner, per-key proofs of possession,
+ * key trees not bound to the vault address). It does not run against the current
+ * contracts and has to be ported after the testnet redeploy; the scenarios it covers
+ * run locally in test/SecurityScenarios.ts and test/SecurityRegressions.ts.
  */
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";

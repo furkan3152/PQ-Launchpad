@@ -53,10 +53,10 @@ npm run seed:dev -w contracts         # yalnızca chain id 31337'de çalışır
 
 ## Testnet dağıtımı
 
-1. Hazine anahtarlarını çevrimdışı bir makinede üretin: `npm run keygen -w packages/pq-signer -- <chainId>`. İki gizli anahtarı ayrı ayrı, çevrimdışı saklayın. **Her dağıtım için yeni anahtar üretin:** LMS ağacı zincir ve epoch'a bağlı, kasa adresine değil; aynı hazine anahtarı iki kasada kullanılırsa aynı tek kullanımlık yaprak iki farklı mesajı imzalayabilir.
-2. `TREASURY_MAIN_PUB`, `TREASURY_RECOVERY_PUB` ve isteğe bağlı olarak `MARKET_FEE_BPS`, `PRIMARY_FEE_BPS`, `ACCOUNT_CAP_ETH`, `TVL_CAP_ETH`, `RECOVERY_DELAY_SECONDS` ortam değişkenlerini ayarlayın.
-3. `hardhat.config.ts` içine ağı ekleyip `npx hardhat run scripts/deploy.ts --network <ağ>` çalıştırın.
-4. Arayüzü yayınlarken `vite.config.ts` içindeki Content-Security-Policy başlığını sunucuda da uygulayın.
+1. Ağı `hardhat.config.ts` içine ekleyin ve `npx hardhat run scripts/deploy.ts --network <ağ>` komutunu hazine anahtarları olmadan bir kez çalıştırın. Betik durur ve kasanın alacağı adresi yazar (dağıtıcı cüzdanın nonce'una bağlıdır; arada bu cüzdandan işlem göndermeyin).
+2. Hazine anahtarlarını çevrimdışı bir makinede o adres için üretin: `npm run keygen -w packages/pq-signer -- <chainId> <kasaAdresi>`. Ağaç zincire, kasa adresine ve epoch'a bağlıdır, yani aynı sır her dağıtımda farklı bir ağaç verir. İki gizli anahtarı ayrı ayrı, çevrimdışı saklayın.
+3. `TREASURY_MAIN_PUB`, `TREASURY_RECOVERY_PUB`, `TREASURY_VAULT` (keygen çıktısındaki `vault`) ve isteğe bağlı olarak `MARKET_FEE_BPS`, `PRIMARY_FEE_BPS`, `ACCOUNT_CAP_ETH`, `TVL_CAP_ETH`, `RECOVERY_DELAY_SECONDS` ortam değişkenlerini ayarlayıp `deploy.ts`'i tekrar çalıştırın. `TREASURY_VAULT` dağıtılacak adresle eşleşmezse betik durur.
+4. Arayüzü yayınlarken `vercel.json` içindeki Content-Security-Policy başlığını sunucuda uygulayın. Üretim derlemesi aynı politikayı ayrıca bir `<meta>` etiketi olarak da içerir (`connect-src`, `VITE_RPC_URL`'den alınır).
 
 Genesis'i testnet'te de oluşturmak için `DEPLOY_GENESIS=1` verin. Arayüzü testnet'e bağlamak için `VITE_CHAIN_ID` ve `VITE_RPC_URL`.
 

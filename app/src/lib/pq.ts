@@ -1,5 +1,5 @@
-import { KeyPurpose, opDigest, popDigestMessage, type OpType } from "./digest";
-import { markLeafUsed, toHex } from "./keystore";
+import { KeyPurpose, keyPopMessage, opDigest, openPopMessage, type OpType } from "./digest";
+import { checkPopDigest, claimLeaf, toHex } from "./keystore";
 
 const worker = new Worker(new URL("./signer.worker.ts", import.meta.url), { type: "module" });
 let seq = 0;
@@ -29,7 +29,15 @@ export interface PqKey {
   keyId: string;
 }
 
-export async function loadKey(name: string, master: Uint8Array, purpose: KeyPurpose, chainId: number, epoch: number): Promise<PqKey> {
+/** Builds the tree for (`master`, `purpose`, chain, vault, `epoch`) in the worker. */
+export async function loadKey(
+  name: string,
+  master: Uint8Array,
+  purpose: KeyPurpose,
+  chainId: number,
+  vault: string,
+  epoch: number,
+): Promise<PqKey> {
   // The worker zeroes its copy; keep the caller's buffer intact.
   const pub = await call<Uint8Array>({
     op: "build",
@@ -37,35 +45,54 @@ export async function loadKey(name: string, master: Uint8Array, purpose: KeyPurp
     master: master.slice(),
     purpose,
     chainId: String(chainId),
+    vault,
     epoch: String(epoch),
   });
   return { name, pub, keyId: toHex(pub.subarray(8, 24)) };
 }
 
-export function dropKey(name?: string) {
-  return call<null>({ op: "drop", name });
+/** Drops one key, or every key except those named in `keep`. */
+export function dropKey(name?: string, keep: string[] = []) {
+  return call<null>({ op: "drop", name, keep });
 }
 
-/** Records the leaf as used BEFORE the signature exists, then signs. */
+/** Records the leaf as used BEFORE the signature exists, then signs. Leaf 0 is reserved for proofs. */
 async function signLeaf(key: PqKey, leaf: number, digest: Uint8Array): Promise<Uint8Array> {
-  markLeafUsed(key.keyId, leaf);
+  if (leaf === 0) checkPopDigest(key.keyId, toHex(digest));
+  else claimLeaf(key.keyId, leaf);
   return call<Uint8Array>({ op: "sign", name: key.name, leaf, digest });
 }
 
 export function signOp(
   key: PqKey,
-  ctx: { chainId: number; vault: string; accountId: bigint; keyEpoch: number; leaf: number; opType: OpType; opData: Uint8Array },
+  ctx: {
+    chainId: number;
+    vault: string;
+    accountId: bigint;
+    keyEpoch: number;
+    leaf: number;
+    opType: OpType;
+    deadline: bigint;
+    opData: Uint8Array;
+  },
 ) {
-  return signLeaf(
-    key,
-    ctx.leaf,
-    opDigest({ ...ctx, chainId: BigInt(ctx.chainId), keyEpoch: BigInt(ctx.keyEpoch) }),
-  );
+  if (ctx.leaf === 0) throw new Error("one-time key #0 is reserved for the proof of possession");
+  return signLeaf(key, ctx.leaf, opDigest({ ...ctx, chainId: BigInt(ctx.chainId), keyEpoch: BigInt(ctx.keyEpoch) }));
 }
 
-/** Proof of possession: leaf 0 over popDigest(pub, cosigner). Deterministic, so resending is safe. */
-export function signPop(key: PqKey, chainId: number, vault: string, cosigner: string) {
-  return signLeaf(key, 0, popDigestMessage(key.pub, cosigner, chainId, vault));
+/**
+ * Leaf-0 proofs for openAccount: the main and the recovery key both sign
+ * openPopDigest(main, recovery, cosigner). A key's leaf 0 signs only one such message;
+ * opening the same key with another recovery key or wallet is refused.
+ */
+export async function signOpenPops(main: PqKey, recovery: PqKey, chainId: number, vault: string, cosigner: string) {
+  const digest = openPopMessage(main.pub, recovery.pub, cosigner, chainId, vault);
+  return [await signLeaf(main, 0, digest), await signLeaf(recovery, 0, digest)] as const;
+}
+
+/** Leaf-0 proof for a key added to `accountId` by `opType` (RotateKey, StartRecovery, RotateRecovery). */
+export function signKeyPop(key: PqKey, accountId: bigint, opType: OpType, chainId: number, vault: string) {
+  return signLeaf(key, 0, keyPopMessage(key.pub, accountId, opType, chainId, vault));
 }
 
 export { KeyPurpose };

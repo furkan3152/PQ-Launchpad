@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { toHex, type Hex } from "viem";
 import { KeyPurpose } from "@qwaddle/pq-signer";
 
-import { deploy, key, pop, pubHex } from "../testkit/qwaddle.js";
+import { deploy, key, openPops, pubHex } from "../testkit/qwaddle.js";
 
 type Env = Awaited<ReturnType<typeof deploy>>;
 
@@ -33,7 +33,7 @@ async function setupCreator(env: Env) {
   const main = key("creator");
   const rec = key("creator", KeyPurpose.Recovery);
   await env.vault.write.openAccount(
-    [pubHex(main), pubHex(rec), pop(main, env.vault.address, w.account.address), pop(rec, env.vault.address, w.account.address)],
+    [pubHex(main), pubHex(rec), ...openPops(main, rec, env.vault.address, w.account.address)],
     { account: w.account },
   );
   return { w, id: await env.vault.read.accountCount() };
@@ -164,6 +164,7 @@ describe("On-chain trait collections", () => {
 
     for (let i = 0; i < 8; i++) await col.write.mint([20n, creator.id], as); // 160 tokens
     assert.equal(await env.vault.read.ownerAccount([col.address, 1n]), creator.id);
+    await env.networkHelpers.mine(2); // the last batch's target block must be in the past
 
     const counts = [0, 0];
     const hats = [0, 0];
@@ -208,6 +209,7 @@ describe("On-chain trait collections", () => {
     }
     await col.write.seal(as);
     await col.write.mint([1n, creator.id], as);
+    await env.networkHelpers.mine(2);
     const gas = await env.publicClient.estimateContractGas({
       address: col.address,
       abi: col.abi,

@@ -8,13 +8,14 @@
  * Env: RPC_URL, KEYS_DIR (default ~/.qwaddle-testnet). KEYS_DIR holds deployer.json
  * (the admin and treasury cosigner EOA) and treasury.json (LMS master secrets). Every
  * treasury leaf that is signed is recorded in KEYS_DIR/treasury-leaves.json before the
- * transaction is sent, and a leaf is never signed twice, even across deployments that
- * share the treasury key. Secrets are never printed.
+ * transaction is sent, and a leaf is never signed twice. Treasury trees are derived per
+ * vault address, so the record is kept per vault. Signed ops expire after 30 minutes.
+ * Secrets are never printed.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { createPublicClient, createWalletClient, encodeAbiParameters, http, isAddress, toHex, type Hex } from "viem";
+import { createPublicClient, createWalletClient, encodeAbiParameters, http, isAddress, parseEventLogs, toHex, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { KeyPurpose, OpType, buildTree, opDigest } from "@qwaddle/pq-signer";
 import { factoryAbi, vaultAbi } from "../../app/src/abi.generated.ts";
@@ -55,22 +56,32 @@ async function status() {
 
 async function withdraw(to: Hex, amountArg: string) {
   const t = read("treasury.json");
-  const key = buildTree(Uint8Array.from(Buffer.from(t.mainSecret.slice(2), "hex")), KeyPurpose.Main, chainId, 0n);
+  const key = buildTree(Uint8Array.from(Buffer.from(t.mainSecret.slice(2), "hex")), KeyPurpose.Main, chainId, dep.vault, 0n);
   if (toHex(key.publicKey()).toLowerCase() !== t.TREASURY_MAIN_PUB.toLowerCase()) throw new Error("treasury key mismatch");
   const acct = await pc.readContract({ address: dep.vault, abi: vaultAbi, functionName: "getAccount", args: [TREASURY] });
   if (acct.cosigner.toLowerCase() !== deployer.address.toLowerCase()) throw new Error("deployer is not the treasury cosigner");
   const amount = amountArg === "all" ? acct.balance : BigInt(amountArg);
   if (amount === 0n || amount > acct.balance) throw new Error(`bad amount; treasury holds ${acct.balance} wei`);
 
-  const used: number[] = existsSync(LEAVES_FILE) ? JSON.parse(readFileSync(LEAVES_FILE, "utf8")).used : [];
+  const record: Record<string, number[]> = existsSync(LEAVES_FILE) ? JSON.parse(readFileSync(LEAVES_FILE, "utf8")) : {};
+  const vaultKey = dep.vault.toLowerCase();
+  const used = record[vaultKey] ?? [];
   const leaf = Math.max(acct.nextLeaf, used.length ? Math.max(...used) + 1 : 0);
   if (leaf >= 1024) throw new Error("treasury key exhausted; rotate it");
-  writeFileSync(LEAVES_FILE, JSON.stringify({ used: [...used, leaf] }, null, 2), { mode: 0o600 });
+  record[vaultKey] = [...used, leaf];
+  writeFileSync(LEAVES_FILE, JSON.stringify(record, null, 2), { mode: 0o600 });
 
   const opData = encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [to, amount]);
-  const digest = opDigest({ chainId, vault: dep.vault, accountId: TREASURY, keyEpoch: BigInt(acct.keyEpoch), leaf, opType: OpType.WithdrawEth, opData: Buffer.from(opData.slice(2), "hex") });
+  const now = (await pc.getBlock({ blockTag: "latest" })).timestamp;
+  const deadline = now + 30n * 60n;
+  const digest = opDigest({ chainId, vault: dep.vault, accountId: TREASURY, keyEpoch: BigInt(acct.keyEpoch), leaf, opType: OpType.WithdrawEth, deadline, opData: Buffer.from(opData.slice(2), "hex") });
   const sig = toHex(key.sign(leaf, digest));
-  await send(wc.writeContract({ address: dep.vault, abi: vaultAbi, functionName: "execute", args: [TREASURY, OpType.WithdrawEth, opData, sig] }));
+  const hash = await wc.writeContract({ address: dep.vault, abi: vaultAbi, functionName: "execute", args: [TREASURY, OpType.WithdrawEth, opData, deadline, sig] });
+  const r = await pc.waitForTransactionReceipt({ hash });
+  if (r.status !== "success") throw new Error(`tx reverted: ${hash}`);
+  const failed = parseEventLogs({ abi: vaultAbi, eventName: "OpFailed", logs: r.logs });
+  if (failed.length) throw new Error(`withdrawal failed inside the vault (leaf ${leaf} is spent): ${failed[0]!.args.reason}`);
+  console.log("tx", hash);
   console.log(`withdrew ${amount} wei to ${to} with leaf ${leaf}`);
 }
 

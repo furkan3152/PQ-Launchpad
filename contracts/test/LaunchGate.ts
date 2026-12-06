@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { zeroAddress } from "viem";
 import { KeyPurpose } from "@qwaddle/pq-signer";
 
-import { deploy, key, pop, pubHex } from "../testkit/qwaddle.js";
+import { deploy, key, openPops, pubHex } from "../testkit/qwaddle.js";
 
 type Env = Awaited<ReturnType<typeof deploy>>;
 
@@ -12,7 +12,7 @@ async function account(env: Env, i: number, label: string) {
   const m = key(label);
   const r = key(label, KeyPurpose.Recovery);
   await env.vault.write.openAccount(
-    [pubHex(m), pubHex(r), pop(m, env.vault.address, w.account.address), pop(r, env.vault.address, w.account.address)],
+    [pubHex(m), pubHex(r), ...openPops(m, r, env.vault.address, w.account.address)],
     { account: w.account },
   );
   return { w, id: await env.vault.read.accountCount() };

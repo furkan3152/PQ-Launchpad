@@ -24,6 +24,19 @@ Test hesapları (her biri ayrı cüzdan ve ayrı rastgele LMS master'ları):
 
 Bu rapor **v2 dağıtımını** kapsar: rotasyon ve cosigner değişimi artık açık listing'leri öldürüyor, Genesis fiyatı 0.0014 ETH. v1 sonuçları için en alttaki "v1 koşusu" bölümüne bakın.
 
+> **Durum notu (güvenlik incelemesi sonrası):** Bu rapor eski kontrat sürümünün testnet koşusudur. Sonraki güvenlik incelemesi bu koşunun yakalamadığı sorunlar buldu ve kontratlar değişti; testnet yeniden dağıtılacak ve bu rapordaki adresler, işlem biçimleri ve bazı beklenen sonuçlar artık geçerli değil. Değişenler:
+> - İmza doğrulanınca yaprak harcanır; işlem gövdesi başarısız olursa `OpFailed` olayı çıkar, tx revert etmez. Aşağıdaki "status=reverted" beklentilerinin bir kısmı (imza doğrulandıktan sonra başarısız olan işlemler) yeni sürümde başarılı tx + `OpFailed` olur.
+> - `execute` ve `startRecovery` bir `deadline` alır; digest etiketi `QWADDLE_V2`.
+> - Hesap açma kanıtı ana anahtarı, kurtarma anahtarını ve cosigner'ı birlikte bağlar (`openPopDigest`); sonradan eklenen anahtarlar `keyPopDigest` kullanır. Anahtar kaydı tam açık anahtar üzerinden tutulur (`keyUsed`).
+> - `SET_COSIGNER` iki adımlıdır (`acceptCosigner`); `finalizeRecovery`'yi yalnızca yeni cosigner çağırabilir; kurtarma anahtarı `ROTATE_RECOVERY` ile değiştirilebilir.
+> - Anahtar türetmesi vault adresini içerir; hazine anahtarı her dağıtım için ayrı bir ağaçtır (bulgu 1).
+> - Tavanlar yalnızca `depositETH`'e uygulanır; TVL dolu olsa da satış ve mint çalışır (bulgu 2).
+> - `maxPerWallet` hem cüzdan hem alıcı hesap başına sayılır (bulgu 3); vault'a düz `transferFrom` reddedilir (bulgu 4).
+> - Trait'ler commit-reveal ile belirlenir: `traitsOf`/`tokenURI` mint'ten sonraki blok geçene kadar `NotRevealed` döner.
+> - Fabrika admini "resmi" işaretini yalnızca hazine hesabına (#1) ödeme yapan koleksiyonlara verir.
+>
+> "Sözleşme hatası bulunmadı" cümlesi yalnızca bu koşunun kapsadığı senaryolar için geçerliydi. Yerelde aynı senaryolar ve inceleme bulguları `contracts/test/SecurityScenarios.ts` ve `contracts/test/SecurityRegressions.ts` içinde test ediliyor.
+
 ## Yöntem
 
 - Test `contracts/scripts/testnet-e2e.ts` ile (viem + `@qwaddle/pq-signer`) gerçek zincirde koşturuldu. Her imza gerçek bir LMS (RFC 8554, H10/W4) imzasıdır; digest'ler chain id 46630 ve canlı v2 vault adresiyle üretildi.

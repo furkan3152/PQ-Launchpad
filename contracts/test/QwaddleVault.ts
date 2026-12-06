@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { parseEther, type Hex } from "viem";
+import { parseEther, toHex, type Hex } from "viem";
 import { KeyPurpose, OpType } from "@qwaddle/pq-signer";
 
-import { ACCOUNT_CAP, DAY, deploy, enc, key, pop, pubHex, signOp } from "../testkit/qwaddle.js";
+import { ACCOUNT_CAP, DAY, DL, deploy, enc, key, keyPop, openPop, openPops, opError, pubHex, signOp } from "../testkit/qwaddle.js";
 
 type Env = Awaited<ReturnType<typeof deploy>>;
 
@@ -13,24 +13,32 @@ async function openAccount(env: Env, wIndex: number, label: string) {
   const main = key(label);
   const rec = key(label, KeyPurpose.Recovery);
   const v = env.vault.address;
-  await env.vault.write.openAccount(
-    [pubHex(main), pubHex(rec), pop(main, v, w.account.address), pop(rec, v, w.account.address)],
-    { account: w.account },
-  );
+  await env.vault.write.openAccount([pubHex(main), pubHex(rec), ...openPops(main, rec, v, w.account.address)], {
+    account: w.account,
+  });
   const id = await env.vault.read.accountCount();
   return { id, w, main, rec, epoch: 0n, leaf: 1 };
 }
 
 type Acct = Awaited<ReturnType<typeof openAccount>>;
 
-/** Signs with the account's next leaf and sends execute() from its cosigner. */
-async function exec(env: Env, a: Acct, op: OpType, data: Hex, opts: { leaf?: number; from?: Acct["w"] } = {}) {
+/**
+ * Signs with the account's next leaf and sends execute() from its cosigner. Returns the
+ * error the op body reverted with (the leaf is spent either way), or null on success.
+ */
+async function tryExec(env: Env, a: Acct, op: OpType, data: Hex, opts: { leaf?: number; from?: Acct["w"] } = {}) {
   const leaf = opts.leaf ?? a.leaf;
   const sig = signOp(a.main, env.vault.address, a.id, a.epoch, leaf, op, data);
-  const tx = env.vault.write.execute([a.id, op, data, sig], { account: (opts.from ?? a.w).account });
-  await tx;
+  const hash = await env.vault.write.execute([a.id, op, data, DL, sig], { account: (opts.from ?? a.w).account });
+  const receipt = await env.publicClient.waitForTransactionReceipt({ hash });
   a.leaf = leaf + 1;
-  return sig;
+  return opError(env.vault.abi, receipt);
+}
+
+/** Like tryExec, but fails the test when the op body reverted. */
+async function exec(env: Env, a: Acct, op: OpType, data: Hex, opts: { leaf?: number; from?: Acct["w"] } = {}) {
+  const err = await tryExec(env, a, op, data, opts);
+  assert.equal(err, null, `op ${op} failed: ${err}`);
 }
 
 async function createCollection(env: Env, creator: Acct, overrides: Partial<Record<string, unknown>> = {}) {
@@ -83,11 +91,11 @@ describe("QwaddleVault", () => {
       const { revertWithCustomError } = env.viem.assertions;
 
       // Same keys cannot back a second account (they would share one-time leaves).
+      const bobRec = key("bob", KeyPurpose.Recovery);
       await revertWithCustomError(
-        env.vault.write.openAccount(
-          [pubHex(a.main), pubHex(key("bob", KeyPurpose.Recovery)), pop(a.main, v, bob.account.address), pop(key("bob", KeyPurpose.Recovery), v, bob.account.address)],
-          { account: bob.account },
-        ),
+        env.vault.write.openAccount([pubHex(a.main), pubHex(bobRec), ...openPops(a.main, bobRec, v, bob.account.address)], {
+          account: bob.account,
+        }),
         env.vault,
         "KeyAlreadyUsed",
       );
@@ -95,33 +103,35 @@ describe("QwaddleVault", () => {
       const m = key("bob");
       const r = key("bob", KeyPurpose.Recovery);
       await revertWithCustomError(
-        env.vault.write.openAccount([pubHex(m), pubHex(r), pop(m, v, a.w.account.address), pop(r, v, bob.account.address)], {
-          account: bob.account,
-        }),
+        env.vault.write.openAccount(
+          [pubHex(m), pubHex(r), openPop(m, m, r, v, a.w.account.address), openPop(r, m, r, v, bob.account.address)],
+          { account: bob.account },
+        ),
         env.vault,
         "BadSignature",
       );
       // Main and recovery must be different keys.
       await revertWithCustomError(
-        env.vault.write.openAccount([pubHex(m), pubHex(m), pop(m, v, bob.account.address), pop(m, v, bob.account.address)], {
+        env.vault.write.openAccount([pubHex(m), pubHex(m), ...openPops(m, m, v, bob.account.address)], {
           account: bob.account,
         }),
         env.vault,
         "KeyAlreadyUsed",
       );
       // PoP must use leaf 0.
-      const data = (pubHex(m) + bob.account.address.slice(2).toLowerCase()) as Hex;
-      const leaf1 = signOp(m, v, 0n, 0n, 1, OpType.Open, data);
+      const { openPopDigest } = await import("@qwaddle/pq-signer");
+      const leaf1 = toHex(
+        m.sign(1, openPopDigest({ chainId: 31337n, vault: v, mainPub: m.publicKey(), recoveryPub: r.publicKey(), cosigner: bob.account.address })),
+      );
       await revertWithCustomError(
-        env.vault.write.openAccount([pubHex(m), pubHex(r), leaf1, pop(r, v, bob.account.address)], { account: bob.account }),
+        env.vault.write.openAccount([pubHex(m), pubHex(r), leaf1, openPop(r, m, r, v, bob.account.address)], { account: bob.account }),
         env.vault,
         "BadLeaf",
       );
       // The original proofs still work: nothing was consumed by the failed attempts.
-      await env.vault.write.openAccount(
-        [pubHex(m), pubHex(r), pop(m, v, bob.account.address), pop(r, v, bob.account.address)],
-        { account: bob.account },
-      );
+      await env.vault.write.openAccount([pubHex(m), pubHex(r), ...openPops(m, r, v, bob.account.address)], {
+        account: bob.account,
+      });
     });
   });
 
@@ -137,47 +147,42 @@ describe("QwaddleVault", () => {
       const sig = signOp(a.main, env.vault.address, a.id, 0n, 1, OpType.WithdrawEth, data);
       // Valid LMS signature but wrong sender.
       await revertWithCustomError(
-        env.vault.write.execute([a.id, OpType.WithdrawEth, data, sig], { account: mallory.account }),
+        env.vault.write.execute([a.id, OpType.WithdrawEth, data, DL, sig], { account: mallory.account }),
         env.vault,
         "NotCosigner",
       );
       // Right sender, signature for different opData.
       const other = enc.withdraw(a.w.account.address, parseEther("2"));
       await revertWithCustomError(
-        env.vault.write.execute([a.id, OpType.WithdrawEth, other, sig], { account: a.w.account }),
+        env.vault.write.execute([a.id, OpType.WithdrawEth, other, DL, sig], { account: a.w.account }),
         env.vault,
         "BadSignature",
       );
       // Right sender, signature for a different op type.
       await revertWithCustomError(
-        env.vault.write.execute([a.id, OpType.UnvaultNft, data, sig], { account: a.w.account }),
+        env.vault.write.execute([a.id, OpType.UnvaultNft, data, DL, sig], { account: a.w.account }),
         env.vault,
         "BadSignature",
       );
 
       const before = await env.publicClient.getBalance({ address: mallory.account.address });
-      await env.vault.write.execute([a.id, OpType.WithdrawEth, data, sig], { account: a.w.account });
+      await env.vault.write.execute([a.id, OpType.WithdrawEth, data, DL, sig], { account: a.w.account });
       const after = await env.publicClient.getBalance({ address: mallory.account.address });
       assert.equal(after - before, parseEther("1"));
       assert.equal((await env.vault.read.getAccount([a.id])).balance, parseEther("1"));
 
       // Replay of the same signature is refused.
       await revertWithCustomError(
-        env.vault.write.execute([a.id, OpType.WithdrawEth, data, sig], { account: a.w.account }),
+        env.vault.write.execute([a.id, OpType.WithdrawEth, data, DL, sig], { account: a.w.account }),
         env.vault,
         "BadLeaf",
       );
-      // Overdraw is refused.
+      // Overdraw is refused; the leaf is spent anyway.
       a.leaf = 2;
       const tooMuch = enc.withdraw(a.w.account.address, parseEther("1.5"));
-      await revertWithCustomError(
-        env.vault.write.execute(
-          [a.id, OpType.WithdrawEth, tooMuch, signOp(a.main, env.vault.address, a.id, 0n, 2, OpType.WithdrawEth, tooMuch)],
-          { account: a.w.account },
-        ),
-        env.vault,
-        "InsufficientBalance",
-      );
+      assert.equal(await tryExec(env, a, OpType.WithdrawEth, tooMuch), "InsufficientBalance");
+      assert.equal((await env.vault.read.getAccount([a.id])).nextLeaf, 3);
+      assert.equal((await env.vault.read.getAccount([a.id])).balance, parseEther("1"));
       await checkAccounting(env);
     });
 
@@ -191,14 +196,14 @@ describe("QwaddleVault", () => {
       assert.equal((await env.vault.read.getAccount([a.id])).nextLeaf, 41);
       const old = signOp(a.main, env.vault.address, a.id, 0n, 39, OpType.WithdrawEth, d);
       await revertWithCustomError(
-        env.vault.write.execute([a.id, OpType.WithdrawEth, d, old], { account: a.w.account }),
+        env.vault.write.execute([a.id, OpType.WithdrawEth, d, DL, old], { account: a.w.account }),
         env.vault,
         "BadLeaf",
       );
       await exec(env, a, OpType.WithdrawEth, d, { leaf: 1023 });
       const after = signOp(a.main, env.vault.address, a.id, 0n, 1023, OpType.WithdrawEth, enc.withdraw(a.w.account.address, 2n));
       await revertWithCustomError(
-        env.vault.write.execute([a.id, OpType.WithdrawEth, enc.withdraw(a.w.account.address, 2n), after], {
+        env.vault.write.execute([a.id, OpType.WithdrawEth, enc.withdraw(a.w.account.address, 2n), DL, after], {
           account: a.w.account,
         }),
         env.vault,
@@ -309,14 +314,7 @@ describe("QwaddleVault", () => {
 
       // Only the holder can list.
       const listData = enc.list(col.address, 1n, parseEther("1"));
-      await revertWithCustomError(
-        env.vault.write.execute(
-          [buyer.id, OpType.List, listData, signOp(buyer.main, env.vault.address, buyer.id, 0n, 1, OpType.List, listData)],
-          { account: buyer.w.account },
-        ),
-        env.vault,
-        "NotHolder",
-      );
+      assert.equal(await tryExec(env, buyer, OpType.List, listData), "NotHolder");
       await exec(env, seller, OpType.List, listData);
       const listingId = await env.vault.read.listingCount();
       await revertWithCustomError(
@@ -391,14 +389,14 @@ describe("QwaddleVault", () => {
       const a = await openAccount(env, 1, "alice");
       await env.vault.write.depositETH([a.id], { value: parseEther("1") });
       const next = key("alice", KeyPurpose.Main, 1n);
-      await exec(env, a, OpType.RotateKey, enc.rotate(pubHex(next), pop(next, env.vault.address, a.w.account.address)));
+      await exec(env, a, OpType.RotateKey, enc.rotate(pubHex(next), keyPop(next, env.vault.address, a.id, OpType.RotateKey)));
       const acct = await env.vault.read.getAccount([a.id]);
       assert.equal(acct.keyEpoch, 1);
       assert.equal(acct.nextLeaf, 1);
 
       const d = enc.withdraw(a.w.account.address, 1n);
       await env.viem.assertions.revertWithCustomError(
-        env.vault.write.execute([a.id, OpType.WithdrawEth, d, signOp(a.main, env.vault.address, a.id, 1n, 5, OpType.WithdrawEth, d)], {
+        env.vault.write.execute([a.id, OpType.WithdrawEth, d, DL, signOp(a.main, env.vault.address, a.id, 1n, 5, OpType.WithdrawEth, d)], {
           account: a.w.account,
         }),
         env.vault,
@@ -410,15 +408,21 @@ describe("QwaddleVault", () => {
       await exec(env, a, OpType.WithdrawEth, d);
     });
 
-    it("moves the account to a new cosigner wallet", async () => {
+    it("moves the account to a new cosigner wallet once that wallet accepts", async () => {
       const env = await deploy();
       const a = await openAccount(env, 1, "alice");
       const newWallet = env.wallets[5]!;
+      const { revertWithCustomError } = env.viem.assertions;
       await exec(env, a, OpType.SetCosigner, enc.address(newWallet.account.address));
+      // Proposed only: the old wallet is still the cosigner and nobody else can accept.
+      assert.equal((await env.vault.read.cosignerOf([a.id])).toLowerCase(), a.w.account.address.toLowerCase());
+      await revertWithCustomError(env.vault.write.acceptCosigner([a.id], { account: env.wallets[6]!.account }), env.vault, "NotCosigner");
+      await env.vault.write.acceptCosigner([a.id], { account: newWallet.account });
+      assert.equal((await env.vault.read.cosignerOf([a.id])).toLowerCase(), newWallet.account.address.toLowerCase());
       await env.vault.write.depositETH([a.id], { value: 10n });
       const d = enc.withdraw(newWallet.account.address, 10n);
-      await env.viem.assertions.revertWithCustomError(
-        env.vault.write.execute([a.id, OpType.WithdrawEth, d, signOp(a.main, env.vault.address, a.id, 0n, a.leaf, OpType.WithdrawEth, d)], {
+      await revertWithCustomError(
+        env.vault.write.execute([a.id, OpType.WithdrawEth, d, DL, signOp(a.main, env.vault.address, a.id, 0n, a.leaf, OpType.WithdrawEth, d)], {
           account: a.w.account,
         }),
         env.vault,
@@ -437,7 +441,7 @@ describe("QwaddleVault", () => {
       await exec(env, a, OpType.List, enc.list(col.address, 1n, 1n));
       const first = await env.vault.read.listingCount();
       const next = key("alice", KeyPurpose.Main, 1n);
-      await exec(env, a, OpType.RotateKey, enc.rotate(pubHex(next), pop(next, env.vault.address, a.w.account.address)));
+      await exec(env, a, OpType.RotateKey, enc.rotate(pubHex(next), keyPop(next, env.vault.address, a.id, OpType.RotateKey)));
       assert.equal(await env.vault.read.isListingValid([first]), false);
       await env.viem.assertions.revertWithCustomError(
         env.vault.write.buy([first, creator.id], { value: 1n, account: creator.w.account }),
@@ -452,6 +456,8 @@ describe("QwaddleVault", () => {
       const second = await env.vault.read.listingCount();
       assert.equal(await env.vault.read.isListingValid([second]), true);
       await exec(env, a, OpType.SetCosigner, enc.address(env.wallets[5]!.account.address));
+      assert.equal(await env.vault.read.isListingValid([second]), true, "a proposal alone changes nothing");
+      await env.vault.write.acceptCosigner([a.id], { account: env.wallets[5]!.account });
       assert.equal(await env.vault.read.isListingValid([second]), false);
     });
 
@@ -469,21 +475,23 @@ describe("QwaddleVault", () => {
       const newPub = pubHex(newMain);
       const data = enc.recovery(newWallet.account.address, newPub);
       const recSig = signOp(a.rec, env.vault.address, a.id, 0n, 1, OpType.StartRecovery, data);
-      const popSig = pop(newMain, env.vault.address, newWallet.account.address);
+      const popSig = keyPop(newMain, env.vault.address, a.id, OpType.StartRecovery);
       // Anyone may submit it (the original wallet is lost).
-      await env.vault.write.startRecovery([a.id, newWallet.account.address, newPub, popSig, recSig], {
+      await env.vault.write.startRecovery([a.id, newWallet.account.address, newPub, popSig, DL, recSig], {
         account: env.wallets[7]!.account,
       });
       const { revertWithCustomError } = env.viem.assertions;
-      await revertWithCustomError(env.vault.write.finalizeRecovery([a.id]), env.vault, "RecoveryNotReady");
-      // The recovery signature cannot be replayed.
       await revertWithCustomError(
-        env.vault.write.startRecovery([a.id, newWallet.account.address, newPub, popSig, recSig]),
+        env.vault.write.finalizeRecovery([a.id], { account: newWallet.account }),
         env.vault,
-        "BadLeaf",
+        "RecoveryNotReady",
       );
+      // The recovery signature cannot be replayed (its key proof is already registered, too).
+      await assert.rejects(env.vault.write.startRecovery([a.id, newWallet.account.address, newPub, popSig, DL, recSig]));
       await env.networkHelpers.time.increase(Number(DAY));
-      await env.vault.write.finalizeRecovery([a.id]);
+      // Only the new cosigner can finalize: that is its consent.
+      await revertWithCustomError(env.vault.write.finalizeRecovery([a.id], { account: env.wallets[7]!.account }), env.vault, "NotCosigner");
+      await env.vault.write.finalizeRecovery([a.id], { account: newWallet.account });
 
       const acct = await env.vault.read.getAccount([a.id]);
       assert.equal(acct.cosigner.toLowerCase(), newWallet.account.address.toLowerCase());
@@ -506,14 +514,19 @@ describe("QwaddleVault", () => {
           a.id,
           thief.account.address,
           pubHex(thiefKey),
-          pop(thiefKey, env.vault.address, thief.account.address),
+          keyPop(thiefKey, env.vault.address, a.id, OpType.StartRecovery),
+          DL,
           signOp(a.rec, env.vault.address, a.id, 0n, 1, OpType.StartRecovery, data),
         ],
         { account: thief.account },
       );
       await exec(env, a, OpType.CancelRecovery, "0x");
       await env.networkHelpers.time.increase(Number(DAY) * 2);
-      await env.viem.assertions.revertWithCustomError(env.vault.write.finalizeRecovery([a.id]), env.vault, "NoRecovery");
+      await env.viem.assertions.revertWithCustomError(
+        env.vault.write.finalizeRecovery([a.id], { account: thief.account }),
+        env.vault,
+        "NoRecovery",
+      );
       assert.equal(
         (await env.vault.read.getAccount([a.id])).cosigner.toLowerCase(),
         a.w.account.address.toLowerCase(),
@@ -525,7 +538,7 @@ describe("QwaddleVault", () => {
     const env = await deploy();
     const { opDigest } = await import("@qwaddle/pq-signer");
     const data = enc.withdraw(env.wallets[1]!.account.address, 123n);
-    const onchain = await env.vault.read.opDigest([7n, 3, 42, OpType.WithdrawEth, data]);
+    const onchain = await env.vault.read.opDigest([7n, 3, 42, OpType.WithdrawEth, 1_900_000_000n, data]);
     const offchain = opDigest({
       chainId: 31337n,
       vault: env.vault.address,
@@ -533,8 +546,22 @@ describe("QwaddleVault", () => {
       keyEpoch: 3n,
       leaf: 42,
       opType: OpType.WithdrawEth,
+      deadline: 1_900_000_000n,
       opData: Buffer.from(data.slice(2), "hex"),
     });
     assert.equal(onchain, `0x${Buffer.from(offchain).toString("hex")}`);
+
+    const { keyPopDigest, openPopDigest } = await import("@qwaddle/pq-signer");
+    const m = key("digest-main");
+    const r = key("digest-rec", KeyPurpose.Recovery);
+    const cos = env.wallets[1]!.account.address;
+    assert.equal(
+      await env.vault.read.openPopDigest([pubHex(m), pubHex(r), cos]),
+      toHex(openPopDigest({ chainId: 31337n, vault: env.vault.address, mainPub: m.publicKey(), recoveryPub: r.publicKey(), cosigner: cos })),
+    );
+    assert.equal(
+      await env.vault.read.keyPopDigest([9n, OpType.RotateRecovery, pubHex(m)]),
+      toHex(keyPopDigest({ chainId: 31337n, vault: env.vault.address, accountId: 9n, opType: OpType.RotateRecovery, pub: m.publicKey() })),
+    );
   });
 });

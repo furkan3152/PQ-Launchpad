@@ -1,12 +1,13 @@
-import { KeyPurpose, OpType, opDigest } from "@qwaddle/pq-signer";
-import { fromHex } from "./keystore";
+import { KeyPurpose, OpType, keyPopDigest, openPopDigest, opDigest } from "@qwaddle/pq-signer";
 
 export { KeyPurpose, OpType, opDigest };
 
-/** Mirrors QwaddleVault.popDigest(pub, cosigner). */
-export function popDigestMessage(pub: Uint8Array, cosigner: string, chainId: number, vault: string): Uint8Array {
-  const data = new Uint8Array(pub.length + 20);
-  data.set(pub);
-  data.set(fromHex(cosigner), pub.length);
-  return opDigest({ chainId: BigInt(chainId), vault, accountId: 0n, keyEpoch: 0n, leaf: 0, opType: OpType.Open, opData: data });
+/** Mirrors QwaddleVault.openPopDigest(mainPub, recoveryPub, cosigner): both keys sign it with leaf 0. */
+export function openPopMessage(mainPub: Uint8Array, recoveryPub: Uint8Array, cosigner: string, chainId: number, vault: string): Uint8Array {
+  return openPopDigest({ chainId: BigInt(chainId), vault, mainPub, recoveryPub, cosigner });
+}
+
+/** Mirrors QwaddleVault.keyPopDigest(accountId, opType, pub): a key added to an account signs it with leaf 0. */
+export function keyPopMessage(pub: Uint8Array, accountId: bigint, opType: OpType, chainId: number, vault: string): Uint8Array {
+  return keyPopDigest({ chainId: BigInt(chainId), vault, accountId, opType, pub });
 }

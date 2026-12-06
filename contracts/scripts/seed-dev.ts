@@ -28,8 +28,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { network } from "hardhat";
-import { encodeAbiParameters, formatEther, hexToBytes, parseEther, toHex, type Hex } from "viem";
-import { KeyPurpose, OpType, buildTree, opDigest, type LmsPrivateKey } from "@qwaddle/pq-signer";
+import { encodeAbiParameters, formatEther, hexToBytes, parseEther, parseEventLogs, toHex, type Hex } from "viem";
+import { KeyPurpose, OpType, buildTree, openPopDigest, opDigest, type LmsPrivateKey } from "@qwaddle/pq-signer";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
@@ -63,26 +63,26 @@ const send = async (p: Promise<Hex>) => {
 
 type Seeded = { index: number; w: (typeof wallets)[number]; id: bigint; main: LmsPrivateKey };
 
-function sign(k: LmsPrivateKey, accountId: bigint, keyEpoch: bigint, leaf: number, opType: OpType, opData: Hex): Hex {
-  const digest = opDigest({ chainId, vault: dep.vault, accountId, keyEpoch, leaf, opType, opData: hexToBytes(opData) });
+function sign(k: LmsPrivateKey, accountId: bigint, keyEpoch: bigint, leaf: number, opType: OpType, opData: Hex, deadline: bigint): Hex {
+  const digest = opDigest({ chainId, vault: dep.vault, accountId, keyEpoch, leaf, opType, deadline, opData: hexToBytes(opData) });
   return toHex(k.sign(leaf, digest));
 }
 
-/** Leaf-0 proof of possession of `k`, bound to `cosigner`. */
-function pop(k: LmsPrivateKey, cosigner: Hex): Hex {
-  const data = (toHex(k.publicKey()) + cosigner.slice(2).toLowerCase()) as Hex;
-  return sign(k, 0n, 0n, 0, OpType.Open, data);
+/** Leaf-0 proof by `k` that it opens an account with `main`, `recovery` and `cosigner`. */
+function pop(k: LmsPrivateKey, main: LmsPrivateKey, recovery: LmsPrivateKey, cosigner: Hex): Hex {
+  const digest = openPopDigest({ chainId, vault: dep.vault, mainPub: main.publicKey(), recoveryPub: recovery.publicKey(), cosigner });
+  return toHex(k.sign(0, digest));
 }
 
 async function openAccount(index: number): Promise<Seeded> {
   const w = wallets[index]!;
   // Throwaway dev keys from a fixed per-wallet seed (deploy.ts uses 0x42 for the treasury).
   const master = new Uint8Array(32).fill(0x50 + index);
-  const main = buildTree(master, KeyPurpose.Main, chainId, 0n);
-  const recovery = buildTree(master, KeyPurpose.Recovery, chainId, 0n);
+  const main = buildTree(master, KeyPurpose.Main, chainId, dep.vault, 0n);
+  const recovery = buildTree(master, KeyPurpose.Recovery, chainId, dep.vault, 0n);
   await send(
     vault.write.openAccount(
-      [toHex(main.publicKey()), toHex(recovery.publicKey()), pop(main, w.account.address), pop(recovery, w.account.address)],
+      [toHex(main.publicKey()), toHex(recovery.publicKey()), pop(main, main, recovery, w.account.address), pop(recovery, main, recovery, w.account.address)],
       { account: w.account },
     ),
   );
@@ -95,8 +95,12 @@ async function openAccount(index: number): Promise<Seeded> {
 /** Signs `opType(opData)` with the account's next leaf and sends execute() from its cosigner. */
 async function exec(a: Seeded, opType: OpType, opData: Hex) {
   const acc = await vault.read.getAccount([a.id]);
-  const sig = sign(a.main, a.id, BigInt(acc.keyEpoch), acc.nextLeaf, opType, opData);
-  return send(vault.write.execute([a.id, opType, opData, sig], { account: a.w.account }));
+  const deadline = (await publicClient.getBlock()).timestamp + 1800n;
+  const sig = sign(a.main, a.id, BigInt(acc.keyEpoch), acc.nextLeaf, opType, opData, deadline);
+  const r = await send(vault.write.execute([a.id, opType, opData, deadline, sig], { account: a.w.account }));
+  const failed = parseEventLogs({ abi: vault.abi, eventName: "OpFailed", logs: r.logs });
+  if (failed.length) throw new Error(`op ${opType} failed inside the vault: ${failed[0]!.args.reason}`);
+  return r;
 }
 
 const listData = (collection: Hex, tokenId: bigint, price: bigint) =>

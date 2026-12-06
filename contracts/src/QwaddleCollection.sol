@@ -20,8 +20,21 @@ import {QwaddleRenderer} from "./QwaddleRenderer.sol";
  *   token's traits are drawn by weight from a seed fixed at mint, and its image and
  *   metadata are rendered on-chain.
  *
- * Trait draws use the previous block hash and the minter; a minter who reverts until
- * they get rare traits can bias their own draws. Documented limitation of the beta.
+ * Trait draws use commit and reveal. A mint records a commitment and a target block
+ * (the next block); the batch's seed is the hash of that later block's hash and the
+ * commitment, so nobody can see a draw inside the minting transaction and pick or revert
+ * on it. The seed can be read as soon as the target block is in the past; reveal(),
+ * which anyone may call and every mint runs for up to AUTO_REVEAL earlier batches,
+ * stores it. If nobody stores it within 256 blocks the block hash is gone; the next
+ * reveal() then moves the batch's target to the following block instead of using any
+ * value known at mint, so waiting gives the minter no draw it could compute in advance.
+ * The block hash comes from the chain's sequencer, which is trusted not to grind it.
+ *
+ * Setup rights before seal() follow the creator account's current cosigner, so an
+ * LMS-signed cosigner change also takes them away from a lost or compromised wallet.
+ *
+ * Tokens enter the vault only by minting or through QwaddleVault.depositNFT; a plain
+ * transfer to the vault reverts, because the vault could not credit it to any account.
  */
 contract QwaddleCollection is ERC721 {
     using Strings for uint256;
@@ -46,6 +59,12 @@ contract QwaddleCollection is ERC721 {
         address layer; // SSTORE2 pointer to the RLE layer
     }
 
+    struct Commit {
+        uint64 firstId;
+        uint64 targetBlock;
+        bytes32 entropy;
+    }
+
     struct Category {
         string name;
         uint32 totalWeight;
@@ -57,6 +76,7 @@ contract QwaddleCollection is ERC721 {
     uint256 public constant MAX_TRAITS = 64;
     uint256 public constant MAX_NAME = 32;
     uint256 public constant MAX_WEIGHT = 10_000;
+    uint256 public constant AUTO_REVEAL = 4;
 
     IQwaddleVault public immutable vault;
     QwaddleRenderer public immutable renderer;
@@ -79,12 +99,19 @@ contract QwaddleCollection is ERC721 {
 
     uint256 public totalMinted;
     mapping(address => uint256) public mintedBy;
-    mapping(uint256 => bytes32) public seedOf;
+    /// Tokens minted into each vault account; capped by maxPerWallet like mintedBy.
+    mapping(uint256 => uint256) public mintedTo;
+    Commit[] private _commits;
+    mapping(uint256 => bytes32) private _batchSeed;
+    /// Commits [0, revealedBatches) have their seed stored.
+    uint256 public revealedBatches;
     /// True once a token has ever left the vault, i.e. it was at some point held by a
     /// classical address and its history is no longer PQ-only.
     mapping(uint256 => bool) public everLeft;
 
     event TraitsSealed(uint256 categories);
+    event Revealed(uint256 indexed batch, uint256 firstId);
+    event RevealRetargeted(uint256 indexed batch, uint256 targetBlock);
 
     error MintClosed();
     error BadQuantity();
@@ -96,6 +123,8 @@ contract QwaddleCollection is ERC721 {
     error NotSealed();
     error BadText();
     error BadTraits();
+    error NotRevealed();
+    error NoDirectDeposit();
 
     constructor(IQwaddleVault vault_, QwaddleRenderer renderer_, address creator_, Config memory c)
         ERC721(c.name, c.symbol)
@@ -123,7 +152,7 @@ contract QwaddleCollection is ERC721 {
     // ------------------------------------------------------------ trait setup
 
     modifier setup() {
-        if (msg.sender != creator) revert NotCreator();
+        if (msg.sender != vault.cosignerOf(creatorAccountId)) revert NotCreator();
         if (sealed_) revert Sealed();
         _;
     }
@@ -181,18 +210,54 @@ contract QwaddleCollection is ERC721 {
         if (quantity == 0 || quantity > MAX_BATCH) revert BadQuantity();
         if (totalMinted + quantity > maxSupply) revert SoldOut();
         if (mintedBy[msg.sender] + quantity > maxPerWallet) revert WalletLimit();
+        if (mintedTo[toAccountId] + quantity > maxPerWallet) revert WalletLimit();
         if (msg.value != price * quantity) revert WrongPayment();
 
         uint256 first = totalMinted + 1;
         totalMinted += quantity;
         mintedBy[msg.sender] += quantity;
-        bytes32 entropy = keccak256(abi.encode(blockhash(block.number - 1), block.prevrandao, msg.sender));
+        mintedTo[toAccountId] += quantity;
+        if (onchainTraits) {
+            _reveal(AUTO_REVEAL);
+            _commits.push(
+                Commit({
+                    firstId: uint64(first),
+                    targetBlock: uint64(block.number + 1),
+                    entropy: keccak256(abi.encode(blockhash(block.number - 1), msg.sender, toAccountId, first))
+                })
+            );
+        }
         for (uint256 i = 0; i < quantity; ++i) {
-            uint256 id = first + i;
-            if (onchainTraits) seedOf[id] = keccak256(abi.encode(entropy, address(this), id));
-            _mint(address(vault), id);
+            _mint(address(vault), first + i);
         }
         vault.recordMint{value: msg.value}(first, quantity, toAccountId);
+    }
+
+    /// @notice Stores the seeds of up to `maxBatches` pending mint batches whose target
+    ///         block has passed. Anyone may call it.
+    function reveal(uint256 maxBatches) external {
+        _reveal(maxBatches);
+    }
+
+    function _reveal(uint256 maxBatches) private {
+        uint256 i = revealedBatches;
+        uint256 n = _commits.length;
+        uint256 end = i + maxBatches;
+        while (i < n && i < end) {
+            Commit memory c = _commits[i];
+            if (block.number <= c.targetBlock) break;
+            bytes32 h = blockhash(c.targetBlock);
+            if (h == 0) {
+                // The target block is older than 256 blocks: draw from the next block instead.
+                _commits[i].targetBlock = uint64(block.number + 1);
+                emit RevealRetargeted(i, block.number + 1);
+                break;
+            }
+            _batchSeed[i] = keccak256(abi.encode(h, c.entropy));
+            emit Revealed(i, c.firstId);
+            ++i;
+        }
+        revealedBatches = i;
     }
 
     // ----------------------------------------------------------------- views
@@ -215,11 +280,38 @@ contract QwaddleCollection is ERC721 {
         return _palette;
     }
 
+    function commitCount() external view returns (uint256) {
+        return _commits.length;
+    }
+
+    /// The token's trait seed. Reverts with NotRevealed while its target block has not
+    /// passed, and after 256 blocks until reveal() has retargeted and then stored the batch.
+    function seedOf(uint256 tokenId) public view returns (bytes32) {
+        if (tokenId == 0 || tokenId > totalMinted || !onchainTraits) revert NotRevealed();
+        // Commits are ordered by firstId: find the last one with firstId <= tokenId.
+        uint256 lo = 0;
+        uint256 hi = _commits.length;
+        while (hi - lo > 1) {
+            uint256 mid = (lo + hi) / 2;
+            if (_commits[mid].firstId <= tokenId) lo = mid;
+            else hi = mid;
+        }
+        bytes32 batch = _batchSeed[lo];
+        if (batch == 0) {
+            Commit memory c = _commits[lo];
+            if (block.number <= c.targetBlock) revert NotRevealed();
+            bytes32 h = blockhash(c.targetBlock);
+            if (h == 0) revert NotRevealed();
+            batch = keccak256(abi.encode(h, c.entropy));
+        }
+        return keccak256(abi.encode(batch, address(this), tokenId));
+    }
+
     /// Trait index per category for a minted token (empty in URI mode).
     function traitsOf(uint256 tokenId) public view returns (uint256[] memory idx) {
         _requireOwned(tokenId);
         if (!onchainTraits) return idx;
-        bytes32 seed = seedOf[tokenId];
+        bytes32 seed = seedOf(tokenId);
         uint256 n = _categories.length;
         idx = new uint256[](n);
         for (uint256 c = 0; c < n; ++c) {
@@ -291,6 +383,9 @@ contract QwaddleCollection is ERC721 {
     }
 
     function _update(address to, uint256 tokenId, address auth) internal override returns (address from) {
+        // Into the vault only by minting (auth 0) or by the vault itself (depositNFT);
+        // anything else would leave the token owned by the vault and credited to no one.
+        if (to == address(vault) && auth != address(0) && auth != address(vault)) revert NoDirectDeposit();
         from = super._update(to, tokenId, auth);
         if (from == address(vault) && to != address(vault)) everLeft[tokenId] = true;
     }

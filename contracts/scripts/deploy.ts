@@ -4,8 +4,12 @@
  *   npx hardhat run scripts/deploy.ts --network <name>
  *
  * Treasury keys: set TREASURY_MAIN_PUB and TREASURY_RECOVERY_PUB (56-byte LMS public
- * keys, hex) generated offline with `npm run keygen -w packages/pq-signer`. Only on the
- * local dev chain (31337) are throwaway keys derived when they are missing.
+ * keys, hex) and TREASURY_VAULT, all from the output of
+ * `npm run keygen -w packages/pq-signer -- <chainId> <vaultAddress>` run offline. Keys
+ * are derived per vault address, so run this script once without them: it stops and
+ * prints the address the vault will get. TREASURY_VAULT must match that address when
+ * the vault is deployed, otherwise the script stops. Only on the local dev chain (31337)
+ * are throwaway keys derived when they are missing.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -26,14 +30,28 @@ function env(name: string, fallback: string) {
   return v === undefined || v === "" ? fallback : v;
 }
 
+const nonce = await publicClient.getTransactionCount({ address: deployer!.account.address });
+const predicted = getContractAddress({ from: deployer!.account.address, nonce: BigInt(nonce + 2) });
+
 let treasuryMain = process.env.TREASURY_MAIN_PUB as Hex | undefined;
 let treasuryRecovery = process.env.TREASURY_RECOVERY_PUB as Hex | undefined;
 if (!treasuryMain || !treasuryRecovery) {
-  if (chainId !== 31337n) throw new Error("TREASURY_MAIN_PUB and TREASURY_RECOVERY_PUB are required off the dev chain");
+  if (chainId !== 31337n) {
+    throw new Error(
+      `TREASURY_MAIN_PUB, TREASURY_RECOVERY_PUB and TREASURY_VAULT are required off the dev chain. ` +
+        `The vault will be deployed at ${predicted}; generate the keys offline with ` +
+        `npm run keygen -w packages/pq-signer -- ${chainId} ${predicted}`,
+    );
+  }
   console.warn("DEV ONLY: deriving throwaway treasury keys from a fixed seed");
   const devMaster = new Uint8Array(32).fill(0x42);
-  treasuryMain = toHex(buildTree(devMaster, KeyPurpose.Main, chainId, 0n).publicKey());
-  treasuryRecovery = toHex(buildTree(devMaster, KeyPurpose.Recovery, chainId, 0n).publicKey());
+  treasuryMain = toHex(buildTree(devMaster, KeyPurpose.Main, chainId, predicted, 0n).publicKey());
+  treasuryRecovery = toHex(buildTree(devMaster, KeyPurpose.Recovery, chainId, predicted, 0n).publicKey());
+} else if ((process.env.TREASURY_VAULT ?? "").toLowerCase() !== predicted.toLowerCase()) {
+  throw new Error(
+    `TREASURY_VAULT (${process.env.TREASURY_VAULT ?? "unset"}) is not the address this deployment will use (${predicted}). ` +
+      `Treasury keys are derived per vault; generate them for ${predicted}.`,
+  );
 }
 
 const marketFeeBps = BigInt(env("MARKET_FEE_BPS", "100"));
@@ -42,8 +60,6 @@ const accountCap = parseEther(env("ACCOUNT_CAP_ETH", "5"));
 const tvlCap = parseEther(env("TVL_CAP_ETH", "100"));
 const recoveryDelay = BigInt(env("RECOVERY_DELAY_SECONDS", String(3 * 86_400)));
 
-const nonce = await publicClient.getTransactionCount({ address: deployer!.account.address });
-const predicted = getContractAddress({ from: deployer!.account.address, nonce: BigInt(nonce + 2) });
 const renderer = await viem.deployContract("QwaddleRenderer");
 const factory = await viem.deployContract("QwaddleFactory", [predicted, renderer.address]);
 const vault = await viem.deployContract("QwaddleVault", [

@@ -63,7 +63,7 @@ describe("LMSVerifier (Solidity)", async () => {
 
   it("matches the TypeScript signer on H10/W4 signatures (differential)", async () => {
     const master = new Uint8Array(32).fill(7);
-    const key = buildTree(master, KeyPurpose.Main, 31337n, 0n);
+    const key = buildTree(master, KeyPurpose.Main, 31337n, "0x00000000000000000000000000000000000071e5", 0n);
     const pub = toHex(key.publicKey());
     for (const leaf of [0, 1, 2, 100, 511, 512, 777, 1022, 1023]) {
       const msg = keccak256(toHex(`message-${leaf}-${Math.random()}`));
@@ -81,7 +81,7 @@ describe("LMSVerifier (Solidity)", async () => {
     assert.equal(await lms.read.verify([pubH5, toHex(pub1), toHex(sig0)]), true);
     assert.equal(await lms.read.verifyQwaddle([pubH5, keccak256("0x"), toHex(sig0)]), false);
 
-    const key = buildTree(new Uint8Array(32).fill(9), KeyPurpose.Main, 31337n, 0n);
+    const key = buildTree(new Uint8Array(32).fill(9), KeyPurpose.Main, 31337n, "0x00000000000000000000000000000000000071e5", 0n);
     const msg = keccak256("0x01");
     const sig = key.sign(3, Buffer.from(msg.slice(2), "hex"));
     const pub = key.publicKey();
@@ -97,7 +97,7 @@ describe("LMSVerifier (Solidity)", async () => {
   });
 
   it("costs a bounded amount of gas", async () => {
-    const key = buildTree(new Uint8Array(32).fill(11), KeyPurpose.Main, 31337n, 0n);
+    const key = buildTree(new Uint8Array(32).fill(11), KeyPurpose.Main, 31337n, "0x00000000000000000000000000000000000071e5", 0n);
     const msg = keccak256("0x02");
     const sig = key.sign(5, Buffer.from(msg.slice(2), "hex"));
     const gas = await publicClient.estimateContractGas({

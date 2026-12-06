@@ -43,11 +43,11 @@ Taslak tarayıcıda otomatik kaydedilir; JSON olarak dışa/içe aktarılabilir.
 ## PQ kasa nasıl çalışıyor
 
 - **PQ hesap:** Kullanıcı bir hesap açar. Tarayıcı 1.024 tek kullanımlık anahtardan oluşan bir LMS ağacı üretir (`LMS_SHA256_M32_H10` + `LMOTS_SHA256_N32_W4`). Ana sır parolayla şifrelenip (PBKDF2 600.000 tur + AES-256-GCM) tarayıcıda tutulur. Ayrı bir **kurtarma sırrı** bir kez gösterilir; kullanıcı kâğıda yazar.
-- **Hibrit kural (beta):** Her işlem hem geçerli bir LMS imzası hem de hesaba bağlı cüzdandan gönderilmiş olmayı ister. ECDSA tek başına hiçbir şey yapamaz. Doğrulayıcıda bir hata çıksa bile cüzdan olmadan fon hareket etmez.
-- **Tek kullanımlık anahtarlar:** Her imza bir yaprak harcar; kontrat `nextLeaf` tutar, geriye dönüşe izin vermez. 1.000'e yaklaşınca arayüz uyarır, anahtar döndürülür (yeni ağaç).
-- **İmzalanan mesaj** zincir kimliği, kasa adresi, hesap, anahtar dönemi, yaprak ve işlemi bağlar; başka zincirde, başka hesapta ya da başka işlemde tekrar kullanılamaz.
+- **Hibrit kural (beta):** Her işlem hem geçerli bir LMS imzası hem de hesaba bağlı cüzdandan gönderilmiş olmayı ister. ECDSA tek başına kasadan varlık çıkaramaz; kırılmış bir cüzdan anahtarı ise hesabın işlemlerini engelleyebilir, çıkış yolu kurtarmadır. Doğrulayıcıda bir hata çıksa bile `execute` yolunda cüzdan olmadan fon hareket etmez. Kurtarma tek faktörlüdür (yalnızca kurtarma anahtarı); kurtarma anahtarı `ROTATE_RECOVERY` ile değiştirilebilir.
+- **Tek kullanımlık anahtarlar:** Her imza bir yaprak harcar; kontrat `nextLeaf` tutar, geriye dönüşe izin vermez. İmza doğrulandığı anda yaprak harcanır, işlem sonra başarısız olsa bile. 1.000'e yaklaşınca arayüz uyarır, anahtar döndürülür (yeni ağaç).
+- **İmzalanan mesaj** zincir kimliği, kasa adresi, hesap, anahtar dönemi, yaprak, işlem ve son geçerlilik zamanını bağlar; başka zincirde, başka hesapta, başka işlemde ya da süresi geçtikten sonra kullanılamaz.
 - **Kurtarma:** Cüzdan kaybolsa da kurtarma anahtarıyla yeni cüzdan ve yeni ana anahtar atanır. Bekleme süresi (varsayılan 3 gün) boyunca ana anahtar kurtarmayı iptal edebilir. Kurtarma bittiğinde eski ilanların hepsi geçersiz olur.
-- **Admin yok:** owner, upgrade, pause, rescue fonksiyonu yok. Ücretler ve tavanlar kurulumda sabitlenir.
+- **Kasada admin yok:** owner, upgrade, pause, rescue fonksiyonu yok. Ücretler ve tavanlar kurulumda sabitlenir. Fabrikadaki admin (ECDSA cüzdan) yalnızca launch kapısını yönetir ve fonlara dokunamaz.
 
 ## Launchpad: zincir üstü trait'ler
 
@@ -88,8 +88,9 @@ Bu yüzden iletişimde "quantum-proof", "tamamen kuantuma dayanıklı", "ilk", "
 ## Güvenlik ve bilinen sınırlar
 
 - Kod **denetlenmedi**. Mainnet öncesinde bağımsız denetim gerekiyor.
-- Beta tavanları: hesap başına 5 ETH, toplam 100 ETH (kurulumda değiştirilebilir, sonra sabit).
-- **Trait seçimi:** rastgelelik önceki blok hash'i ve mint edenin adresinden geliyor. Bir mint eden, işlemi istediği trait çıkana kadar geri çevirerek kendi çekilişini etkileyebilir. Beta için belgelenmiş bir sınır; sonraki sürümde commit-reveal ya da gecikmeli açılış düşünülüyor.
+- Beta tavanları: hesap başına 5 ETH, toplam 100 ETH (kurulumda değiştirilebilir, sonra sabit). Tavanlar yalnızca ETH yatırmaya uygulanır; satış ve mint gelirleri tavana takılmaz, böylece biri TVL'yi doldurarak satışları durduramaz.
+- Fabrika admini bir ECDSA cüzdandır; kuantum saldırgan bu rolü ele geçirip launch kapısını açabilir. Fonlara dokunamaz ve "resmi" işaretini yalnızca hazine hesabına ödeme yapan koleksiyonlara verebilir.
+- **Trait seçimi:** commit-reveal kullanılıyor. Mint bir taahhüt kaydeder; trait'ler mint'ten sonraki bloğun hash'iyle belirlenir, yani mint eden işlem kendi çekilişini göremez ve buna göre geri dönemez. Blok hash'ini zincirin sequencer'ı üretir; sequencer'ın hash'i öğütmeyeceğine güvenilir.
 - Anahtar dosyası tarayıcıda. Yedek indirilmeli; kurtarma kodu kaybolursa ve cüzdan da kaybolursa hesap kurtarılamaz.
 - Barındırılan metadata modundaki görseller yalnızca `ipfs://`, `https://` ve `data:image` olarak gösterilir; script çalıştırılmaz.
 - Arayüz Content-Security-Policy ile yayınlanmalı (bkz. `app/vite.config.ts`).
@@ -104,7 +105,7 @@ brand/               Logo, banner, animasyonlar, Genesis trait'leri, maskot
 docs/                Araştırma, tasarım, MVP spesifikasyonu, ekip bilgilendirmesi
 ```
 
-Kontrat boyutları 24 KB sınırının altında (Factory ~18,5 KB, Vault ~17,5 KB, Collection ~14,2 KB, Renderer ~3,3 KB). Test kapsamı: RFC 8554 resmi vektörleri (TS ve Solidity), TS ↔ Solidity diferansiyel testler, kasa kuralları (cosigner, yaprak tekrarı, PoP, tavanlar, reentrancy, satış muhasebesi, anahtar döndürme, kurtarma) ve trait modu (yetki, mühür, bozuk katman, JSON güvenliği, ağırlıklı dağılım, en kötü durum render gazı). Arayüz uçtan uca tarayıcı testiyle denendi: hesap açma, mint, ilan, ikinci hesaptan satın alma, stüdyoda PNG yükleme + çizim + yayın + mint.
+Kontrat boyutları 24 KB sınırının altında (Factory ~21,5 KB, Vault ~20 KB, Collection ~16 KB, Renderer ~3,3 KB). Test kapsamı: RFC 8554 resmi vektörleri (TS ve Solidity), TS ↔ Solidity diferansiyel testler, kasa kuralları (cosigner, yaprak tekrarı, PoP, tavanlar, reentrancy, satış muhasebesi, anahtar döndürme, kurtarma) ve trait modu (yetki, mühür, bozuk katman, JSON güvenliği, ağırlıklı dağılım, en kötü durum render gazı). Arayüz uçtan uca tarayıcı testiyle denendi: hesap açma, mint, ilan, ikinci hesaptan satın alma, stüdyoda PNG yükleme + çizim + yayın + mint.
 
 ## Çalıştırma
 

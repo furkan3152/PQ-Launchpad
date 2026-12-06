@@ -12,14 +12,23 @@ import {QwaddleRenderer} from "./QwaddleRenderer.sol";
  *
  * Launch gate: at first only the admin (the team) and creators it allowlists can launch,
  * so the house collection mints first. `openLaunches()` makes launching permissionless
- * for good; it cannot be undone. The admin has no other power: it cannot touch funds,
- * NFTs, listings, fees or any collection, and nothing it does affects the vault.
- * Collections the admin creates are marked official.
+ * for good; it cannot be undone. The admin cannot touch funds, NFTs, listings, fees or
+ * any existing collection, and nothing it does affects the vault.
+ *
+ * Official collections: a collection is marked official only when the admin creates it
+ * for the house account (vault account 1, the treasury). All its mint revenue therefore
+ * goes to an account that needs an LMS signature to spend from, so whoever holds the
+ * admin's ECDSA key cannot create an official collection that pays anyone else.
+ *
+ * The admin key is an ECDSA key. Whoever holds it can allowlist creators, open launches
+ * and hand the admin role on; these only change who may launch.
  *
  * Deployed before the vault with the vault's precomputed address; the vault constructor
  * checks that the address matches.
  */
 contract QwaddleFactory {
+    uint256 public constant HOUSE_ACCOUNT = 1;
+
     address public immutable vault;
     QwaddleRenderer public immutable renderer;
     address[] private _collections;
@@ -100,7 +109,7 @@ contract QwaddleFactory {
         // Text fields are validated by the collection constructor.
         QwaddleCollection col = new QwaddleCollection(v, renderer, msg.sender, c);
         isCollection[address(col)] = true;
-        if (msg.sender == admin) isOfficial[address(col)] = true;
+        if (msg.sender == admin && c.creatorAccountId == HOUSE_ACCOUNT) isOfficial[address(col)] = true;
         _collections.push(address(col));
         emit CollectionCreated(address(col), c.creatorAccountId, c.name, c.symbol);
         return address(col);

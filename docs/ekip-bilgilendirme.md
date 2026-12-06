@@ -62,7 +62,7 @@ Bugün neredeyse bütün blokzincir cüzdanları **ECDSA** (eliptik eğri imzas�
 |---|---|---|
 | **PQ hesap** | Kasanın içinde kullanıcıya ait "kuantum sonrası hesap". NFT'leri ve ETH bakiyesini tutar. Kullanıcı başına bir tane. | `accounts[accountId]` kaydı; `pubKey`, `recoveryPubKey`, `cosigner`, `nextLeaf`, `keyEpoch`, `ethBalance` vb. |
 | **Vault (kasa)** | Herkesin PQ hesabının tutulduğu tek akıllı kontrat. NFT'leri fiziksel olarak o tutar. | `QwaddleVault`; değiştirilemez, admin'siz. |
-| **Cosigner (ortak imzacı)** | PQ hesaba bağlı normal cüzdan. Beta'da her yetkili işlemi bu cüzdanın göndermesi gerekir. Tek başına hiçbir şey yapamaz. | `msg.sender == cosigner` kontrolü. Hesabı açan cüzdan cosigner olur. |
+| **Cosigner (ortak imzacı)** | PQ hesaba bağlı normal cüzdan. Beta'da her yetkili işlemi bu cüzdanın göndermesi gerekir. Tek başına kasadan varlık çıkaramaz; kırılırsa hesabı kilitleyebilir (bkz. §7.2). | `msg.sender == cosigner` kontrolü. Hesabı açan cüzdan cosigner olur. |
 | **LMS** | Kasayı koruyan hash tabanlı imza türü. Kuantum bilgisayarların kırabildiği matematiğe dayanmaz. | RFC 8554 / NIST SP 800-208; `LMS_SHA256_M32_H10` + `LMOTS_SHA256_N32_W4`. |
 | **Yaprak (leaf) / nonce** | Her PQ anahtarı 1.024 "tek kullanımlık imza hakkından" oluşur. Her işlem bir hak (yaprak) harcar. Aynı yaprak iki kez kullanılmamalı. | Yaprak indeksi `q` (0–1023). Zincirde `nextLeaf` tutulur; `q >= nextLeaf` zorunlu. |
 | **keyEpoch (anahtar dönemi)** | Anahtarın "kaçıncı sürüm" olduğunu gösteren sayaç. Anahtar her değiştiğinde 1 artar. | Digest'e girer; eski anahtarla atılmış imzaları geçersiz kılar. |
@@ -79,7 +79,7 @@ Bugün neredeyse bütün blokzincir cüzdanları **ECDSA** (eliptik eğri imzas�
 | **Listing (ilan)** | Kasadaki bir NFT'yi belirli bir fiyattan satışa koymak. | `LIST` op'u → `listings[listingId]`. `CANCEL` ile iptal. |
 | **Royalty (telif)** | Her ikincil satıştan creator'a giden pay. Kasa içi satışlarda zorunlu. | Koleksiyon başına sabit, en fazla %10 (`royaltyBps ≤ 1000`). |
 | **Treasury hesabı** | Platform ücretlerinin yazıldığı Qwaddle'ın kendi PQ hesabı. | `treasuryAccountId` (constructor'da sabit). |
-| **Op (işlem türü)** | İmzalı işlemlerin adı: `WITHDRAW_ETH`, `UNVAULT_NFT`, `TRANSFER_NFT`, `LIST`, `CANCEL`, `ROTATE_KEY`, `SET_COSIGNER`, `CANCEL_RECOVERY`. | `opType` + `opData`, `execute(...)` ile gönderilir. |
+| **Op (işlem türü)** | İmzalı işlemlerin adı: `WITHDRAW_ETH`, `UNVAULT_NFT`, `TRANSFER_NFT`, `LIST`, `CANCEL`, `ROTATE_KEY`, `SET_COSIGNER`, `CANCEL_RECOVERY`, `ROTATE_RECOVERY`. | `opType` + `opData`, `execute(...)` ile gönderilir. |
 | **ROTATE (anahtar yenileme)** | Yaprakları bitmeye yaklaşan anahtarı yepyeni bir anahtarla değiştirmek. | `ROTATE_KEY(newPubKey)`, `keyEpoch++`. |
 | **Tavanlar** | Beta'da riski sınırlamak için hesap başına ve toplamda kasaya girebilecek ETH sınırı. | `ACCOUNT_DEPOSIT_CAP`, `GLOBAL_TVL_CAP`; sonradan değiştirilemez. |
 | **TVL** | Kasada kilitli toplam değer (Total Value Locked). | Global tavanla sınırlı. |
@@ -169,11 +169,13 @@ Her akış için üç soru: **Kullanıcı ne görür? Zincirde ne olur? PQ neyi 
 İmzalı tüm işlemler aynı kalıptan geçer:
 
 ```
-kullanıcı onaylar ─► imzalayıcı: digest = f(chainid, vault, accountId, keyEpoch, q, opType, opData)
+kullanıcı onaylar ─► imzalayıcı: digest = f(chainid, vault, accountId, keyEpoch, q, opType, deadline, opData)
                  ─► LMS imzası (q. yaprak)
-                 ─► cüzdan (cosigner) tx gönderir: execute(accountId, q, opType, opData, sig)
-                 ─► vault: msg.sender == cosigner? q >= nextLeaf? q < 1024? LMS geçerli?
-                 ─► evet: işlemi uygula, nextLeaf = q + 1   |   hayır: revert, hiçbir şey tüketilmez
+                 ─► cüzdan (cosigner) tx gönderir: execute(accountId, opType, opData, deadline, sig)
+                 ─► vault: msg.sender == cosigner? süre dolmadı mı? q >= nextLeaf? q < 1024? LMS geçerli?
+                 ─► hayır: revert, hiçbir şey tüketilmez
+                 ─► evet: nextLeaf = q + 1 (yaprak harcandı), sonra işlemi uygula
+                          işlem başarısız olursa (ör. yetersiz bakiye): OpFailed olayı, yaprak yine harcanmış
 ```
 
 ### 4.1 Hesap açma (anahtar üretimi, yedek, PoP)
@@ -313,7 +315,7 @@ sequenceDiagram
 | | |
 |---|---|
 | **Kullanıcı ne görür?** | Yaprak sayacı (ör. "1.024 imzadan 1.003'ü kullanıldı"). 1.000'i geçince arayüz uyarır: "Anahtarını yenile." Tek tıkla yenileme; yeni yedek önerisi. |
-| **Zincirde ne olur?** | Eski anahtarla imzalı `execute(..., ROTATE_KEY, newPubKey, sig)`. Yeni ağacın sahipliği yeni ağacın 0. yaprağıyla kanıtlanır. `keyEpoch++`, açık anahtar değişir, yaprak sayacı yeni ağaç için baştan başlar. Spesifikasyon bunu `nextLeaf = 0` olarak yazar ve 0. yaprağın PoP'ta tüketildiğini söyler; yani pratikte normal işlemler 1. yapraktan devam eder (kod taslağı doğrudan `nextLeaf = 1` yazar). Kurtarma anahtarı bu işlemle değişmez. |
+| **Zincirde ne olur?** | Eski anahtarla imzalı `execute(..., ROTATE_KEY, newPubKey, sig)`. Yeni ağacın sahipliği yeni ağacın 0. yaprağıyla kanıtlanır. `keyEpoch++`, açık anahtar değişir, yaprak sayacı yeni ağaç için baştan başlar. Spesifikasyon bunu `nextLeaf = 0` olarak yazar ve 0. yaprağın PoP'ta tüketildiğini söyler; yani pratikte normal işlemler 1. yapraktan devam eder (kod taslağı doğrudan `nextLeaf = 1` yazar). Kurtarma anahtarı bu işlemle değişmez. Yeni ağaç aynı ana sırdan (sonraki epoch ile) türetilir: döndürme eski ağacın yapraklarını emekliye ayırır ama sızmış bir ana sırrı geçersiz kılmaz; bunun için kurtarma ile yeni bir sır gerekir. |
 | **PQ neyi korur?** | Anahtar değişimi PQ imzalıdır. `keyEpoch` digest'e girdiği için eski anahtarla atılmış hiçbir imza artık geçerli olamaz. |
 
 ```mermaid
@@ -332,10 +334,10 @@ sequenceDiagram
 
 ### 4.11 Kurtarma
 
-Kurtarma, **kurtarma anahtarıyla** imzalanır ve **cosigner gerektirmez**; bu yüzden cüzdan kaybında da çalışır. İki adımlıdır ve arada bir bekleme süresi (`RECOVERY_DELAY`) vardır. Bekleme süresinde kurtarmayı durdurabilen tek şey `CANCEL_RECOVERY`'dir ve bu normal bir imzalı işlem olduğu için **hem ana anahtar hem cosigner cüzdan** gerekir. `finalizeRecovery` süre dolunca herkes tarafından çağrılabilir; `keyEpoch` artar, yeni ana anahtar devreye girer, hesabın açık ilanları geçersiz olur. Kurtarma anahtarının kendisi MVP'de değiştirilemez (spesifikasyonda böyle bir işlem yok).
+Kurtarma, **kurtarma anahtarıyla** imzalanır ve **cosigner gerektirmez**; bu yüzden cüzdan kaybında da çalışır. İki adımlıdır ve arada bir bekleme süresi (`RECOVERY_DELAY`) vardır. Bekleme süresinde kurtarmayı durdurabilen tek şey `CANCEL_RECOVERY`'dir ve bu normal bir imzalı işlem olduğu için **hem ana anahtar hem cosigner cüzdan** gerekir. `finalizeRecovery` süre dolunca yalnızca yeni cosigner cüzdan tarafından çağrılabilir (cüzdanın rızası budur); `keyEpoch` artar, yeni ana anahtar devreye girer, hesabın açık ilanları geçersiz olur. Kurtarma tek faktörlüdür: kurtarma kodunu ele geçiren biri, sahip her seferinde iptal etmezse hesabı alabilir. Bu yüzden kurtarma anahtarı `ROTATE_RECOVERY` (ana anahtar + cosigner) ile değiştirilebilir; bu işlem bekleyen kurtarmayı da iptal eder ve eski kodu geçersiz kılar.
 
 ```
- startRecovery(accountId, q, newCosigner, newPubKey, sig)     finalizeRecovery(accountId)
+ startRecovery(accountId, newCosigner, newPubKey, pop, deadline, sig)   finalizeRecovery(accountId) (yeni cosigner gönderir)
  ───────────●───────────────── RECOVERY_DELAY ─────────────────────●────────────────►
             │   bu sürede ana anahtar + cosigner, CANCEL_RECOVERY   │ cosigner ve ana anahtar
             │   ile kurtarmayı iptal edebilir                       │ değişir, açık ilanlar iptal
@@ -343,7 +345,7 @@ Kurtarma, **kurtarma anahtarıyla** imzalanır ve **cosigner gerektirmez**; bu y
 
 | Senaryo | Ne yapılır? | Sonuç |
 |---|---|---|
-| **Cüzdan (cosigner) kaybı**, PQ anahtarları duruyor | Kurtarma kitiyle `startRecovery(newCosigner = yeni cüzdan, newPubKey)` → süre dolunca `finalizeRecovery`. | Hesap yeni cüzdana bağlanır. (Cüzdan kayıpken `SET_COSIGNER` kullanılamaz çünkü o da cosigner'ın göndermesini ister.) |
+| **Cüzdan (cosigner) kaybı**, PQ anahtarları duruyor | Kurtarma kitiyle `startRecovery(newCosigner = yeni cüzdan, newPubKey)` → süre dolunca `finalizeRecovery`. | Hesap yeni cüzdana bağlanır. (Cüzdan kayıpken `SET_COSIGNER` kullanılamaz çünkü o da cosigner'ın göndermesini ister. Cüzdan duruyorsa `SET_COSIGNER` yeni cüzdanı yalnızca önerir; yeni cüzdan `acceptCosigner` ile kabul edince geçerli olur.) |
 | **Ana PQ anahtarı kaybı**, cüzdan duruyor | Kurtarma kitiyle `startRecovery(newCosigner = aynı cüzdan, newPubKey = yeni anahtar)` → `finalizeRecovery`. | Hesap yeni ana anahtarla devam eder. |
 | **İkisi birden kayıp** | Kurtarma kiti yeterlidir: yeni cüzdan + yeni anahtar. | Hesap kurtarılır. |
 | **Kurtarma kiti çalındı** | Saldırgan `startRecovery` başlatabilir. Zincirde `RecoveryStarted` olayı oluşur; arayüz bunu gösterir (e-posta/push bildirim servisi MVP kapsamında değil, planlanıyor). Kullanıcı süre dolmadan `CANCEL_RECOVERY` gönderir. Kurtarma anahtarı MVP'de değiştirilemediği için saldırgan kurtarmayı tekrar tekrar başlatabilir; kalıcı çözüm, yeni bir PQ hesap açıp NFT'leri `TRANSFER_NFT` ile (kasadan çıkmadan) oraya taşımak ve ETH'yi çekmek ya da yeni hesaba aktarmaktır. | Kullanıcı süreyi izlediği ve ana anahtar + cüzdanı elinde olduğu sürece varlık korunur. İzlemezse veya cüzdanı da kayıpsa süre sonunda hesap saldırgana geçer. |
@@ -460,8 +462,9 @@ Zincir her hesap için `nextLeaf` tutar:
 
 ```
 imzadaki q geçerli mi?   nextLeaf <= q < 1024
-başarılı işlem sonrası:   nextLeaf = q + 1
-işlem revert ederse:      hiçbir şey değişmez (yaprak tüketilmez)
+imza doğrulanınca:        nextLeaf = q + 1 (işlem sonra başarısız olsa da)
+imza doğrulanmadan red:   hiçbir şey değişmez (yaprak tüketilmez)
+işlem gazı biterse:       tüm tx geri alınır (OutOfGas), yaprak tüketilmez
 ```
 
 **İleri atlamaya (skip-ahead) izin verilir.** Örnek:
@@ -476,9 +479,13 @@ imzalayıcı her imzadan önce zinciri okur → 40 görür → 40'tan (veya daha
 İleri atlama ayrıca şunu sağlar: Zincire inmemiş eski bir imza (ör. q = 41) varken q = 45 ile yeni bir işlem inerse, 41'deki imza kalıcı olarak geçersiz olur.
 
 **Zincirin koruyamadığı tek şey:** Henüz zincire inmemiş bir yaprakla **iki farklı** mesaj imzalamak. Bu yüzden imzalayıcı:
-- bir yaprak için ürettiği imzayı, imza dışarı çıkmadan önce yerel kayda yazar ve yeniden denemelerde aynı baytları kullanır;
-- aynı anda birden fazla sekmede/cihazda imza atılmasını engeller;
-- yeni bir cihazda veya silinmiş depolamadan sonra zincirdeki `nextLeaf`'in ilerisinden, güvenli bir boşluk bırakarak devam eder.
+- bir yaprağı, imza dışarı çıkmadan önce yerel kayda (tarayıcı depolaması) yazar; başarısız veya düşmüş bir işlemin yaprağı bir daha kullanılmaz, yeniden deneme bir sonraki yaprakla imzalar;
+- yaprak seçme, kayda yazma ve imzalama adımlarını sekmeler arasında bir Web Lock altında yapar, böylece aynı tarayıcıdaki iki sekme aynı yaprağı seçemez (farklı cihazlar arasında kilit yoktur);
+- yaprak kaydını indirilen anahtar dosyasına da yazar; dosya içe aktarılınca kayıt 16 yaprak payla birleştirilir;
+- kaydı olmayan bir anahtarda (yeni cihaz, silinmiş depolama) zincirdeki `nextLeaf`'in 16 yaprak ilerisinden başlar;
+- bir anahtarın 0. yaprağının (sahiplik kanıtı) imzaladığı digest'i kaydeder ve farklı bir digest imzalamayı reddeder.
+
+Kontrat tarafında da imza doğrulandığı anda yaprak harcanır (işlem başarısız olsa bile), her imza bir son geçerlilik zamanı (`deadline`) taşır ve süresi geçmiş imza reddedilir. Bu yüzden zincirde görünen bir imzanın yaprağı ikinci bir mesajda kullanılamaz. Hiç zincire inmemiş bir imza (düşmüş işlem) için koruma istemcidir: başka bir cihazda yukarıdaki 16 yapraklık pay.
 
 **Ağaç dolarken:** `nextLeaf` 1.000'i geçince arayüz `ROTATE_KEY` uyarısı verir (bkz. §4.10).
 
@@ -526,9 +533,10 @@ LMS içinde bu digest ayrıca `Q = H(I ‖ q ‖ D_MESG ‖ C ‖ digest)` ile b
 
 | Bileşen | Durum | Açıklama |
 |---|---|---|
-| Vault'taki NFT'ler | **PQ** (beta'da PQ **ve** cüzdan) | Hareket için LMS imzası şart; ECDSA tek başına hiçbir şey yapamaz. |
+| Vault'taki NFT'ler | **PQ** (beta'da PQ **ve** cüzdan) | Hareket için LMS imzası şart; ECDSA tek başına varlık çıkaramaz. Kırılmış bir cüzdan anahtarı hesabı kilitleyebilir (bkz. 7.2). |
 | PQ hesap bakiyeleri (satış geliri, mint geliri, royalty, platform ücreti) | **PQ** (beta'da PQ **ve** cüzdan) | Çekim yalnızca LMS imzasıyla. |
-| Anahtar değişimi, kurtarma | **PQ** | Kurtarma yalnızca PQ kurtarma anahtarıyla, zaman kilitli. |
+| Anahtar değişimi, kurtarma | **PQ** | Kurtarma yalnızca PQ kurtarma anahtarıyla, zaman kilitli. Tek faktördür: cosigner gerekmez. |
+| Fabrika admini (launch kapısı, "resmi" işareti) | Klasik | ECDSA cüzdan. Fonlara ve vault'a dokunamaz; resmi işareti yalnızca hazine hesabına (#1) ödeme yapan koleksiyonlara verebilir. Kuantum saldırgan bu rolü ele geçirebilir. |
 | Kullanıcının normal cüzdanı | Klasik | MetaMask, Robinhood Wallet vb. (ECDSA). |
 | Vault'a giren ödemeler (mint, satın alma, ETH yatırma) | Klasik | Para kasaya ulaşana kadar ECDSA'ya bağlı. |
 | Vault'tan çıkmış NFT, çekilmiş ETH | Klasik | Normal ERC-721 / ETH. Arayüz uyarır. |
@@ -545,22 +553,23 @@ Beta'da her yetkili işlem **iki şart** ister:
 
 | Saldırganın elindeki | Ne yapabilir? |
 |---|---|
-| Yalnızca cüzdan anahtarı (bugün bir hırsız, ileride bir kuantum saldırgan) | **Hiçbir şey** — LMS imzası olmadan kasadan bir şey çıkamaz. |
-| Yalnızca PQ anahtarı (ör. çalınmış yedek + parola) | **Hiçbir şey** — işlemi cosigner göndermeli. |
+| Yalnızca cüzdan anahtarı (bugün bir hırsız, ileride bir kuantum saldırgan) | Kasadan varlık çıkaramaz — LMS imzası olmadan `execute` geçmez. Ama cüzdanın nonce'unu ve gazını tüketerek hesabın işlemlerini engelleyebilir (kilitleme). Çıkış yolu kurtarmadır: kurtarma cosigner istemez. |
+| Yalnızca PQ anahtarı (ör. çalınmış yedek + parola) | Bugün **hiçbir şey** — işlemi cosigner göndermeli. Cüzdan anahtarları kırılabilir hâle geldiğinde (kuantum saldırgan) bu satır bir alttaki satıra dönüşür: PQ anahtarı + parola yeterli olur. |
 | Yalnızca doğrulayıcıdaki bir hata (LMSVerifier bug'ı) | Normal işlemlerde (`execute`) tek başına fon kaybı yok, çünkü cosigner şartı var. **Ama** kurtarma yolu cosigner istemez: sahte bir kurtarma imzası üretilebilirse saldırgan `startRecovery` başlatabilir. Bu yolu koruyan şey bekleme süresi ve kullanıcının `CANCEL_RECOVERY` göndermesidir. |
 | Cüzdan + PQ anahtarı birlikte | Her şeyi. Bu yüzden ikisi aynı yerde zayıf korunmamalı. |
-| Kurtarma kiti | Kurtarma başlatabilir; kullanıcı bekleme süresi içinde iptal edebilir. |
+| Kurtarma kiti | Kurtarma başlatabilir; kullanıcı bekleme süresi içinde iptal etmezse hesabı alır. Kit sızdıysa kullanıcı `ROTATE_RECOVERY` ile kurtarma anahtarını değiştirmeli; eski kit o andan sonra geçersizdir. |
 
-**Neden?** Kodumuz **denetlenmemiş**. LMS doğrulayıcısında gözden kaçan bir hata, tek başına tüm kasayı riske atabilirdi. İkinci şart, normal işlemler için bu riski "aynı anda hem hata hem cüzdan ele geçirme" seviyesine çıkarır. Kurtarma yolunda ise koruma cosigner değil, zaman kilidi + iptaldir; bu yüzden spesifikasyondaki "doğrulayıcı hatası tek başına fon kaybettirmez" cümlesi yalnızca kullanıcının bekleme süresini izlemesi şartıyla doğrudur. (Tasarım planı bu boşluğu kurtarma için ayrı bir ECDSA ortak imzası veya daha uzun gecikme ile kapatıyor; MVP'de yok.) Kuantum tehdidi açısından da hesap güvenli kalır: kuantum saldırgan cüzdanı kırsa bile LMS imzası üretemez. Denetim ve olgunlaşma sonrası, sonraki bir vault sürümünde bu kuralın gevşetilmesi değerlendirilecek.
+**Neden?** Kodumuz **denetlenmemiş**. LMS doğrulayıcısında gözden kaçan bir hata, tek başına tüm kasayı riske atabilirdi. İkinci şart, normal işlemler için bu riski "aynı anda hem hata hem cüzdan ele geçirme" seviyesine çıkarır. Kurtarma yolunda ise koruma cosigner değil, zaman kilidi + iptaldir; bu yüzden spesifikasyondaki "doğrulayıcı hatası tek başına fon kaybettirmez" cümlesi yalnızca kullanıcının bekleme süresini izlemesi şartıyla doğrudur. (Tasarım planı bu boşluğu kurtarma için ayrı bir ECDSA ortak imzası veya daha uzun gecikme ile kapatıyor; MVP'de yok.) Kuantum tehdidi açısından: kuantum saldırgan cüzdanı kırsa bile LMS imzası üretemez, yani varlıkları taşıyamaz; ama hesabı kilitleyebilir ve o andan sonra koruma yalnızca LMS anahtarlarına (ve parolaya) kalır. Denetim ve olgunlaşma sonrası, sonraki bir vault sürümünde bu kuralın gevşetilmesi değerlendirilecek.
 
 ### 7.3 Admin yokluğu ve tavanlar
 
-- **Admin yok:** Owner, upgrade, pause, rescue fonksiyonu yok. Ekibimiz dahil kimse kullanıcı varlıklarını donduramaz, taşıyamaz, "kurtaramaz".
+- **Vault'ta admin yok:** Owner, upgrade, pause, rescue fonksiyonu yok. Ekibimiz dahil kimse kullanıcı varlıklarını donduramaz, taşıyamaz, "kurtaramaz". Fabrikada bir admin var (ECDSA cüzdan): yalnızca launch kapısını yönetir (creator izin listesi, `openLaunches`, admin devri) ve "resmi" işaretini yalnızca hazine hesabına (#1) ödeme yapan koleksiyonlara verir.
   - **Artısı:** Ekibin anahtarı çalınsa bile kullanıcı varlıklarına dokunulamaz; ekibe güvenmek gerekmez (koda ve zincirin kendisine güven yine gerekir).
   - **Eksisi:** Bir hata bulunursa kontrat yamanamaz. Çözüm yeni bir vault sürümü dağıtmak ve kullanıcıların varlıklarını taşımasıdır. MVP'de doğrudan PQ imzalı göç (`MIGRATE`) yok; taşıma kasadan çıkarıp yeni kasaya koyarak yapılır ve bu geçiş sırasında varlık kısa süre klasik güvenlikte olur.
 - **Tavanlar** (constructor'da sabit, değiştirilemez):
   - `ACCOUNT_DEPOSIT_CAP` — hesap başına mevduat tavanı.
   - `GLOBAL_TVL_CAP` — tüm kasa için toplam tavan.
+  - Tavanlar yalnızca `depositETH`'e uygulanır. Satış, mint ve royalty gelirleri tavana takılmaz; aksi hâlde biri TVL'yi doldurarak tüm satışları ve ücretli mintleri durdurabilirdi. Bu yüzden bir hesabın bakiyesi satış geliriyle tavanı aşabilir.
   - Amaç: Denetimsiz kodda olası en büyük kaybı sınırlamak. Tavan artırmak = yeni sürüm dağıtmak.
 - **Royalty tavanı:** Koleksiyon başına en fazla %10.
 
@@ -691,7 +700,7 @@ npm run dev
 - Kriptografik kodda "kendi fikrimizi" eklemiyoruz; RFC 8554'ü harfiyen uyguluyoruz. Sapma = test vektörü kırılması.
 - Mock veya sahte imza yok; testler gerçek LMS imzalarıyla çalışır.
 - Ana sır asla loglanmaz, asla ağ üzerinden gönderilmez.
-- Kontratlara admin/owner/pause eklenmez. Bu bir tasarım kararıdır, unutulmuş bir özellik değil.
+- Vault'a admin/owner/pause eklenmez. Bu bir tasarım kararıdır, unutulmuş bir özellik değil. Fabrikadaki admin yalnızca launch kapısını yönetir ve fonlara dokunamaz.
 - Bir yaprakla imza üretildiyse, aynı yaprakla farklı bir digest **asla** imzalanmaz.
 
 ---
@@ -718,7 +727,7 @@ Hayır, böyle söylemiyoruz. Doğru ifade: kasadaki varlıklar yalnızca post-q
 Zincir verisi kalıcıdır ve açık anahtarlar zaten görünürdür. Varlıkları güvenli bir yapıya taşımak zaman alır; altyapıyı tehdit gelmeden kurmak gerekir. Ayrıca beta'daki hibrit kural sayesinde kullanıcı bugün de ek bir koruma katmanı kazanır: cüzdanı çalınsa bile kasadaki varlıklar yalnızca cüzdan anahtarıyla hareket ettirilemez.
 
 **3. Kullanıcı neden hâlâ MetaMask'a ihtiyaç duyuyor?**
-Üç sebep: (a) Robinhood Chain'de işlem göndermek ve gas ödemek için bir EVM cüzdanı gerekir, (b) ödemeler bu cüzdandan gelir, (c) beta'da cüzdan ikinci güvenlik şartıdır (cosigner). Cüzdan tek başına kasada hiçbir şey yapamaz.
+Üç sebep: (a) Robinhood Chain'de işlem göndermek ve gas ödemek için bir EVM cüzdanı gerekir, (b) ödemeler bu cüzdandan gelir, (c) beta'da cüzdan ikinci güvenlik şartıdır (cosigner). Cüzdan tek başına kasadan varlık çıkaramaz; ele geçirilirse hesabın işlemlerini engelleyebilir, o durumda kurtarma kullanılır.
 
 **4. Kullanıcı kurtarma kitini ve anahtarını kaybederse biz yardım edebilir miyiz?**
 Hayır. Admin yetkisi yok; tasarım gereği hiç kimse (biz dahil) varlıkları hareket ettiremez. Destek ekibi bunu kullanıcıya açıkça ve baştan anlatmalı.
@@ -751,10 +760,10 @@ Hayır. Kontratlar değiştirilemez. Yeni bir sürüm dağıtılır ve kullanıc
 Hayır. `chainid` hem digest'e hem anahtar türetmeye girer; her zincirde farklı anahtar ve farklı digest oluşur.
 
 **14. Pazarlamada ne diyebiliriz, ne diyemeyiz?**
-Diyebiliriz: "Kasadaki NFT'ler ve gelirler yalnızca NIST SP 800-208 LMS (hash tabanlı, post-quantum) imzayla hareket ettirilebilir; zincir, normal cüzdanlar ve kasa dışındaki varlıklar klasik kalır." "Kontratlarımızda admin anahtarı yok." "Denetlenmemiş beta." Diyemeyiz: "ilk PQ launchpad", "kuantum geçirmez", "tamamen kuantum güvenli", "FIPS doğrulanmış", "risksiz".
+Diyebiliriz: "Kasadaki NFT'ler ve gelirler yalnızca NIST SP 800-208 LMS (hash tabanlı, post-quantum) imzayla hareket ettirilebilir; zincir, normal cüzdanlar ve kasa dışındaki varlıklar klasik kalır." "Kasa kontratında admin anahtarı yok." "Denetlenmemiş beta." Diyemeyiz: "ilk PQ launchpad", "kuantum geçirmez", "tamamen kuantum güvenli", "FIPS doğrulanmış", "risksiz".
 
 **15. Kurtarma bekleme süresi neden var?**
-Kurtarma kiti çalınırsa saldırgan hesabı ele geçirmeye çalışabilir. Bekleme süresi, gerçek sahibe `CANCEL_RECOVERY` ile (ana anahtar + cüzdan) durdurma fırsatı verir. Bu yüzden kullanıcıların hesaplarını düzenli kontrol etmesi ve ana anahtarla cüzdanı ayrı ayrı güvende tutması önemlidir.
+Kurtarma kiti çalınırsa saldırgan hesabı ele geçirmeye çalışabilir. Bekleme süresi, gerçek sahibe `CANCEL_RECOVERY` ile (ana anahtar + cüzdan) durdurma fırsatı verir. Kit sızdıysa iptal yetmez (saldırgan yeniden başlatabilir); sahip `ROTATE_RECOVERY` ile yeni bir kurtarma anahtarına geçmelidir. Bu yüzden kullanıcıların hesaplarını düzenli kontrol etmesi ve ana anahtarla cüzdanı ayrı ayrı güvende tutması önemlidir.
 
 ## Güncelleme: marketplace arayüzü ve zincir üstü trait'ler
 

@@ -16,15 +16,31 @@ import {IQwaddleCollection} from "./interfaces/IQwaddleCollection.sol";
  * account's cosigner wallet, so neither a broken classical key nor a bug in the LMS
  * verifier is enough on its own to move assets.
  *
+ * One-time leaves: a leaf is spent as soon as its signature verifies, even when the
+ * operation itself then fails (the op body runs in a self-call wrapped in try/catch and
+ * a failure is reported with OpFailed). A signature that reached the chain can therefore
+ * never be followed by a second signature on the same leaf that the vault would accept.
+ * Every signed operation also carries a deadline, so a signature that never landed
+ * expires.
+ *
  * A separate LMS recovery key can replace the cosigner and the main key after
- * RECOVERY_DELAY; the main key can cancel it before then.
+ * RECOVERY_DELAY; the main key (with the cosigner) can cancel it before then, and can
+ * replace the recovery key itself. Starting a recovery needs only the recovery key: it is
+ * a single factor, protected by the delay and the owner's ability to cancel.
+ *
+ * Cosigner changes need the new address to accept (acceptCosigner, or sending
+ * finalizeRecovery), so no account can be attached to a wallet that did not agree.
+ *
+ * Caps: ACCOUNT_BALANCE_CAP and GLOBAL_TVL_CAP limit ETH deposited with depositETH.
+ * Sale, royalty, fee and mint credits are not capped, so no third party can block buys
+ * or mints by filling the vault.
  *
  * There is no owner, no upgrade path, no pause and no rescue function.
  */
 contract QwaddleVault is ReentrancyGuard {
     // ---------------------------------------------------------------- constants
 
-    bytes32 public constant DOMAIN_TAG = keccak256("QWADDLE_V1");
+    bytes32 public constant DOMAIN_TAG = keccak256("QWADDLE_V2");
     uint256 public constant LEAVES = LMSVerifier.QWADDLE_LEAVES;
     uint256 public constant BPS = 10_000;
     uint256 public constant MAX_FEE_BPS = 1_000;
@@ -41,6 +57,7 @@ contract QwaddleVault is ReentrancyGuard {
     uint8 public constant OP_SET_COSIGNER = 8;
     uint8 public constant OP_CANCEL_RECOVERY = 9;
     uint8 public constant OP_START_RECOVERY = 10;
+    uint8 public constant OP_ROTATE_RECOVERY = 11;
 
     // --------------------------------------------------------------- immutables
 
@@ -97,9 +114,13 @@ contract QwaddleVault is ReentrancyGuard {
 
     mapping(uint256 => Account) private _accounts;
     mapping(uint256 => PendingRecovery) private _recoveries;
-    /// LMS identifiers (I) ever registered. A key may back at most one account, ever,
-    /// otherwise two accounts could consume the same one-time leaf.
-    mapping(bytes16 => bool) public keyIdUsed;
+    /// keccak256(I, T) of every LMS public key ever registered. A key may back at most one
+    /// account role, ever, otherwise two accounts could consume the same one-time leaf.
+    /// The full key is used, not I alone: I is chosen by whoever generates a key, so
+    /// registering by I would let anyone block a key whose I they have seen.
+    mapping(bytes32 => bool) public keyUsed;
+    /// Address a cosigner change waits on; it takes effect when that address accepts.
+    mapping(uint256 => address) public pendingCosigner;
     /// collection => tokenId => accountId (0 = not held by the vault)
     mapping(address => mapping(uint256 => uint256)) public ownerAccount;
     /// collection => tokenId => active listing id (0 = none)
@@ -130,6 +151,10 @@ contract QwaddleVault is ReentrancyGuard {
     event LeafUsed(uint256 indexed accountId, bool recoveryKey, uint32 leaf, uint8 opType);
     event KeyRotated(uint256 indexed accountId, uint32 keyEpoch, bytes16 newKeyId);
     event CosignerChanged(uint256 indexed accountId, address cosigner);
+    event CosignerProposed(uint256 indexed accountId, address cosigner);
+    event RecoveryKeyRotated(uint256 indexed accountId, bytes16 newKeyId);
+    /// A signed operation whose leaf was spent but whose body reverted with `reason`.
+    event OpFailed(uint256 indexed accountId, uint32 leaf, uint8 opType, bytes reason);
     event RecoveryStarted(uint256 indexed accountId, address newCosigner, bytes16 newKeyId, uint64 readyAt);
     event RecoveryCancelled(uint256 indexed accountId);
     event RecoveryFinalized(uint256 indexed accountId, uint32 keyEpoch);
@@ -160,6 +185,9 @@ contract QwaddleVault is ReentrancyGuard {
     error NoRecovery();
     error RecoveryNotReady();
     error ZeroAddress();
+    error Expired();
+    error OutOfGas();
+    error OnlyVault();
 
     // -------------------------------------------------------------- constructor
 
@@ -213,8 +241,34 @@ contract QwaddleVault is ReentrancyGuard {
         return _accounts[accountId].cosigner;
     }
 
+    /// Every holding of an account. Anyone can mint or sell into any account, so this list
+    /// can be made long; read it with holdingsCount + holdingsPage instead.
     function holdingsOf(uint256 accountId) external view returns (NftRef[] memory) {
         return _holdings[accountId];
+    }
+
+    function holdingsCount(uint256 accountId) external view returns (uint256) {
+        return _holdings[accountId].length;
+    }
+
+    function holdingsPage(uint256 accountId, uint256 offset, uint256 limit)
+        external
+        view
+        returns (NftRef[] memory out)
+    {
+        NftRef[] storage all = _holdings[accountId];
+        uint256 n = all.length;
+        if (offset >= n) return out;
+        uint256 end = limit > n - offset ? n : offset + limit;
+        out = new NftRef[](end - offset);
+        for (uint256 i = offset; i < end; ++i) {
+            out[i - offset] = all[i];
+        }
+    }
+
+    /// True once `pubKey` (56-byte LMS public key) backs an account role.
+    function isKeyUsed(bytes memory pubKey) external view returns (bool) {
+        return keyUsed[_keyHash(_parseKey(pubKey))];
     }
 
     /// Accounts that ever had `cosigner` as cosigner; check `cosignerOf` for the current one.
@@ -229,30 +283,55 @@ contract QwaddleVault is ReentrancyGuard {
     }
 
     /// The 32-byte message an LMS key signs for an operation.
-    function opDigest(uint256 accountId, uint32 keyEpoch, uint32 leaf, uint8 opType, bytes memory opData)
-        public
-        view
-        returns (bytes32)
-    {
+    function opDigest(
+        uint256 accountId,
+        uint32 keyEpoch,
+        uint32 leaf,
+        uint8 opType,
+        uint64 deadline,
+        bytes memory opData
+    ) public view returns (bytes32) {
         return keccak256(
             abi.encode(
-                DOMAIN_TAG, block.chainid, address(this), accountId, keyEpoch, leaf, opType, keccak256(opData)
+                DOMAIN_TAG,
+                block.chainid,
+                address(this),
+                accountId,
+                keyEpoch,
+                leaf,
+                opType,
+                deadline,
+                keccak256(opData)
             )
         );
     }
 
-    /// Proof-of-possession message for a new key. It names neither an account id nor an
-    /// epoch, so a transaction that fails (or is front-run) can be resent with the very
-    /// same signature instead of signing leaf 0 twice.
-    function popDigest(bytes memory pubKey, address cosigner) public view returns (bytes32) {
-        return opDigest(0, 0, 0, OP_OPEN, abi.encodePacked(pubKey, cosigner));
+    /// Message both keys of a new account sign with leaf 0. It names both keys and the
+    /// cosigner, so neither key can be paired with a key or wallet its owner did not pick,
+    /// and it names no account id or epoch, so a failed open can be resent with the very
+    /// same signatures instead of signing leaf 0 twice.
+    function openPopDigest(bytes memory mainPub, bytes memory recoveryPub, address cosigner)
+        public
+        view
+        returns (bytes32)
+    {
+        return opDigest(0, 0, 0, OP_OPEN, 0, abi.encodePacked(mainPub, recoveryPub, cosigner));
+    }
+
+    /// Message a key added to an existing account signs with leaf 0. `opType` is
+    /// OP_ROTATE_KEY or OP_START_RECOVERY for a new main key and OP_ROTATE_RECOVERY for a
+    /// new recovery key. It names the account and the purpose, so it is accepted nowhere
+    /// else (in particular not by openAccount), and neither the cosigner nor the epoch, so
+    /// a retry yields the same message.
+    function keyPopDigest(uint256 accountId, uint8 opType, bytes memory pubKey) public view returns (bytes32) {
+        return opDigest(accountId, 0, 0, opType, 0, pubKey);
     }
 
     // ---------------------------------------------------- unsigned entry points
 
     /**
      * @notice Open a PQ account whose cosigner is msg.sender. Both keys prove possession
-     *         by signing popDigest with their leaf 0.
+     *         by signing openPopDigest(mainPub, recoveryPub, msg.sender) with their leaf 0.
      */
     function openAccount(bytes calldata mainPub, bytes calldata recoveryPub, bytes calldata mainPop, bytes calldata recoveryPop)
         external
@@ -260,15 +339,18 @@ contract QwaddleVault is ReentrancyGuard {
     {
         PublicKey memory m = _parseKey(mainPub);
         PublicKey memory r = _parseKey(recoveryPub);
-        _checkPop(mainPub, msg.sender, mainPop);
-        _checkPop(recoveryPub, msg.sender, recoveryPop);
+        bytes32 digest = openPopDigest(mainPub, recoveryPub, msg.sender);
+        _checkPop(mainPub, digest, mainPop);
+        _checkPop(recoveryPub, digest, recoveryPop);
         accountId = _createAccount(msg.sender, m, r, 1, 1);
     }
 
+    /// @notice Deposits are the only inflow the caps apply to.
     function depositETH(uint256 accountId) external payable nonReentrant {
         Account storage a = _existing(accountId);
+        if (totalBalances + msg.value > GLOBAL_TVL_CAP) revert CapExceeded();
+        if (a.balance + msg.value > ACCOUNT_BALANCE_CAP) revert CapExceeded();
         _credit(accountId, msg.value);
-        if (a.balance > ACCOUNT_BALANCE_CAP) revert CapExceeded();
         emit Deposited(accountId, msg.sender, msg.value);
     }
 
@@ -331,21 +413,44 @@ contract QwaddleVault is ReentrancyGuard {
 
     /**
      * @notice Run an operation authorised by the account's main LMS key. Must be sent by
-     *         the account's cosigner. The leaf index is read from the signature itself.
+     *         the account's cosigner before `deadline`. The leaf index is read from the
+     *         signature itself.
+     * @dev Once the signature verifies, the leaf is spent and stays spent: the op body
+     *      runs in a self-call and a revert inside it is caught and reported with
+     *      OpFailed. Only running out of gas inside the body reverts the whole call, so
+     *      that gas estimation finds a limit at which the op actually runs.
+     * @return ok False when the op body reverted (see OpFailed).
      */
-    function execute(uint256 accountId, uint8 opType, bytes calldata opData, bytes calldata sig)
+    function execute(uint256 accountId, uint8 opType, bytes calldata opData, uint64 deadline, bytes calldata sig)
         external
         nonReentrant
+        returns (bool ok)
     {
         Account storage a = _existing(accountId);
         if (msg.sender != a.cosigner) revert NotCosigner();
+        if (block.timestamp > deadline) revert Expired();
         uint32 leaf = _leafOf(sig);
         if (leaf < a.nextLeaf || leaf >= LEAVES) revert BadLeaf();
-        bytes32 digest = opDigest(accountId, a.keyEpoch, leaf, opType, opData);
+        bytes32 digest = opDigest(accountId, a.keyEpoch, leaf, opType, deadline, opData);
         if (!LMSVerifier.verifyQwaddle(_keyBytes(a.main), digest, sig)) revert BadSignature();
         a.nextLeaf = leaf + 1;
         emit LeafUsed(accountId, false, leaf, opType);
 
+        uint256 gasBefore = gasleft();
+        try this.runOp(accountId, opType, opData) {
+            ok = true;
+        } catch (bytes memory reason) {
+            // The callee gets at most 63/64 of the gas; if it used all of it, the caller
+            // is left with about 1/64. Treat that as out of gas, not as a failed op.
+            if (gasleft() <= gasBefore / 63) revert OutOfGas();
+            emit OpFailed(accountId, leaf, opType, reason);
+        }
+    }
+
+    /// @dev Body of execute(). Only the vault itself may call it, from execute().
+    function runOp(uint256 accountId, uint8 opType, bytes calldata opData) external {
+        if (msg.sender != address(this)) revert OnlyVault();
+        Account storage a = _accounts[accountId];
         if (opType == OP_WITHDRAW_ETH) {
             (address to, uint256 amount) = abi.decode(opData, (address, uint256));
             _withdraw(accountId, a, to, amount);
@@ -371,56 +476,98 @@ contract QwaddleVault is ReentrancyGuard {
             _rotate(accountId, a, newPub, pop);
         } else if (opType == OP_SET_COSIGNER) {
             address newCosigner = abi.decode(opData, (address));
-            _setCosigner(accountId, a, newCosigner);
+            _proposeCosigner(accountId, a, newCosigner);
         } else if (opType == OP_CANCEL_RECOVERY) {
             if (_recoveries[accountId].readyAt == 0) revert NoRecovery();
             delete _recoveries[accountId];
             emit RecoveryCancelled(accountId);
+        } else if (opType == OP_ROTATE_RECOVERY) {
+            (bytes memory newPub, bytes memory pop) = abi.decode(opData, (bytes, bytes));
+            _rotateRecovery(accountId, a, newPub, pop);
         } else {
             revert UnknownOp();
         }
     }
 
     /**
+     * @notice Accept a cosigner change proposed with OP_SET_COSIGNER. Must be sent by the
+     *         proposed address, which proves it agrees to back the account.
+     */
+    function acceptCosigner(uint256 accountId) external nonReentrant {
+        Account storage a = _existing(accountId);
+        address next = pendingCosigner[accountId];
+        if (next == address(0) || msg.sender != next) revert NotCosigner();
+        delete pendingCosigner[accountId];
+        _setCosigner(accountId, a, next);
+    }
+
+    /**
      * @notice Start replacing the cosigner and main key with the recovery key. Needs no
      *         cosigner, so it also works after the wallet is lost. A later call replaces
      *         a pending request and restarts the delay.
+     * @param newMainPop Leaf-0 signature of the new main key over
+     *        keyPopDigest(accountId, OP_START_RECOVERY, newMainPub).
      * @param recoverySig Recovery-key signature over opDigest(accountId, keyEpoch, leaf,
-     *        OP_START_RECOVERY, abi.encode(newCosigner, newMainPub)).
-     * @param newMainPop Leaf-0 signature of the new main key over popDigest(newMainPub, newCosigner).
+     *        OP_START_RECOVERY, deadline, abi.encode(newCosigner, newMainPub)).
+     * @dev Every check that can fail runs before the recovery signature is verified, so a
+     *      verified recovery signature always spends its leaf.
      */
     function startRecovery(
         uint256 accountId,
         address newCosigner,
         bytes calldata newMainPub,
         bytes calldata newMainPop,
+        uint64 deadline,
         bytes calldata recoverySig
     ) external nonReentrant {
-        Account storage a = _existing(accountId);
+        _existing(accountId);
         if (newCosigner == address(0)) revert ZeroAddress();
-        uint32 leaf = _leafOf(recoverySig);
-        if (leaf < a.recoveryNextLeaf || leaf >= LEAVES) revert BadLeaf();
-        bytes32 digest =
-            opDigest(accountId, a.keyEpoch, leaf, OP_START_RECOVERY, abi.encode(newCosigner, newMainPub));
-        if (!LMSVerifier.verifyQwaddle(_keyBytes(a.recovery), digest, recoverySig)) revert BadSignature();
-        a.recoveryNextLeaf = leaf + 1;
-        emit LeafUsed(accountId, true, leaf, OP_START_RECOVERY);
-
+        if (block.timestamp > deadline) revert Expired();
+        _recoveryLeaf(accountId, recoverySig);
         PublicKey memory k = _parseKey(newMainPub);
-        _checkPop(newMainPub, newCosigner, newMainPop);
-        _claimKeyId(k.I);
+        _checkPop(newMainPub, keyPopDigest(accountId, OP_START_RECOVERY, newMainPub), newMainPop);
+        _claimKey(k);
+        _spendRecoveryLeaf(accountId, newCosigner, newMainPub, deadline, recoverySig);
+
         uint64 readyAt = uint64(block.timestamp + RECOVERY_DELAY);
         _recoveries[accountId] = PendingRecovery({newCosigner: newCosigner, readyAt: readyAt, newMain: k});
         emit RecoveryStarted(accountId, newCosigner, k.I, readyAt);
     }
 
-    /// @notice Complete a recovery after its delay. Anyone may call this.
+    function _recoveryLeaf(uint256 accountId, bytes calldata recoverySig) private view returns (uint32 leaf) {
+        leaf = _leafOf(recoverySig);
+        if (leaf < _accounts[accountId].recoveryNextLeaf || leaf >= LEAVES) revert BadLeaf();
+    }
+
+    /// Verifies the recovery-key signature and spends its leaf. Nothing after it can revert.
+    function _spendRecoveryLeaf(
+        uint256 accountId,
+        address newCosigner,
+        bytes calldata newMainPub,
+        uint64 deadline,
+        bytes calldata recoverySig
+    ) private {
+        Account storage a = _accounts[accountId];
+        uint32 leaf = _recoveryLeaf(accountId, recoverySig);
+        bytes32 digest =
+            opDigest(accountId, a.keyEpoch, leaf, OP_START_RECOVERY, deadline, abi.encode(newCosigner, newMainPub));
+        if (!LMSVerifier.verifyQwaddle(_keyBytes(a.recovery), digest, recoverySig)) revert BadSignature();
+        a.recoveryNextLeaf = leaf + 1;
+        emit LeafUsed(accountId, true, leaf, OP_START_RECOVERY);
+    }
+
+    /**
+     * @notice Complete a recovery after its delay. Must be sent by the new cosigner, which
+     *         is how that address agrees to back the account.
+     */
     function finalizeRecovery(uint256 accountId) external nonReentrant {
         Account storage a = _existing(accountId);
         PendingRecovery memory r = _recoveries[accountId];
         if (r.readyAt == 0) revert NoRecovery();
         if (block.timestamp < r.readyAt) revert RecoveryNotReady();
+        if (msg.sender != r.newCosigner) revert NotCosigner();
         delete _recoveries[accountId];
+        delete pendingCosigner[accountId];
         a.main = r.newMain;
         a.keyEpoch += 1;
         a.nextLeaf = 1; // leaf 0 of the new key was spent on its proof of possession
@@ -439,9 +586,9 @@ contract QwaddleVault is ReentrancyGuard {
         private
         returns (uint256 accountId)
     {
-        if (m.I == r.I) revert KeyAlreadyUsed();
-        _claimKeyId(m.I);
-        _claimKeyId(r.I);
+        if (_keyHash(m) == _keyHash(r)) revert KeyAlreadyUsed();
+        _claimKey(m);
+        _claimKey(r);
         accountId = ++accountCount;
         Account storage a = _accounts[accountId];
         a.cosigner = cosigner;
@@ -453,14 +600,19 @@ contract QwaddleVault is ReentrancyGuard {
         emit AccountOpened(accountId, cosigner, m.I, r.I);
     }
 
-    function _claimKeyId(bytes16 id) private {
-        if (keyIdUsed[id]) revert KeyAlreadyUsed();
-        keyIdUsed[id] = true;
+    function _claimKey(PublicKey memory k) private {
+        bytes32 h = _keyHash(k);
+        if (keyUsed[h]) revert KeyAlreadyUsed();
+        keyUsed[h] = true;
     }
 
-    function _checkPop(bytes memory pub, address cosigner, bytes calldata pop) private view {
-        if (_leafOf(pop) != 0) revert BadLeaf();
-        if (!LMSVerifier.verifyQwaddle(pub, popDigest(pub, cosigner), pop)) revert BadSignature();
+    function _keyHash(PublicKey memory k) private pure returns (bytes32) {
+        return keccak256(abi.encodePacked(k.I, k.T));
+    }
+
+    function _checkPop(bytes memory pub, bytes32 digest, bytes memory pop) private view {
+        if (_leafOfMem(pop) != 0) revert BadLeaf();
+        if (!LMSVerifier.verifyQwaddle(pub, digest, pop)) revert BadSignature();
     }
 
     function _existing(uint256 accountId) private view returns (Account storage a) {
@@ -509,9 +661,8 @@ contract QwaddleVault is ReentrancyGuard {
 
     function _rotate(uint256 accountId, Account storage a, bytes memory newPub, bytes memory pop) private {
         PublicKey memory k = _parseKey(newPub);
-        if (_leafOfMem(pop) != 0) revert BadLeaf();
-        if (!LMSVerifier.verifyQwaddle(newPub, popDigest(newPub, a.cosigner), pop)) revert BadSignature();
-        _claimKeyId(k.I);
+        _checkPop(newPub, keyPopDigest(accountId, OP_ROTATE_KEY, newPub), pop);
+        _claimKey(k);
         a.main = k;
         a.keyEpoch += 1;
         a.nextLeaf = 1;
@@ -523,18 +674,42 @@ contract QwaddleVault is ReentrancyGuard {
         emit KeyRotated(accountId, a.keyEpoch, k.I);
     }
 
-    function _setCosigner(uint256 accountId, Account storage a, address newCosigner) private {
+    /// Replaces the recovery key. Cancels a pending recovery: whoever started it used the
+    /// old recovery key.
+    function _rotateRecovery(uint256 accountId, Account storage a, bytes memory newPub, bytes memory pop) private {
+        PublicKey memory k = _parseKey(newPub);
+        _checkPop(newPub, keyPopDigest(accountId, OP_ROTATE_RECOVERY, newPub), pop);
+        _claimKey(k);
+        a.recovery = k;
+        a.recoveryNextLeaf = 1;
+        if (_recoveries[accountId].readyAt != 0) {
+            delete _recoveries[accountId];
+            emit RecoveryCancelled(accountId);
+        }
+        emit RecoveryKeyRotated(accountId, k.I);
+    }
+
+    /// Proposing the current cosigner withdraws a pending proposal.
+    function _proposeCosigner(uint256 accountId, Account storage a, address newCosigner) private {
         if (newCosigner == address(0)) revert ZeroAddress();
+        if (newCosigner == a.cosigner) {
+            delete pendingCosigner[accountId];
+        } else {
+            pendingCosigner[accountId] = newCosigner;
+        }
+        emit CosignerProposed(accountId, newCosigner);
+    }
+
+    function _setCosigner(uint256 accountId, Account storage a, address newCosigner) private {
         a.cosigner = newCosigner;
         a.listingGen += 1; // listings approved by the old wallet die
         _accountsByCosigner[newCosigner].push(accountId);
         emit CosignerChanged(accountId, newCosigner);
     }
 
+    /// Not capped: the caps apply to depositETH only (see the contract notes).
     function _credit(uint256 accountId, uint256 amount) private {
-        uint256 total = totalBalances + amount;
-        if (total > GLOBAL_TVL_CAP) revert CapExceeded();
-        totalBalances = total;
+        totalBalances += amount;
         _accounts[accountId].balance += amount;
     }
 

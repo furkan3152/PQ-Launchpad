@@ -102,8 +102,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const setSession = useCallback((s: Session | null) => {
     setSessionState((old) => {
       if (old && old !== s) {
-        old.master.fill(0);
-        void dropKey();
+        // A new session may carry the same master (key rotation): zero it only when it is
+        // no longer used, and keep the tree the new session signs with.
+        if (old.master !== s?.master) old.master.fill(0);
+        void dropKey(undefined, s ? [s.key.name] : []);
       }
       return s;
     });

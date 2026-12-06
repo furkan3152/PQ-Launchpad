@@ -38,6 +38,7 @@ export enum OpType {
   SetCosigner = 8,
   CancelRecovery = 9,
   StartRecovery = 10,
+  RotateRecovery = 11,
 }
 
 const enc = new TextEncoder();
@@ -63,29 +64,40 @@ function addressWord(addr: string): Uint8Array {
 
 /**
  * Derive the LMS SEED and identifier I for one tree from a 32-byte master
- * secret. Every (purpose, chainId, keyEpoch) triple yields an independent
- * tree, so keys are never shared across chains, roles or rotations.
+ * secret. Every (purpose, chainId, vault, keyEpoch) tuple yields an independent
+ * tree, so keys are never shared across chains, vault deployments, roles or
+ * rotations. Binding the vault address matters for keys that are handed to more
+ * than one deployment (the treasury): each vault starts its leaf counter at zero,
+ * so a shared tree could sign two messages with one leaf.
  */
 export function deriveTreeSecrets(
   master: Uint8Array,
   purpose: KeyPurpose,
   chainId: bigint,
+  vault: string,
   keyEpoch: bigint,
 ): { seed: Uint8Array; I: Uint8Array } {
   if (master.length !== 32) throw new Error("master secret must be 32 bytes");
-  const ctx = concat(new Uint8Array([purpose]), u256(chainId), u256(keyEpoch), master);
-  const seed = sha256(concat(enc.encode("qwaddle/lms/seed/v1"), ctx));
-  const I = sha256(concat(enc.encode("qwaddle/lms/id/v1"), ctx)).slice(0, 16);
+  if (master.every((b) => b === 0)) throw new Error("master secret is all zero");
+  const ctx = concat(new Uint8Array([purpose]), u256(chainId), addressWord(vault), u256(keyEpoch), master);
+  const seed = sha256(concat(enc.encode("qwaddle/lms/seed/v2"), ctx));
+  const I = sha256(concat(enc.encode("qwaddle/lms/id/v2"), ctx)).slice(0, 16);
   return { seed, I };
 }
 
 /** Build the in-memory LMS key for one tree (about 1M SHA-256 calls). */
-export function buildTree(master: Uint8Array, purpose: KeyPurpose, chainId: bigint, keyEpoch: bigint): LmsPrivateKey {
-  const { seed, I } = deriveTreeSecrets(master, purpose, chainId, keyEpoch);
+export function buildTree(
+  master: Uint8Array,
+  purpose: KeyPurpose,
+  chainId: bigint,
+  vault: string,
+  keyEpoch: bigint,
+): LmsPrivateKey {
+  const { seed, I } = deriveTreeSecrets(master, purpose, chainId, vault, keyEpoch);
   return new LmsPrivateKey(QWADDLE_LMS, QWADDLE_LMOTS, I, seed);
 }
 
-export const DOMAIN_TAG = keccak_256(enc.encode("QWADDLE_V1"));
+export const DOMAIN_TAG = keccak_256(enc.encode("QWADDLE_V2"));
 
 export interface OpContext {
   chainId: bigint;
@@ -94,12 +106,14 @@ export interface OpContext {
   keyEpoch: bigint;
   leaf: number;
   opType: OpType;
+  /** Unix time after which the vault rejects the signature (0 for proofs of possession). */
+  deadline: bigint;
   opData: Uint8Array;
 }
 
 /**
  * The 32-byte message that the LMS key signs. Mirrors
- * keccak256(abi.encode(DOMAIN_TAG, chainid, vault, accountId, keyEpoch, q, opType, keccak256(opData)))
+ * keccak256(abi.encode(DOMAIN_TAG, chainid, vault, accountId, keyEpoch, q, opType, deadline, keccak256(opData)))
  * in QwaddleVault.sol.
  */
 export function opDigest(ctx: OpContext): Uint8Array {
@@ -112,6 +126,7 @@ export function opDigest(ctx: OpContext): Uint8Array {
       u256(ctx.keyEpoch),
       u256(BigInt(ctx.leaf)),
       u256(BigInt(ctx.opType)),
+      u256(ctx.deadline),
       keccak_256(ctx.opData),
     ),
   );
@@ -124,4 +139,58 @@ export function signOp(key: LmsPrivateKey, ctx: OpContext): Uint8Array {
 
 export function verifyOp(pub: Uint8Array, ctx: OpContext, sig: Uint8Array): boolean {
   return lmsVerify(pub, opDigest(ctx), sig);
+}
+
+function addressBytes(addr: string): Uint8Array {
+  return addressWord(addr).subarray(12);
+}
+
+/**
+ * Message both new keys sign with leaf 0 when an account is opened. It names the main
+ * key, the recovery key and the cosigner together, so neither key can be registered
+ * next to a key or wallet its owner did not choose. Mirrors QwaddleVault.openPopDigest.
+ */
+export function openPopDigest(p: {
+  chainId: bigint;
+  vault: string;
+  mainPub: Uint8Array;
+  recoveryPub: Uint8Array;
+  cosigner: string;
+}): Uint8Array {
+  return opDigest({
+    chainId: p.chainId,
+    vault: p.vault,
+    accountId: 0n,
+    keyEpoch: 0n,
+    leaf: 0,
+    opType: OpType.Open,
+    deadline: 0n,
+    opData: concat(p.mainPub, p.recoveryPub, addressBytes(p.cosigner)),
+  });
+}
+
+/**
+ * Message a key added to an existing account signs with leaf 0: the new main key of a
+ * rotation (OpType.RotateKey) or of a recovery (OpType.StartRecovery), or a new
+ * recovery key (OpType.RotateRecovery). It names the account and the purpose but not
+ * the cosigner or the epoch, so a retry produces the very same message and leaf 0 never
+ * signs two different ones. Mirrors QwaddleVault.keyPopDigest.
+ */
+export function keyPopDigest(p: { chainId: bigint; vault: string; accountId: bigint; opType: OpType; pub: Uint8Array }): Uint8Array {
+  return opDigest({
+    chainId: p.chainId,
+    vault: p.vault,
+    accountId: p.accountId,
+    keyEpoch: 0n,
+    leaf: 0,
+    opType: p.opType,
+    deadline: 0n,
+    opData: p.pub,
+  });
+}
+
+/** keccak256(I || T): the identifier under which the vault registers a public key. */
+export function keyHash(pub: Uint8Array): Uint8Array {
+  if (pub.length !== 56) throw new Error("public key must be 56 bytes");
+  return keccak_256(pub.subarray(8, 56));
 }

@@ -9,13 +9,13 @@ Bu belge, `tasarim-plani.md` içindeki geniş tasarımın **ilk sürüm için da
 | Ağ | Robinhood Chain (EVM, Arbitrum Orbit). Geliştirme yerelde (anvil) ve testnet'te. |
 | İmza şeması | **LMS** — RFC 8554 / NIST SP 800-208, `LMS_SHA256_M32_H10` + `LMOTS_SHA256_N32_W4`. Ağaç başına 1.024 imza. |
 | Hesap modeli | Kullanıcı başına bir **PQ hesap**. Hesap birçok NFT ve bir ETH bakiyesi tutar. |
-| Hibrit güvenlik (beta) | Her yetkili işlem **hem** geçerli LMS imzası **hem de** hesaba bağlı cüzdanın (`cosigner`) işlemi göndermesini (`msg.sender == cosigner`) ister. ECDSA tek başına hiçbir şey yapamaz; `execute` yolunda doğrulayıcıdaki bir hata da tek başına fon kaybettirmez. İstisna: `startRecovery` cosigner istemez, bu yüzden doğrulayıcı hatası bir kurtarma başlatabilir; buna karşı koruma zaman kilidi ve ana anahtarın `CANCEL_RECOVERY` iptalidir. |
+| Hibrit güvenlik (beta) | Her yetkili işlem **hem** geçerli LMS imzası **hem de** hesaba bağlı cüzdanın (`cosigner`) işlemi göndermesini (`msg.sender == cosigner`) ister. ECDSA tek başına kasadan varlık çıkaramaz; `execute` yolunda doğrulayıcıdaki bir hata da tek başına fon kaybettirmez. Kırılmış bir cüzdan anahtarı ise hesabı kilitleyebilir (cüzdanın nonce'unu ve gazını tüketerek); çıkış yolu kurtarmadır. İstisna: `startRecovery` cosigner istemez, yani kurtarma tek faktörlüdür (yalnızca kurtarma anahtarı); doğrulayıcı hatası veya sızmış kurtarma kodu bir kurtarma başlatabilir. Buna karşı koruma zaman kilidi, ana anahtarın `CANCEL_RECOVERY` iptali ve `ROTATE_RECOVERY` ile kurtarma anahtarının değiştirilmesidir. |
 | Kurtarma | Ayrı bir **PQ kurtarma anahtarı** (ikinci LMS ağacı) + zaman kilidi. Kurtarma, cüzdan (cosigner) kaybında da çalışır. Normal anahtar kurtarmayı süre dolmadan iptal edebilir. |
 | Launchpad | `QwaddleFactory`, sahipsiz ve değiştirilemez `QwaddleCollection` (ERC-721) kontratları üretir. Mint edilen NFT doğrudan alıcının PQ hesabına (vault) düşer. |
 | Marketplace | Vault içi `list` / `cancel` / `buy`. Satış geliri, royalty ve platform ücreti PQ bakiyelerine yazılır. |
 | Ücretler | Constructor'da sabitlenir, sonradan değişmez. Varsayılan öneri: ikincil satış %1, birincil mint %2,5, royalty koleksiyon başına en fazla %10. |
-| Beta tavanları | Hesap başına mevduat tavanı ve global TVL tavanı (constructor'da sabit). |
-| Admin | **Yok.** Owner, upgrade, pause, rescue fonksiyonu yok. |
+| Beta tavanları | Hesap başına mevduat tavanı ve global TVL tavanı (constructor'da sabit). Yalnızca `depositETH`'e uygulanır; satış, mint ve royalty gelirleri tavana takılmaz (aksi hâlde biri TVL'yi doldurarak tüm satışları durdurabilirdi). |
+| Admin | Vault'ta **yok**: owner, upgrade, pause, rescue fonksiyonu yok. Fabrikada bir admin (ECDSA cüzdan) var: yalnızca launch kapısını yönetir (creator izin listesi, `openLaunches`, admin devri) ve "resmi" işaretini yalnızca ev hesabına (hesap #1, hazine) ödeme yapan koleksiyonlara verebilir. Fonlara ve vault'a dokunamaz. |
 | Sonraya kalanlar | Sıcak/soğuk hesap çifti, işlem kuyruğu/veto, teklifler, sürüm göçü (MIGRATE), harici ERC-721 kabulü, relayer, royalty ayırıcı, çok zincirli dağıtım, SLH-DSA. |
 
 ## 2. LMS parametreleri
@@ -26,10 +26,10 @@ Bu belge, `tasarim-plani.md` içindeki geniş tasarımın **ilk sürüm için da
 - Açık anahtar: `u32(lmsType) || u32(otsType) || I (16 bayt) || T[1] (32 bayt)` = 56 bayt.
 - Anahtar türetme: RFC 8554 Ek A — `x_q[i] = H(I || u32(q) || u16(i) || u8(0xff) || SEED)`.
 - `SEED` ve `I`, 32 baytlık bir sırdan alan ayrımlı SHA-256 ile türetilir. Ana anahtar ve kurtarma anahtarı **ayrı sırlardan** gelir: ana sır tarayıcıda parolayla şifreli (PBKDF2-SHA256 600.000 tur + AES-256-GCM) tutulur; kurtarma sırrı hesap açılırken bir kez gösterilir, kullanıcı kâğıda yazar ve hiçbir yerde saklanmaz.
-  - `ctx = u8(purpose) || u256(chainId) || u256(keyEpoch) || master`
-  - `SEED = SHA256("qwaddle/lms/seed/v1" || ctx)`
-  - `I = SHA256("qwaddle/lms/id/v1" || ctx)[0:16]`
-  - `purpose`: `0x01` = ana anahtar, `0x02` = kurtarma anahtarı. Her (amaç, zincir, epoch) üçlüsü bağımsız bir ağaç verir; kurtarma ağacı epoch 0 ile türetilir.
+  - `ctx = u8(purpose) || u256(chainId) || u256(vault) || u256(keyEpoch) || master`
+  - `SEED = SHA256("qwaddle/lms/seed/v2" || ctx)`
+  - `I = SHA256("qwaddle/lms/id/v2" || ctx)[0:16]`
+  - `purpose`: `0x01` = ana anahtar, `0x02` = kurtarma anahtarı. Her (amaç, zincir, vault adresi, epoch) dörtlüsü bağımsız bir ağaç verir; kurtarma ağacı epoch 0 ile türetilir. Vault adresi türetmeye girdiği için aynı sır (ör. hazine sırrı) iki vault dağıtımında iki farklı ağaç verir; her vault yaprak sayacına sıfırdan başladığından ortak bir ağaç aynı yaprağı iki mesaja imzalatabilirdi. Sıfırlardan oluşan sır reddedilir.
 - Rastgeleleştirici `C` deterministiktir: `C = H(I || u32(q) || u16(0xfffd) || u8(0xff) || SEED)`. Aynı yaprak aynı mesajı imzalarsa aynı imza çıkar; başarısız bir işlem aynı imzayla yeniden gönderilebilir.
 
 ## 3. Mesaj bağlama
@@ -38,23 +38,27 @@ LMS'in imzaladığı mesaj 32 baytlık bir digest'tir:
 
 ```
 digest = keccak256(abi.encode(
-  "QWADDLE_V1",          // alan etiketi
+  keccak256("QWADDLE_V2"), // alan etiketi
   block.chainid,
   address(vault),
   accountId,
   keyEpoch,              // anahtar her değiştiğinde artar
   q,                     // kullanılan yaprak (imzadaki q ile aynı olmalı)
   opType,
+  deadline,              // bu zamandan (unix saniye) sonra imza geçersiz
   keccak256(opData)
 ))
 ```
 
 ## 4. Nonce (yaprak) kuralı
 
-- Her hesap `nextLeaf` tutar. İmzadaki `q`, `q >= nextLeaf` ve `q < 1024` olmalı. Başarılı işlemden sonra `nextLeaf = q + 1`.
+- Her hesap `nextLeaf` tutar. İmzadaki `q`, `q >= nextLeaf` ve `q < 1024` olmalı. İmza doğrulandığı anda `nextLeaf = q + 1` yazılır ve `LeafUsed` olayı çıkar; işlemin kendisi (ör. yetersiz bakiye, satılmış ilan) sonra başarısız olsa bile yaprak harcanmış sayılır. İşlem gövdesi kendi kendine yapılan bir çağrıda (`runOp`) try/catch içinde çalışır; başarısızlık `OpFailed(accountId, leaf, opType, reason)` olayıyla bildirilir ve `execute` `false` döner. Böylece zincirde görünen bir imzanın yaprağı ikinci bir mesaj için kullanılamaz.
+- İstisna: işlem gövdesi gaz bittiği için başarısız olursa (`gasleft()` çağrı öncesinin 1/63'ünden azsa) tüm işlem `OutOfGas` ile geri alınır ve yaprak harcanmaz; böylece az gazla gönderilen bir işlem yaprağı boşa yakamaz. Uygulama gaz tahminine pay ekler.
+- Her imza bir `deadline` taşır; süresi geçmiş imza `Expired` ile reddedilir. Uygulama en son blok zamanı + 30 dakika kullanır. Gönderilmemiş veya bekletilmiş bir imza bu süreden sonra kullanılamaz.
 - İleri atlamaya izin verilir: eski bir yedek geri yüklense bile istemci zincirdeki `nextLeaf`'i okur ve daha önce kullanılmış bir yaprağı **asla** kullanamaz (kontrat reddeder).
 - Ağaç dolmadan önce (`nextLeaf` 1.000'i geçince arayüz uyarır) `ROTATE_KEY` ile yeni ağaca geçilir.
-- Geçersiz işlemde (revert) hiçbir şey tüketilmez.
+- İmza doğrulanmadan önce reddedilen işlemde (yanlış cosigner, süresi geçmiş, geçersiz yaprak veya imza) hiçbir şey tüketilmez.
+- İstemci tarafı: imzalayıcı bir yaprağı imzadan önce yerel kayda yazar ve `max(zincirdeki nextLeaf, kayıttaki en yüksek + 1)` ile devam eder. Kayıt indirilen anahtar dosyasına da yazılır. Kaydı olmayan bir anahtar (yeni cihaz, silinmiş depolama) zincirdeki sayacın 16 yaprak ilerisinden başlar. Seçme, kayda yazma ve imzalama sekmeler arasında bir Web Lock altında yapılır.
 
 ## 5. Kontratlar
 
@@ -64,45 +68,54 @@ digest = keccak256(abi.encode(
 ### 5.2 `QwaddleVault`
 Durum:
 - `accounts[accountId]`: `pubKey` (I, T1), `recoveryPubKey`, `cosigner`, `nextLeaf`, `recoveryNextLeaf`, `keyEpoch`, `ethBalance`, `deposited`, bekleyen kurtarma (`newCosigner`, `newPubKey`, `readyAt`).
+- `pendingCosigner[accountId]`: `SET_COSIGNER` ile önerilmiş, henüz kabul etmemiş cüzdan.
+- `keyUsed[keccak256(I || T1)]`: hesap rolüne bağlanmış anahtarlar.
 - `ownerAccount[collection][tokenId]` → accountId (0 = vault'ta değil).
 - `listings[listingId]`: koleksiyon, tokenId, satıcı hesap, fiyat, aktif.
 - Sabitler: `factory`, `treasuryAccountId`, `MARKET_FEE_BPS`, `ACCOUNT_DEPOSIT_CAP`, `GLOBAL_TVL_CAP`, `RECOVERY_DELAY`.
 
 İmzasız fonksiyonlar:
-- `openAccount(mainPub, recoveryPub, mainPop, recoveryPop) → accountId` — `msg.sender` cosigner olur. Her iki anahtar 0. yaprağıyla `popDigest(pub, cosigner) = opDigest(0, 0, 0, OPEN, pub || cosigner)` imzalar (sahiplik kanıtı). PoP hesap numarası içermez: işlem öne geçilse (front-run) veya başarısız olsa bile **aynı imza** yeniden gönderilir, 0. yaprak asla iki farklı mesajı imzalamaz. `nextLeaf = recoveryNextLeaf = 1`.
-- Bir LMS anahtarı (I değeri) kontrat ömrü boyunca **yalnızca bir kez** kaydedilebilir (`keyIdUsed`). Aynı anahtar iki hesapta olsaydı iki ayrı `nextLeaf` sayacı aynı yaprağı iki kez kullandırabilirdi.
-- `depositETH(accountId)` payable — tavanlara tabi.
-- `depositNFT(collection, tokenId, accountId)` — yalnızca fabrika koleksiyonları; `msg.sender` NFT sahibi olmalı.
+- `openAccount(mainPub, recoveryPub, mainPop, recoveryPop) → accountId` — `msg.sender` cosigner olur. Her iki anahtar 0. yaprağıyla aynı mesajı imzalar: `openPopDigest(mainPub, recoveryPub, cosigner) = opDigest(0, 0, 0, OPEN, deadline 0, mainPub || recoveryPub || cosigner)` (sahiplik kanıtı). Kanıt iki anahtarı ve cüzdanı birlikte bağlar: başkasının ana anahtar kanıtı kendi kurtarma anahtarıyla veya başka bir cüzdanla kullanılamaz. Hesap numarası içermez: işlem öne geçilse (front-run) veya başarısız olsa bile **aynı imza** yeniden gönderilir. İstemci bir anahtarın 0. yaprağının imzaladığı digest'i kaydeder ve farklı bir digest imzalamayı reddeder. `nextLeaf = recoveryNextLeaf = 1`.
+- Bir LMS açık anahtarı kontrat ömrü boyunca **yalnızca bir kez** bir hesap rolüne bağlanabilir (`keyUsed`, anahtar `keccak256(I || T1)`). Aynı anahtar iki hesapta olsaydı iki ayrı `nextLeaf` sayacı aynı yaprağı iki kez kullandırabilirdi. Kayıt yalnızca I üzerinden değil, tam açık anahtar üzerinden tutulur: bir kurbanın I değerini kopyalayan başka bir ağaç kurbanın anahtarını engelleyemez.
+- Hesaba sonradan eklenen anahtarlar (`ROTATE_KEY`, `startRecovery`, `ROTATE_RECOVERY`) 0. yaprakla `keyPopDigest(accountId, opType, pub) = opDigest(accountId, 0, 0, opType, deadline 0, pub)` imzalar.
+- `depositETH(accountId)` payable — tavanlara tabi (tavanlar yalnızca burada uygulanır).
+- `depositNFT(collection, tokenId, accountId)` — yalnızca fabrika koleksiyonları; `msg.sender` NFT sahibi olmalı ve önce vault'a onay vermeli. Fabrika koleksiyonları vault'a düz `transferFrom`/`safeTransferFrom` ile gönderilen token'ı `NoDirectDeposit` ile reddeder (aksi hâlde token hiçbir hesaba yazılmadan vault'ta kalırdı).
+- `acceptCosigner(accountId)` — `pendingCosigner` olarak önerilen cüzdan gönderir; cosigner ancak bu çağrıyla değişir.
+- `holdingsCount(accountId)`, `holdingsPage(accountId, offset, limit)` — herkes bir hesaba NFT mint edip satabildiği için liste uzatılabilir; okuma sayfa sayfa yapılır.
 - `buy(listingId, toAccountId)` payable — tam fiyat; NFT alıcı hesaba geçer, gelir satıcının PQ bakiyesine yazılır.
 - `recordMint(...)` — yalnızca fabrika koleksiyonları çağırabilir.
 
-İmzalı fonksiyonlar (`execute(accountId, opType, opData, sig)`, `msg.sender == cosigner`; `q` imzanın ilk 4 baytından okunur):
+İmzalı fonksiyonlar (`execute(accountId, opType, opData, deadline, sig) → bool`, `msg.sender == cosigner`; `q` imzanın ilk 4 baytından okunur; imza doğrulanınca yaprak harcanır, işlem gövdesi başarısız olursa `OpFailed` çıkar ve `false` döner):
 - `WITHDRAW_ETH(to, amount)`
 - `UNVAULT_NFT(collection, tokenId, to)` — NFT normal ERC-721 olarak çıkar, `everLeft` işareti kalıcı.
 - `TRANSFER_NFT(collection, tokenId, toAccountId)`
 - `LIST(collection, tokenId, price)` / `CANCEL(listingId)`
 - `ROTATE_KEY(newPubKey, pop)` — yeni anahtarın PoP'u doğrulanır, `keyEpoch++`, `nextLeaf = 1`; bekleyen kurtarma iptal olur.
-- `SET_COSIGNER(newCosigner)`
+- `SET_COSIGNER(newCosigner)` — yalnızca önerir (`pendingCosigner`); yeni cüzdan `acceptCosigner` ile kabul edince değişir. Mevcut cosigner'ı önermek bekleyen öneriyi siler. Böylece bir hesap rızası olmayan bir adrese bağlanamaz.
 - `CANCEL_RECOVERY()`
+- `ROTATE_RECOVERY(newRecoveryPub, pop)` — kurtarma anahtarını değiştirir (`recoveryNextLeaf = 1`), bekleyen kurtarmayı iptal eder. Sızmış bir kurtarma kodu bununla geçersiz kılınır.
 
 Kurtarma (kurtarma anahtarıyla imzalı, cosigner gerekmez):
-- `startRecovery(accountId, newCosigner, newMainPub, newMainPop, recoverySig)` → `readyAt = now + RECOVERY_DELAY`. Yaprak numarası imzanın kendisinden okunur. Herkes gönderebilir (cüzdan kayıpsa da çalışır).
-- `finalizeRecovery(accountId)` → süre dolunca (herkes çağırabilir) cosigner ve ana anahtar değişir, `keyEpoch++`, `listingGen++` ile eski anahtarla açılmış tüm ilanlar geçersiz olur.
+- `startRecovery(accountId, newCosigner, newMainPub, newMainPop, deadline, recoverySig)` → `readyAt = now + RECOVERY_DELAY`. Yaprak numarası imzanın kendisinden okunur. Herkes gönderebilir (cüzdan kayıpsa da çalışır). Yaprak aralığı, yeni anahtarın ayrıştırılması, PoP'u ve kaydı imza doğrulamasından önce kontrol edilir; imza doğrulandıktan sonra işlem geri dönmez, yani zincirde görünen bir kurtarma imzasının yaprağı hep harcanmıştır.
+- `finalizeRecovery(accountId)` → süre dolunca yalnızca `newCosigner` çağırabilir (rızası budur); cosigner ve ana anahtar değişir, `keyEpoch++`, `listingGen++` ile eski anahtarla açılmış tüm ilanlar geçersiz olur.
+- Kurtarma tek faktörlüdür: kurtarma kodunu ele geçiren biri, sahip her seferinde iptal etmezse hesabı alabilir. Kod sızdıysa sahip `ROTATE_RECOVERY` ile yenisine geçmelidir.
 
 ### 5.3 `QwaddleFactory`, `QwaddleCollection`, `QwaddleRenderer`
+- Fabrika admini bir koleksiyonu yalnızca `creatorAccountId == 1` (ev hesabı, hazine) ise "resmi" işaretler. Admin kendi hesabına gelir yönlendiren bir koleksiyona resmi işaret veremez.
 - `createCollection(Config)` → yeni değiştirilemez ERC-721. `Config`: name (1-64), symbol (1-16), description (0-1000), baseURI, maxSupply, price, maxPerWallet, startTime, endTime, royaltyBps, creatorAccountId. Metinler yalnızca yazdırılabilir ASCII, `"` ve `\` yok (JSON'a olduğu gibi gömülür). `msg.sender`, `creatorAccountId` hesabının cosigner'ı olmalı.
 - **URI modu** (baseURI dolu): `tokenURI = baseURI + id`. Baştan mühürlü.
-- **Zincir üstü trait modu** (baseURI boş): yaratıcı `setPalette(rgb)` (1-255 renk, bir kez), `addCategory(name)` (en fazla 16), `addTraits(category, names, weights, layers)` (kategori başına en fazla 64; ağırlık 1-10.000; isim 1-32 karakter) çağırır, sonra `seal()`. Katman: 32x32, RLE (adet 1-255, renk indeksi; 0 = şeffaf), SSTORE2 ile saklanır, `PixelLayers.validate` ile tam 1024 piksel ve geçerli renk kontrol edilir. Mühürden önce mint yok, mühürden sonra değişiklik yok.
-- `mint(quantity, toAccountId)` payable — NFT vault'a mint edilir ve `toAccountId` hesabına yazılır. Trait modunda her token için `seedOf[id]` sabitlenir; `traitsOf(id)` ağırlıklı seçimi tohumdan hesaplar. Gelir: platform payı hazineye, kalanı creator'ın PQ hesabına.
+- **Zincir üstü trait modu** (baseURI boş): yaratıcı `setPalette(rgb)` (1-255 renk, bir kez), `addCategory(name)` (en fazla 16), `addTraits(category, names, weights, layers)` (kategori başına en fazla 64; ağırlık 1-10.000; isim 1-32 karakter) çağırır, sonra `seal()`. Katman: 32x32, RLE (adet 1-255, renk indeksi; 0 = şeffaf), SSTORE2 ile saklanır, `PixelLayers.validate` ile tam 1024 piksel ve geçerli renk kontrol edilir. Mühürden önce mint yok, mühürden sonra değişiklik yok. Kurulum ve mühür hakkı, koleksiyonu açan cüzdana değil yaratıcı hesabın **güncel** cosigner'ına aittir; LMS imzalı bir cosigner değişikliği bu hakkı eski cüzdandan da alır.
+- `mint(quantity, toAccountId)` payable — NFT vault'a mint edilir ve `toAccountId` hesabına yazılır. `maxPerWallet` hem gönderen cüzdan hem de alıcı hesap başına sayılır (yeni cüzdanlarla tek hesaba sınırsız mint yapılamaz). Trait modunda commit-reveal kullanılır: mint bir taahhüt ve hedef blok (sonraki blok) kaydeder; partinin tohumu o bloğun hash'i ile taahhüdün hash'idir. `seedOf(id)` / `traitsOf(id)` hedef blok geçmeden `NotRevealed` ile geri döner, yani mint eden işlem kendi çekilişini göremez ve buna göre geri dönemez. `reveal(n)` herkesçe çağrılabilir ve her mint önceki 4 partiyi saklar. Hedef bloğun hash'i 256 bloktan eski olursa `reveal` partinin hedefini bir sonraki bloğa taşır; mint anında bilinen bir değere düşülmez. Gelir: platform payı hazineye, kalanı creator'ın PQ hesabına.
 - `QwaddleRenderer` durumsuz: katmanları birleştirip yatay aynı renk dizilerini `<rect>` olarak yazan SVG ve base64 JSON metadata üretir (`tokenURI`, `imageOf`, `contractURI`). Sıcak yol assembly ile yazıldı; en kötü durum ~5,5M gaz (view).
-- Bilinen sınır: rastgelelik önceki blok hash'i + prevrandao + mint eden adresten gelir; mint eden işlemi geri çevirerek kendi trait'ini etkileyebilir.
+- Bilinen sınır: blok hash'ini zincirin sequencer'ı üretir; sequencer'ın hash'i kendi lehine öğütmeyeceğine güvenilir.
 
 ## 6. Ne PQ, ne klasik
 
 | Bileşen | Durum |
 |---|---|
 | Vault'taki NFT'ler, PQ hesap bakiyeleri (satış, mint geliri, royalty, ücret) | PQ (beta'da PQ **ve** cüzdan) |
-| Anahtar değişimi, kurtarma | PQ |
+| Anahtar değişimi, kurtarma | PQ (kurtarma yalnızca kurtarma anahtarıyla, tek faktör) |
+| Fabrika admini (launch kapısı, resmi işaret) | Klasik (ECDSA); fonlara dokunamaz |
 | Kullanıcının normal cüzdanı, vault'a giren ödemeler | Klasik |
 | Vault'tan çıkmış NFT ve çekilmiş ETH | Klasik |
 | Robinhood Chain sequencer'ı ve yükseltme anahtarları | Klasik (bizim kontrolümüzde değil) |
