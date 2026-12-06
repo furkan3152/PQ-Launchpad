@@ -38,6 +38,31 @@ function AdminGate() {
   return <Admin />;
 }
 
+const RESET_KEY = "qwaddle:notice:testnet-reset-v3";
+
+/** One-time notice after the testnet contracts were replaced; dismissed per browser. */
+function ResetNotice() {
+  const [open, setOpen] = useState(() => Number(import.meta.env.VITE_CHAIN_ID) === 46630 && localStorage.getItem(RESET_KEY) !== "1");
+  if (!open) return null;
+  return (
+    <div className="strip" role="status">
+      <span>
+        Testnet was reset on Dec 6 for a security upgrade. Vaults and NFTs from the earlier test contracts stay there and are not shown here; open a new vault to keep testing.
+      </span>
+      <button
+        type="button"
+        className="btn ghost sm"
+        onClick={() => {
+          localStorage.setItem(RESET_KEY, "1");
+          setOpen(false);
+        }}
+      >
+        Got it
+      </button>
+    </div>
+  );
+}
+
 export function App() {
   const { readerError, gateError } = useApp();
   const route = useRoute();
@@ -50,6 +75,7 @@ export function App() {
         Skip to content
       </a>
       <Header route={route} query={query} setQuery={setQuery} />
+      <ResetNotice />
       {readerError && (
         <div className="strip" role="status">
           Cannot reach the network: {readerError}
