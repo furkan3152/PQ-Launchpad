@@ -8,7 +8,7 @@ from PIL import Image
 
 import qpix as q
 
-OUT = os.path.join(q.BRAND, "logo")
+OUT = os.path.join(q.BRAND, "proposals", "vault-crest")
 
 
 def ice_ground(im, top):

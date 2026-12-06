@@ -3,8 +3,11 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 python3 make_mascot.py
-python3 make_logo.py
-python3 make_identity.py
+python3 ../genesis/make_genesis.py
+python3 ../genesis/previews.py
+python3 make_logo_icehole.py      # official logo, X avatar (brand/logo/)
+python3 make_antarctica.py        # X banner + colony/build animations
 python3 make_hello.py
 python3 make_tech.py
+# The earlier "Vault Crest" proposal: python3 make_logo.py && python3 make_identity.py
 echo "brand assets written to $(cd .. && pwd)"

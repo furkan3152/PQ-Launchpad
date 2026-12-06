@@ -19,7 +19,7 @@ from PIL import Image, ImageDraw
 
 import qpix as q
 
-OUT = os.path.join(q.BRAND, "logo")
+OUT = os.path.join(q.BRAND, "proposals", "vault-crest")
 P = q.PAL
 
 
