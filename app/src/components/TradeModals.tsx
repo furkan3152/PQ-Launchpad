@@ -996,7 +996,7 @@ export function UnvaultModal({ col, tokenId, listed, onDone }: { col: Collection
             />
           )}
           <Callout tone="danger" icon="alert">
-            Outside the vault this item is guarded only by your wallet's key, and its record shows it left the vault.
+            Post-quantum protection ends when this item leaves the vault: in your wallet it is guarded only by your wallet's key (ECDSA). You can then list it on other marketplaces such as OpenSea, but sales there are not signed with your PQ key. Its record shows it left the vault, and you can deposit it back at any time.
             {listed ? " Your current listing is closed." : ""}
           </Callout>
           {chain && session && (
