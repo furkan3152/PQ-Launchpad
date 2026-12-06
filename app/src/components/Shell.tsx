@@ -263,7 +263,7 @@ export function AccountPill() {
     <Menu
       label="Account"
       head={<AccountSummary />}
-      items={accountItems(!!gate?.isAdmin, disconnect)}
+      items={accountItems(!!(gate?.isAdmin || gate?.isPendingAdmin), disconnect)}
       trigger={({ ref, ...p }) => (
         <button ref={ref} type="button" className="acct" aria-label={`Account ${short(chain.account)}`} {...p}>
           <span className={`pq-dot ${session ? "" : "setup"}`} title={session ? "PQ vault unlocked" : "PQ key locked"} aria-hidden />
@@ -310,7 +310,7 @@ export function Header({ route, query, setQuery }: { route: Route; query: string
           <a href="#/me" aria-current={cur("vault")}>
             Vault
           </a>
-          {gate?.isAdmin && (
+          {(gate?.isAdmin || gate?.isPendingAdmin) && (
             <a href="#/admin" className="admin-link" aria-current={cur("admin")}>
               Admin
             </a>
@@ -366,7 +366,7 @@ export function BottomTabBar({ route }: { route: Route }) {
           <>
             <AccountSummary />
             <div className="stack tight">
-              {accountItems(!!gate?.isAdmin, disconnect).map((it, i) =>
+              {accountItems(!!(gate?.isAdmin || gate?.isPendingAdmin), disconnect).map((it, i) =>
                 it === "sep" ? null : it.href ? (
                   <a key={i} className="menu-item" href={`#${it.href}`} onClick={() => setOpen(false)}>
                     {it.icon && <Icon name={it.icon} />}

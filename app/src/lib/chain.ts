@@ -66,11 +66,44 @@ export async function publicReader(): Promise<Reader> {
   };
 }
 
+/**
+ * Asks the wallet to switch to the app's chain, adding it first when the wallet does
+ * not know it. Skipped for local dev chains, which have no public RPC to hand over.
+ */
+async function ensureNetwork(eth: EIP1193Provider) {
+  const want = Number(import.meta.env.VITE_CHAIN_ID ?? 31337);
+  const rpc = import.meta.env.VITE_RPC_URL as string | undefined;
+  if (!rpc || !rpc.startsWith("https://")) return;
+  const current = Number(await eth.request({ method: "eth_chainId" }));
+  if (current === want) return;
+  const chainId = `0x${want.toString(16)}` as Hex;
+  try {
+    await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId }] });
+  } catch (err) {
+    const code = (err as { code?: number; data?: { originalError?: { code?: number } } }).code ?? (err as { data?: { originalError?: { code?: number } } }).data?.originalError?.code;
+    if (code !== 4902) throw new Error(`Switch your wallet to ${import.meta.env.VITE_CHAIN_NAME ?? `chain ${want}`} to continue.`);
+    const explorer = import.meta.env.VITE_EXPLORER_URL as string | undefined;
+    await eth.request({
+      method: "wallet_addEthereumChain",
+      params: [
+        {
+          chainId,
+          chainName: String(import.meta.env.VITE_CHAIN_NAME ?? `Chain ${want}`),
+          nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+          rpcUrls: [rpc],
+          ...(explorer ? { blockExplorerUrls: [explorer] } : {}),
+        },
+      ],
+    } as never);
+  }
+}
+
 export async function connect(): Promise<Chain> {
   const eth = window.ethereum;
   if (!eth) throw new Error("No browser wallet found. Install an EVM wallet to continue.");
   const accounts = (await eth.request({ method: "eth_requestAccounts" })) as Address[];
   if (!accounts[0]) throw new Error("Wallet returned no account");
+  await ensureNetwork(eth);
   const chainId = Number(await eth.request({ method: "eth_chainId" }));
   const deployment = await loadDeployment(chainId);
   const chain = chainDef(chainId);

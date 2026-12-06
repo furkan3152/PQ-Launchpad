@@ -28,8 +28,10 @@ function NotFound() {
 }
 
 function AdminGate() {
-  const { gate, gateError } = useApp();
+  const { gate, gateError, chain } = useApp();
   if (gate === null && !gateError) return <div className="page"><Loading label="Reading the launch gate" /></div>;
+  // No wallet yet: let the admin (or pending admin) connect from this link.
+  if (!chain && gate) return <Admin />;
   // Not shown in nav and indistinguishable from a missing page for anyone but the
   // admin (or the pending admin, who needs it to accept the role).
   if (!gate || !(gate.isAdmin || gate.isPendingAdmin)) return <NotFound />;
