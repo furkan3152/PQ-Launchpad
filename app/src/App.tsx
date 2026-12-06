@@ -1,65 +1,57 @@
 import { useState } from "react";
 import { useApp } from "./state";
-import { KeyPanel } from "./components/KeyPanel";
-import { Launchpad } from "./components/Launchpad";
-import { Market } from "./components/Market";
-import { VaultPanel } from "./components/VaultPanel";
-import { Security } from "./components/Security";
-
-const TABS = ["Launchpad", "Market", "Vault", "Security"] as const;
-type Tab = (typeof TABS)[number];
+import { useRoute } from "./router";
+import { Explore } from "./pages/Explore";
+import { CollectionPage } from "./pages/CollectionPage";
+import { ItemPage } from "./pages/ItemPage";
+import { Studio } from "./pages/Studio";
+import { Profile } from "./pages/Profile";
+import { Link, short } from "./components/ui";
 
 export function App() {
-  const { chain, busy, message, connectWallet } = useApp();
-  const [tab, setTab] = useState<Tab>("Launchpad");
+  const { chain, session, busy, message, connectWallet } = useApp();
+  const route = useRoute();
+  const [query, setQuery] = useState("");
 
   return (
     <div className="app">
       <header className="top">
-        <div className="brand">
-          <img className="mascot" src="/qelvin-512-transparent.png" alt="Qelvin the penguin" />
-          <img className="word" src="/qwaddle-wordmark-4x.png" alt="Qwaddle" />
-          <span className="beta">UNAUDITED BETA</span>
-        </div>
+        <Link to="/" className="brand">
+          <img src="/qwaddle-lockup.png" alt="Qwaddle" />
+        </Link>
+        <input
+          className="search"
+          placeholder="Search collections"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            if (route.page !== "explore") location.hash = "/";
+          }}
+        />
+        <nav className="main-nav">
+          <Link to="/" className={route.page === "explore" ? "on" : ""}>Explore</Link>
+          <Link to="/create" className={route.page === "create" ? "on" : ""}>Create</Link>
+          <Link to="/me" className={route.page === "me" ? "on" : ""}>Vault</Link>
+        </nav>
         {chain ? (
-          <div className="small mono">
-            {chain.account.slice(0, 6)}…{chain.account.slice(-4)} · chain {chain.chainId}
-          </div>
+          <Link to="/me" className="acct">
+            <span className={`dot ${session ? "on" : ""}`} />
+            {session ? `PQ #${session.accountId}` : "Locked"} · {short(chain.account)}
+          </Link>
         ) : (
           <button className="btn" onClick={connectWallet} disabled={!!busy}>
-            Connect wallet
+            Connect
           </button>
         )}
       </header>
 
-      {!chain ? (
-        <section className="panel">
-          <h2>NFTs in a post-quantum vault</h2>
-          <p>
-            Mint and trade NFTs that sit in a vault controlled by a hash-based post-quantum signature (LMS, NIST SP
-            800-208). In this beta every move needs that signature <b>and</b> your wallet, so neither key works alone.
-          </p>
-          <p className="small muted">
-            What stays classical: the chain itself, your normal wallet, ETH you send in, and anything you take out of the
-            vault.
-          </p>
-        </section>
-      ) : (
-        <>
-          <KeyPanel />
-          <nav className="tabs">
-            {TABS.map((t) => (
-              <button key={t} className={`tab ${tab === t ? "on" : ""}`} onClick={() => setTab(t)}>
-                {t}
-              </button>
-            ))}
-          </nav>
-          {tab === "Launchpad" && <Launchpad />}
-          {tab === "Market" && <Market />}
-          {tab === "Vault" && <VaultPanel />}
-          {tab === "Security" && <Security />}
-        </>
-      )}
+      <main>
+        {route.page === "explore" && <Explore query={query} />}
+        {route.page === "collection" && <CollectionPage address={route.address} tab={route.tab} />}
+        {route.page === "item" && <ItemPage address={route.address} tokenId={route.tokenId} />}
+        {route.page === "create" && <Studio />}
+        {route.page === "me" && <Profile tab={route.tab} />}
+      </main>
 
       {(busy || message) && (
         <div className="toast" role="status">
@@ -67,7 +59,10 @@ export function App() {
           <div className={busy ? "" : message?.kind === "ok" ? "ok" : "err"}>{busy ?? message?.text}</div>
         </div>
       )}
-      <footer>Qwaddle · unaudited beta · contracts have no admin key</footer>
+      <footer>
+        <img src="/qwaddle-mark.png" alt="" />
+        <span>Qwaddle · unaudited beta · NFTs kept in a vault behind post-quantum LMS signatures · contracts have no admin key</span>
+      </footer>
     </div>
   );
 }

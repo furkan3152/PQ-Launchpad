@@ -1,0 +1,38 @@
+import { useEffect, useState } from "react";
+
+/** Tiny hash router: #/, #/c/<address>, #/c/<address>/<tokenId>, #/create, #/me, #/me/<tab>. */
+export type Route =
+  | { page: "explore" }
+  | { page: "collection"; address: `0x${string}`; tab: "items" | "activity" }
+  | { page: "item"; address: `0x${string}`; tokenId: bigint }
+  | { page: "create" }
+  | { page: "me"; tab: string };
+
+export function parse(hash: string): Route {
+  const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
+  const addr = (s?: string) => (s && /^0x[0-9a-fA-F]{40}$/.test(s) ? (s as `0x${string}`) : null);
+  if (parts[0] === "c" && addr(parts[1])) {
+    if (parts[2] && /^\d+$/.test(parts[2])) return { page: "item", address: addr(parts[1])!, tokenId: BigInt(parts[2]) };
+    return { page: "collection", address: addr(parts[1])!, tab: parts[2] === "activity" ? "activity" : "items" };
+  }
+  if (parts[0] === "create") return { page: "create" };
+  if (parts[0] === "me") return { page: "me", tab: parts[1] ?? "collected" };
+  return { page: "explore" };
+}
+
+export function useRoute(): Route {
+  const [route, setRoute] = useState(() => parse(location.hash));
+  useEffect(() => {
+    const on = () => {
+      setRoute(parse(location.hash));
+      window.scrollTo(0, 0);
+    };
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  return route;
+}
+
+export const go = (path: string) => {
+  location.hash = path;
+};

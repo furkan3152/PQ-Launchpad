@@ -1,6 +1,6 @@
 import { encodeAbiParameters, parseEventLogs, toHex as hex, type Address, type Hex } from "viem";
 import { collectionAbi, factoryAbi, vaultAbi } from "../abi.generated";
-import type { Chain } from "./chain";
+import type { Chain, Reader } from "./chain";
 import { fromHex, nextSafeLeaf, toHex } from "./keystore";
 import { KeyPurpose, OpType } from "./digest";
 import { loadKey, signOp, signPop, type PqKey } from "./pq";
@@ -10,7 +10,7 @@ export const LEAF_WARNING = 1000;
 
 export type OnchainAccount = Awaited<ReturnType<typeof readAccount>>;
 
-export function readAccount(c: Chain, id: bigint) {
+export function readAccount(c: Reader, id: bigint) {
   return c.publicClient.readContract({ address: c.deployment.vault, abi: vaultAbi, functionName: "getAccount", args: [id] });
 }
 
@@ -202,6 +202,7 @@ export async function mint(c: Chain, collection: Address, quantity: bigint, toAc
 export interface CollectionConfig {
   name: string;
   symbol: string;
+  description: string;
   baseURI: string;
   maxSupply: bigint;
   price: bigint;
@@ -223,77 +224,11 @@ export async function createCollection(c: Chain, cfg: CollectionConfig) {
   }));
 }
 
-export interface CollectionInfo {
-  address: Address;
-  name: string;
-  symbol: string;
-  price: bigint;
-  maxSupply: bigint;
-  totalMinted: bigint;
-  maxPerWallet: bigint;
-  royaltyBps: number;
-  creatorAccountId: bigint;
-  startTime: bigint;
-  endTime: bigint;
-}
-
-export async function listCollections(c: Chain): Promise<CollectionInfo[]> {
-  const count = await c.publicClient.readContract({ address: c.deployment.factory, abi: factoryAbi, functionName: "collectionCount" });
-  const start = count > 50n ? count - 50n : 0n;
-  const addrs = await c.publicClient.readContract({
-    address: c.deployment.factory,
-    abi: factoryAbi,
-    functionName: "collections",
-    args: [start, 50n],
-  });
-  return Promise.all(
-    [...addrs].reverse().map(async (address) => {
-      const r = <F extends "name" | "symbol" | "price" | "maxSupply" | "totalMinted" | "maxPerWallet" | "royaltyBps" | "creatorAccountId" | "startTime" | "endTime">(
-        functionName: F,
-      ) => c.publicClient.readContract({ address, abi: collectionAbi, functionName } as never) as Promise<never>;
-      const [name, symbol, price, maxSupply, totalMinted, maxPerWallet, royaltyBps, creatorAccountId, startTime, endTime] =
-        await Promise.all([
-          r("name"),
-          r("symbol"),
-          r("price"),
-          r("maxSupply"),
-          r("totalMinted"),
-          r("maxPerWallet"),
-          r("royaltyBps"),
-          r("creatorAccountId"),
-          r("startTime"),
-          r("endTime"),
-        ]);
-      return { address, name, symbol, price, maxSupply, totalMinted, maxPerWallet, royaltyBps, creatorAccountId, startTime, endTime };
-    }),
-  );
-}
-
-export interface ListingInfo {
-  id: bigint;
-  collection: Address;
-  tokenId: bigint;
-  seller: bigint;
-  price: bigint;
-}
-
-export async function listListings(c: Chain): Promise<ListingInfo[]> {
-  const count = await c.publicClient.readContract({ address: c.deployment.vault, abi: vaultAbi, functionName: "listingCount" });
-  const out: ListingInfo[] = [];
-  for (let id = count; id > 0n && id > count - 100n; id--) {
-    const valid = await c.publicClient.readContract({ address: c.deployment.vault, abi: vaultAbi, functionName: "isListingValid", args: [id] });
-    if (!valid) continue;
-    const l = await c.publicClient.readContract({ address: c.deployment.vault, abi: vaultAbi, functionName: "getListing", args: [id] });
-    out.push({ id, collection: l.collection, tokenId: l.tokenId, seller: l.seller, price: l.price });
-  }
-  return out;
-}
-
-export async function holdings(c: Chain, accountId: bigint) {
+export async function holdings(c: Reader, accountId: bigint) {
   return c.publicClient.readContract({ address: c.deployment.vault, abi: vaultAbi, functionName: "holdingsOf", args: [accountId] });
 }
 
-export async function pendingRecovery(c: Chain, accountId: bigint) {
+export async function pendingRecovery(c: Reader, accountId: bigint) {
   return c.publicClient.readContract({ address: c.deployment.vault, abi: vaultAbi, functionName: "getRecovery", args: [accountId] });
 }
 

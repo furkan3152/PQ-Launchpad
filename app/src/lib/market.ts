@@ -1,0 +1,398 @@
+/**
+ * Read side of the marketplace: collections, tokens, traits, images, listings and
+ * activity, all read straight from the chain. Immutable data (sealed trait sets,
+ * token traits and images) is cached in memory; everything else is read fresh.
+ */
+import { parseEventLogs, type Address, type Log } from "viem";
+import { collectionAbi, factoryAbi, vaultAbi } from "../abi.generated";
+import type { Reader } from "./chain";
+
+/** Runs `fn` over `items` with at most `n` calls in flight. */
+export async function pool<T, R>(items: readonly T[], n: number, fn: (t: T, i: number) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]!, i);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, worker));
+  return out;
+}
+
+const memo = new Map<string, Promise<unknown>>();
+function once<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  let p = memo.get(key) as Promise<T> | undefined;
+  if (!p) {
+    p = fn();
+    memo.set(key, p);
+    p.catch(() => memo.delete(key));
+  }
+  return p;
+}
+
+const lc = (a: string) => a.toLowerCase();
+
+// --------------------------------------------------------------- collections
+
+export interface Collection {
+  address: Address;
+  name: string;
+  symbol: string;
+  description: string;
+  price: bigint;
+  maxSupply: bigint;
+  totalMinted: bigint;
+  maxPerWallet: bigint;
+  royaltyBps: number;
+  creatorAccountId: bigint;
+  creator: Address;
+  startTime: bigint;
+  endTime: bigint;
+  onchainTraits: boolean;
+  sealed: boolean;
+}
+
+type ColFn =
+  | "name"
+  | "symbol"
+  | "description"
+  | "price"
+  | "maxSupply"
+  | "totalMinted"
+  | "maxPerWallet"
+  | "royaltyBps"
+  | "creatorAccountId"
+  | "creator"
+  | "startTime"
+  | "endTime"
+  | "onchainTraits"
+  | "sealed_";
+
+export async function readCollection(r: Reader, address: Address): Promise<Collection> {
+  const read = <T>(functionName: ColFn) =>
+    r.publicClient.readContract({ address, abi: collectionAbi, functionName } as never) as Promise<T>;
+  const [name, symbol, description, price, maxSupply, totalMinted, maxPerWallet, royaltyBps, creatorAccountId, creator, startTime, endTime, onchainTraits, sealed] =
+    await Promise.all([
+      read<string>("name"),
+      read<string>("symbol"),
+      read<string>("description"),
+      read<bigint>("price"),
+      read<bigint>("maxSupply"),
+      read<bigint>("totalMinted"),
+      read<bigint>("maxPerWallet"),
+      read<number>("royaltyBps"),
+      read<bigint>("creatorAccountId"),
+      read<Address>("creator"),
+      read<bigint>("startTime"),
+      read<bigint>("endTime"),
+      read<boolean>("onchainTraits"),
+      read<boolean>("sealed_"),
+    ]);
+  return {
+    address,
+    name,
+    symbol,
+    description,
+    price,
+    maxSupply,
+    totalMinted,
+    maxPerWallet,
+    royaltyBps,
+    creatorAccountId,
+    creator,
+    startTime,
+    endTime,
+    onchainTraits,
+    sealed,
+  };
+}
+
+export async function listCollections(r: Reader): Promise<Collection[]> {
+  const count = await r.publicClient.readContract({ address: r.deployment.factory, abi: factoryAbi, functionName: "collectionCount" });
+  const addrs: Address[] = [];
+  for (let off = 0n; off < count; off += 100n) {
+    const page = await r.publicClient.readContract({
+      address: r.deployment.factory,
+      abi: factoryAbi,
+      functionName: "collections",
+      args: [off, 100n],
+    });
+    addrs.push(...page);
+  }
+  return pool(addrs, 6, (a) => readCollection(r, a));
+}
+
+export function mintState(c: Collection, now = BigInt(Math.floor(Date.now() / 1000))) {
+  if (!c.sealed) return "setup" as const;
+  if (c.totalMinted >= c.maxSupply) return "soldout" as const;
+  if (now < c.startTime) return "soon" as const;
+  if (c.endTime !== 0n && now > c.endTime) return "ended" as const;
+  return "live" as const;
+}
+
+// --------------------------------------------------------------- traits
+
+export interface TraitDef {
+  name: string;
+  weight: number;
+}
+export interface CategoryDef {
+  name: string;
+  totalWeight: number;
+  traits: TraitDef[];
+}
+
+async function readSchema(r: Reader, address: Address): Promise<CategoryDef[]> {
+  const n = await r.publicClient.readContract({ address, abi: collectionAbi, functionName: "categoryCount" });
+  return pool(Array.from({ length: Number(n) }, (_, i) => i), 4, async (c) => {
+    const [name, count, total] = await r.publicClient.readContract({
+      address,
+      abi: collectionAbi,
+      functionName: "category",
+      args: [BigInt(c)],
+    });
+    const traits = await pool(Array.from({ length: Number(count) }, (_, i) => i), 6, async (t) => {
+      const [tn, w] = await r.publicClient.readContract({
+        address,
+        abi: collectionAbi,
+        functionName: "trait",
+        args: [BigInt(c), BigInt(t)],
+      });
+      return { name: tn, weight: Number(w) };
+    });
+    return { name, totalWeight: Number(total), traits };
+  });
+}
+
+/** Trait categories of a collection; cached once sealed (it can never change again). */
+export function traitSchema(r: Reader, col: Collection): Promise<CategoryDef[]> {
+  if (!col.onchainTraits) return Promise.resolve([]);
+  if (!col.sealed) return readSchema(r, col.address);
+  return once(`schema:${r.chainId}:${lc(col.address)}`, () => readSchema(r, col.address));
+}
+
+export function tokenTraits(r: Reader, col: Address, id: bigint): Promise<number[]> {
+  return once(`traits:${r.chainId}:${lc(col)}:${id}`, async () => {
+    const idx = await r.publicClient.readContract({ address: col, abi: collectionAbi, functionName: "traitsOf", args: [id] });
+    return idx.map(Number);
+  });
+}
+
+// --------------------------------------------------------------- images
+
+const utf8ToB64 = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
+const svgUri = (svg: string) => `data:image/svg+xml;base64,${utf8ToB64(svg)}`;
+
+/** Only images that cannot run code or leak the viewer's IP to arbitrary hosts. */
+function safeImage(src: unknown): string | null {
+  if (typeof src !== "string") return null;
+  if (/^data:image\/(png|gif|webp|svg\+xml)[;,]/.test(src)) return src;
+  if (src.startsWith("ipfs://")) return `https://ipfs.io/ipfs/${src.slice(7).replace(/^ipfs\//, "")}`;
+  if (src.startsWith("https://")) return src;
+  return null;
+}
+
+function decodeDataJson(uri: string): Record<string, unknown> | null {
+  const b64 = "data:application/json;base64,";
+  if (uri.startsWith(b64)) {
+    const bytes = Uint8Array.from(atob(uri.slice(b64.length)), (ch) => ch.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
+  return null;
+}
+
+/** Token image as a URL usable in <img>; null when it cannot be shown safely. */
+export function tokenImage(r: Reader, col: Collection, id: bigint): Promise<string | null> {
+  return once(`img:${r.chainId}:${lc(col.address)}:${id}`, async () => {
+    if (col.onchainTraits) {
+      const svg = await r.publicClient.readContract({ address: col.address, abi: collectionAbi, functionName: "imageOf", args: [id] });
+      return svgUri(svg);
+    }
+    const uri = await r.publicClient.readContract({ address: col.address, abi: collectionAbi, functionName: "tokenURI", args: [id] });
+    const inline = decodeDataJson(uri);
+    if (inline) return safeImage(inline.image);
+    const url = safeImage(uri);
+    if (!url) return null;
+    try {
+      const res = await fetch(url);
+      const json = (await res.json()) as Record<string, unknown>;
+      return safeImage(json.image);
+    } catch {
+      return null;
+    }
+  });
+}
+
+/** Collection avatar: the on-chain preview, or token #1 for hosted collections. */
+export function collectionImage(r: Reader, col: Collection): Promise<string | null> {
+  const key = `cimg:${r.chainId}:${lc(col.address)}`;
+  const load = async () => {
+    if (col.onchainTraits) {
+      const uri = await r.publicClient.readContract({ address: col.address, abi: collectionAbi, functionName: "contractURI" });
+      const json = uri ? decodeDataJson(uri) : null;
+      return json ? safeImage(json.image) : null;
+    }
+    return col.totalMinted > 0n ? tokenImage(r, col, 1n) : null;
+  };
+  return col.sealed ? once(key, load) : load();
+}
+
+// --------------------------------------------------------------- vault events
+
+export type Activity =
+  | { kind: "mint"; block: bigint; tx: string; account: bigint; collection: Address; first: bigint; quantity: bigint }
+  | { kind: "list"; block: bigint; tx: string; listingId: bigint; account: bigint; collection: Address; tokenId: bigint; price: bigint }
+  | { kind: "sale"; block: bigint; tx: string; listingId: bigint; account: bigint; seller: bigint; collection: Address; tokenId: bigint; price: bigint }
+  | { kind: "transfer"; block: bigint; tx: string; from: bigint; account: bigint; collection: Address; tokenId: bigint }
+  | { kind: "unvault"; block: bigint; tx: string; account: bigint; collection: Address; tokenId: bigint; to: Address };
+
+interface EventStore {
+  to: bigint;
+  logs: Log[];
+}
+const stores = new Map<string, EventStore>();
+const locks = new Map<string, Promise<Log[]>>();
+const CHUNK = 20_000n;
+
+/** All vault logs since deployment, fetched incrementally and kept in memory. */
+function vaultLogs(r: Reader): Promise<Log[]> {
+  // Serialised per vault so concurrent callers never append the same range twice.
+  const key = `${r.chainId}:${lc(r.deployment.vault)}`;
+  const next = (locks.get(key) ?? Promise.resolve([] as Log[])).catch(() => [] as Log[]).then(() => fetchLogs(r, key));
+  locks.set(key, next);
+  return next;
+}
+
+async function fetchLogs(r: Reader, key: string): Promise<Log[]> {
+  const store = stores.get(key) ?? { to: BigInt(r.deployment.deployBlock) - 1n, logs: [] };
+  const head = await r.publicClient.getBlockNumber();
+  for (let from = store.to + 1n; from <= head; from += CHUNK) {
+    const to = from + CHUNK - 1n > head ? head : from + CHUNK - 1n;
+    const logs = await r.publicClient.getLogs({ address: r.deployment.vault, fromBlock: from, toBlock: to });
+    store.logs.push(...logs);
+    store.to = to;
+  }
+  stores.set(key, store);
+  return store.logs;
+}
+
+export async function activity(r: Reader): Promise<Activity[]> {
+  const logs = parseEventLogs({ abi: vaultAbi, logs: await vaultLogs(r) });
+  const listings = new Map<bigint, { collection: Address; tokenId: bigint; seller: bigint }>();
+  const out: Activity[] = [];
+  for (const l of logs) {
+    const base = { block: l.blockNumber ?? 0n, tx: l.transactionHash ?? "" };
+    switch (l.eventName) {
+      case "NftMinted":
+        out.push({ kind: "mint", ...base, account: l.args.accountId, collection: l.args.collection, first: l.args.firstTokenId, quantity: l.args.quantity });
+        break;
+      case "Listed":
+        listings.set(l.args.listingId, { collection: l.args.collection, tokenId: l.args.tokenId, seller: l.args.seller });
+        out.push({ kind: "list", ...base, listingId: l.args.listingId, account: l.args.seller, collection: l.args.collection, tokenId: l.args.tokenId, price: l.args.price });
+        break;
+      case "Sold": {
+        const li = listings.get(l.args.listingId);
+        if (li) {
+          out.push({ kind: "sale", ...base, listingId: l.args.listingId, account: l.args.buyerAccount, seller: li.seller, collection: li.collection, tokenId: li.tokenId, price: l.args.price });
+        }
+        break;
+      }
+      case "NftMoved":
+        out.push({ kind: "transfer", ...base, from: l.args.fromAccount, account: l.args.toAccount, collection: l.args.collection, tokenId: l.args.tokenId });
+        break;
+      case "NftUnvaulted":
+        out.push({ kind: "unvault", ...base, account: l.args.accountId, collection: l.args.collection, tokenId: l.args.tokenId, to: l.args.to });
+        break;
+    }
+  }
+  // A sale also moves the NFT between accounts; show it once, as the sale.
+  const saleTx = new Set(out.filter((a) => a.kind === "sale").map((a) => a.tx));
+  return out.filter((a) => !(a.kind === "transfer" && saleTx.has(a.tx))).reverse();
+}
+
+export interface Listing {
+  id: bigint;
+  collection: Address;
+  tokenId: bigint;
+  seller: bigint;
+  price: bigint;
+}
+
+/** Listings that can be bought right now (closed, stale and superseded ones removed). */
+export async function activeListings(r: Reader, acts?: Activity[]): Promise<Listing[]> {
+  const all = (acts ?? (await activity(r))).filter((a): a is Extract<Activity, { kind: "list" }> => a.kind === "list");
+  const latest = new Map<string, (typeof all)[number]>();
+  for (const a of all) {
+    const k = `${lc(a.collection)}:${a.tokenId}`;
+    if (!latest.has(k)) latest.set(k, a); // activity is newest first
+  }
+  const candidates = [...latest.values()];
+  const valid = await pool(candidates, 8, (a) =>
+    r.publicClient.readContract({ address: r.deployment.vault, abi: vaultAbi, functionName: "isListingValid", args: [a.listingId] }),
+  );
+  return candidates
+    .filter((_, i) => valid[i])
+    .map((a) => ({ id: a.listingId, collection: a.collection, tokenId: a.tokenId, seller: a.account, price: a.price }));
+}
+
+export interface Stats {
+  floor: bigint | null;
+  volume: bigint;
+  sales: number;
+  listed: number;
+}
+
+export function statsFor(address: Address, acts: Activity[], listings: Listing[]): Stats {
+  const mine = listings.filter((l) => lc(l.collection) === lc(address));
+  const sales = acts.filter((a) => a.kind === "sale" && lc(a.collection) === lc(address)) as Extract<Activity, { kind: "sale" }>[];
+  return {
+    floor: mine.length ? mine.reduce((m, l) => (l.price < m ? l.price : m), mine[0]!.price) : null,
+    volume: sales.reduce((s, a) => s + a.price, 0n),
+    sales: sales.length,
+    listed: mine.length,
+  };
+}
+
+// --------------------------------------------------------------- tokens
+
+export interface TokenState {
+  ownerAccount: bigint; // 0 when outside the vault
+  ownerAddress: Address | null;
+  everLeft: boolean;
+  listing: Listing | null;
+}
+
+export async function tokenState(r: Reader, col: Address, id: bigint): Promise<TokenState> {
+  const v = { address: r.deployment.vault, abi: vaultAbi } as const;
+  const [ownerAccount, listingId, ownerAddress, everLeft] = await Promise.all([
+    r.publicClient.readContract({ ...v, functionName: "ownerAccount", args: [col, id] }),
+    r.publicClient.readContract({ ...v, functionName: "activeListing", args: [col, id] }),
+    r.publicClient.readContract({ address: col, abi: collectionAbi, functionName: "ownerOf", args: [id] }),
+    r.publicClient.readContract({ address: col, abi: collectionAbi, functionName: "everLeft", args: [id] }),
+  ]);
+  let listing: Listing | null = null;
+  if (listingId !== 0n) {
+    const ok = await r.publicClient.readContract({ ...v, functionName: "isListingValid", args: [listingId] });
+    if (ok) {
+      const l = await r.publicClient.readContract({ ...v, functionName: "getListing", args: [listingId] });
+      listing = { id: listingId, collection: l.collection, tokenId: l.tokenId, seller: l.seller, price: l.price };
+    }
+  }
+  return {
+    ownerAccount,
+    ownerAddress: lc(ownerAddress) === lc(r.deployment.vault) ? null : ownerAddress,
+    everLeft,
+    listing,
+  };
+}
+
+/** Chance of a trait per the creator's weights, in percent. */
+export function chance(cat: CategoryDef, t: number) {
+  return cat.totalWeight ? (cat.traits[t]!.weight / cat.totalWeight) * 100 : 0;
+}
+
+export function fmtPct(p: number) {
+  return p >= 10 ? `${p.toFixed(0)}%` : p >= 1 ? `${p.toFixed(1)}%` : `${p.toFixed(2)}%`;
+}

@@ -1,5 +1,5 @@
-import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
-import { connect, explain, type Chain } from "./lib/chain";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { connect, explain, publicReader, type Chain, type Reader } from "./lib/chain";
 import type { KeyFile } from "./lib/keystore";
 import { dropKey, type PqKey } from "./lib/pq";
 
@@ -11,6 +11,9 @@ export interface Session {
 }
 
 interface Ctx {
+  /** Connected wallet's chain, or the public RPC reader when no wallet is connected. */
+  reader: Reader | null;
+  readerError: string | null;
   chain: Chain | null;
   session: Session | null;
   busy: string | null;
@@ -31,6 +34,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<Ctx["message"]>(null);
   const [version, setVersion] = useState(0);
+  const [pub, setPub] = useState<Reader | null>(null);
+  const [readerError, setReaderError] = useState<string | null>(null);
+
+  useEffect(() => {
+    publicReader().then(setPub, (e) => setReaderError(explain(e)));
+  }, []);
 
   const setSession = useCallback((s: Session | null) => {
     setSessionState((old) => {
@@ -69,7 +78,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [run, setSession]);
 
   return (
-    <AppCtx.Provider value={{ chain, session, busy, message, version, connectWallet, setSession, run }}>
+    <AppCtx.Provider value={{ reader: chain ?? pub, readerError, chain, session, busy, message, version, connectWallet, setSession, run }}>
       {children}
     </AppCtx.Provider>
   );

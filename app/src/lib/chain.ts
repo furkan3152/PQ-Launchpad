@@ -4,6 +4,7 @@ import {
   createPublicClient,
   createWalletClient,
   custom,
+  http,
   type Address,
   type EIP1193Provider,
   type PublicClient,
@@ -23,12 +24,45 @@ export interface Deployment {
   deployBlock: number;
 }
 
-export interface Chain {
+/** Read-only view of a deployment; enough to browse without a wallet. */
+export interface Reader {
   chainId: number;
-  account: Address;
   deployment: Deployment;
   publicClient: PublicClient;
+}
+
+export interface Chain extends Reader {
+  account: Address;
   walletClient: WalletClient;
+}
+
+function chainDef(chainId: number, rpc: string[] = []) {
+  return {
+    id: chainId,
+    name: `chain-${chainId}`,
+    nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+    rpcUrls: { default: { http: rpc } },
+  };
+}
+
+async function loadDeployment(chainId: number): Promise<Deployment> {
+  const res = await fetch(`/deployments/${chainId}.json`, { cache: "no-store" });
+  if (!res.ok) throw new Error(`Qwaddle is not deployed on chain ${chainId}. Switch network in your wallet.`);
+  const deployment = (await res.json()) as Deployment;
+  if (deployment.chainId !== chainId) throw new Error("Deployment file does not match the chain");
+  return deployment;
+}
+
+/** Public RPC reader for the default chain (VITE_CHAIN_ID / VITE_RPC_URL). */
+export async function publicReader(): Promise<Reader> {
+  const chainId = Number(import.meta.env.VITE_CHAIN_ID ?? 31337);
+  const rpc = String(import.meta.env.VITE_RPC_URL ?? "http://127.0.0.1:8545");
+  const deployment = await loadDeployment(chainId);
+  return {
+    chainId,
+    deployment,
+    publicClient: createPublicClient({ chain: chainDef(chainId, [rpc]), transport: http(rpc) }) as PublicClient,
+  };
 }
 
 export async function connect(): Promise<Chain> {
@@ -37,16 +71,8 @@ export async function connect(): Promise<Chain> {
   const accounts = (await eth.request({ method: "eth_requestAccounts" })) as Address[];
   if (!accounts[0]) throw new Error("Wallet returned no account");
   const chainId = Number(await eth.request({ method: "eth_chainId" }));
-  const res = await fetch(`/deployments/${chainId}.json`, { cache: "no-store" });
-  if (!res.ok) throw new Error(`Qwaddle is not deployed on chain ${chainId}. Switch network in your wallet.`);
-  const deployment = (await res.json()) as Deployment;
-  if (deployment.chainId !== chainId) throw new Error("Deployment file does not match the wallet's chain");
-  const chain = {
-    id: chainId,
-    name: `chain-${chainId}`,
-    nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-    rpcUrls: { default: { http: [] as string[] } },
-  };
+  const deployment = await loadDeployment(chainId);
+  const chain = chainDef(chainId);
   const transport = custom(eth);
   return {
     chainId,
@@ -89,4 +115,11 @@ const ERROR_TEXT: Record<string, string> = {
   SoldOut: "Sold out.",
   WalletLimit: "Wallet mint limit reached.",
   NotCreator: "Only the account's cosigner can create a collection for it.",
+  NotSealed: "The creator has not sealed the traits yet, so minting has not opened.",
+  Sealed: "The traits are sealed and can no longer change.",
+  BadText: "Names may use plain ASCII letters, digits and punctuation (no quotes or backslashes).",
+  BadTraits: "The trait data was rejected (palette, weights or limits).",
+  BadLayer: "A trait layer is not a valid 32x32 image for this palette.",
+  BadQuantity: "Mint between 1 and 20 at a time.",
+  BadConfig: "The collection settings are not valid.",
 };
