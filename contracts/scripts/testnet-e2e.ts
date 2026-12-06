@@ -43,20 +43,23 @@ const RPC = "https://rpc.testnet.chain.robinhood.com";
 const DIR = "/root/.qwaddle-testnet";
 const STATE_FILE = `${DIR}/e2e-state.json`;
 const WALLETS_FILE = `${DIR}/e2e-wallets.json`;
-const VAULT = "0xbe6cd289f96debfafa709908f20a75ca588daedf" as Address;
-const FACTORY = "0x8975e72c700a7cabf13ccdfdb46b263cf977ddb5" as Address;
-const GENESIS = "0x313aEB59804Fc03973be5B8E834edBFFc2122c15" as Address;
+// v2 deployment (rotate / setCosigner also kill open listings). v1 run state: e2e-*-v1.json.
+const VAULT = "0xfe50c546331b55924966b32b98707bec89883591" as Address;
+const FACTORY = "0x6dfa68b4b8b81e361e0368c7f25413ed144b7cfc" as Address;
+const GENESIS = "0xeCD1952991Af6d9DE47Ef3ea89482ed8A6adED03" as Address;
+const V1_STATE_FILE = `${DIR}/e2e-state-v1.json`;
+const V1_WALLETS_FILE = `${DIR}/e2e-wallets-v1.json`;
 const TREASURY_ID = 1n;
 const NAMES = ["A", "B", "C", "D", "E", "F"] as const;
 type Name = (typeof NAMES)[number];
 
 const FUND: Record<Name, bigint> = {
-  A: parseEther("0.0036"), // 3 mints + headroom for the reverting 4th mint + gas
-  B: parseEther("0.0019"), // 2 mints + gas
-  C: parseEther("0.0011"), // 1 mint + gas
-  D: parseEther("0.0026"), // 3 mints + gas
-  E: parseEther("0.0016"), // 1 buy + gas
-  F: parseEther("0.0004"), // gas only
+  A: parseEther("0.0062"), // 3 mints + headroom for the reverting 4th mint + gas
+  B: parseEther("0.0034"), // 2 mints + headroom for the wrong-payment calls + gas
+  C: parseEther("0.0018"), // 1 mint + gas
+  D: parseEther("0.0046"), // 3 mints + gas
+  E: parseEther("0.0040"), // 1 buy + headroom for the failing buys + gas
+  F: parseEther("0.0005"), // gas only
 };
 const MIN_DEPLOYER_RESERVE = parseEther("0.003");
 
@@ -110,6 +113,10 @@ const st: State = loadJson<State>(STATE_FILE, {
   acct: {},
   anomalies: [],
 });
+if (!Object.keys(st.sigs).length && existsSync(V1_STATE_FILE)) {
+  // Keep the leaf-reuse guard across deployments: the treasury key is shared with v1.
+  st.sigs = (JSON.parse(readFileSync(V1_STATE_FILE, "utf8")) as State).sigs;
+}
 function save() {
   writeFileSync(STATE_FILE, JSON.stringify(st, (_k, v) => (typeof v === "bigint" ? `${v}n` : v), 2));
 }
@@ -142,9 +149,11 @@ const treasuryJson = JSON.parse(readFileSync(`${DIR}/treasury.json`, "utf8")) as
 
 function ensureWallets() {
   let changed = false;
+  const v1 = loadJson<Wallets>(V1_WALLETS_FILE, {});
   for (const n of NAMES) {
     if (W[n]) continue;
-    const pk = toHex(randomBytes(32));
+    // Reuse the v1 EOA if there is one; LMS masters are always fresh.
+    const pk = v1[n]?.privateKey ?? toHex(randomBytes(32));
     W[n] = {
       privateKey: pk,
       address: privateKeyToAccount(pk).address,
@@ -460,7 +469,7 @@ async function checkAccounting(tag: string) {
 
 // ------------------------------------------------------------------ scenarios
 
-const PRICE = parseEther("0.0007");
+const PRICE = parseEther("0.0014");
 
 async function probe() {
   const [count, lc, tb, open, admin, isCol, official] = await Promise.all([
@@ -526,10 +535,10 @@ async function topup(n: Name, min: bigint) {
 
 async function s2Retry() {
   await step("2-wrongpay-retry", async () => {
-    await topup("B", parseEther("0.0012"));
+    await topup("B", parseEther("0.0018"));
     for (const [id, v, t] of [
-      ["2-wrongpay-low", "0.0006", "Eksik ödeme (B, 1 adet, 0.0006 ETH)"],
-      ["2-wrongpay-high", "0.0008", "Fazla ödeme (B, 1 adet, 0.0008 ETH)"],
+      ["2-wrongpay-low", "0.0013", "Eksik ödeme (B, 1 adet, 0.0013 ETH)"],
+      ["2-wrongpay-high", "0.0015", "Fazla ödeme (B, 1 adet, 0.0015 ETH)"],
     ] as const) {
       await expectRevert(id, "2", t, "WrongPayment", {
         from: addr("B"),
@@ -631,7 +640,7 @@ async function s2Mint() {
         const a = A_("A");
         // the 4th-mint attempt needs the value in the wallet (the node checks it before executing)
         if (!st.txs["topup-A"] && (await ethBal(addr("A"))) < PRICE + parseEther("0.0002")) {
-          await sendEth("topup-A", "0-fonlama", deployer, addr("A"), parseEther("0.0009"));
+          await sendEth("topup-A", "0-fonlama", deployer, addr("A"), PRICE + parseEther("0.0003"));
         }
         await expectRevert("2-walletlimit", "2", "A'nın 4. mint'i", "WalletLimit", {
           from: addr("A"),
@@ -647,20 +656,7 @@ async function s2Mint() {
           value: PRICE,
         }, { expectFail: true, gas: 600_000n });
         result("2-walletlimit-onchain", "2", "4. mint zincirde gönderildi", "status=reverted, ETH iade", `status=${rc.status}`, rc.status === "reverted", ["2-walletlimit-onchain"]);
-        await expectRevert("2-wrongpay-low", "2", "Eksik ödeme (B, 1 adet, 0.0006 ETH)", "WrongPayment", {
-          from: addr("B"),
-          address: GENESIS,
-          fn: "mint",
-          args: [1n, A_("B").id],
-          value: parseEther("0.0006"),
-        });
-        await expectRevert("2-wrongpay-high", "2", "Fazla ödeme (B, 1 adet, 0.0008 ETH)", "WrongPayment", {
-          from: addr("B"),
-          address: GENESIS,
-          fn: "mint",
-          args: [1n, A_("B").id],
-          value: parseEther("0.0008"),
-        });
+        await s2Retry(); // wrong-payment checks from B (before B mints)
       }
     }
     // holdings and ownerOf
@@ -1150,6 +1146,13 @@ async function s8Rotate() {
     const newKey = mainKey("D", 1n);
     const data = enc.rotate(pubOf(newKey), popSig(newKey, addr("D")));
     const rotLabel = "rotate-D";
+    const tokens0 = st.vals["tokens"] as Record<string, string[]>;
+    const T0 = BigInt(tokens0.D![0]!);
+    // v2 change: a listing made before the rotation must die with it
+    const pre = await exec(d, OpType.List, enc.list(GENESIS, T0, parseEther("0.002")), "list-D-prerotate", "13", "execute List");
+    const preId = decodeLogs(pre.r).find((x) => x.eventName === "Listed")!.args.listingId as bigint;
+    st.vals["13.preRotateListing"] = preId.toString();
+    const genBefore = await memo("13.genBeforeRotate", async () => (await getAccount(d.id)).listingGen);
     await exec(d, OpType.RotateKey, data, rotLabel, "8", "execute RotateKey");
     if (!st.vals["rotated:D"]) {
       st.vals["oldLeafAfterRotate:D"] = s.leaf;
@@ -1162,6 +1165,26 @@ async function s8Rotate() {
     }
     const acc_ = await getAccount(d.id);
     result("8-rotate", "8", "D yeni anahtara döner (epoch 1, PoP)", `keyEpoch=1, nextLeaf=1, main.I=${keyId(newKey)}`, `keyEpoch=${acc_.keyEpoch}, nextLeaf=${acc_.nextLeaf}, main.I=${acc_.main.I}`, acc_.keyEpoch === 1 && acc_.nextLeaf === 1 && acc_.main.I.toLowerCase() === keyId(newKey).toLowerCase(), [rotLabel]);
+    {
+      const validPre = await rv<boolean>("isListingValid", [preId]);
+      const genAfter = (await getAccount(d.id)).listingGen;
+      result("13-rotate-invalid", "13", `D token #${T0}'yi listeler (#${preId}), sonra RotateKey`, `isListingValid=false, listingGen ${genBefore} -> ${Number(genBefore) + 1}`, `isListingValid=${validPre}, listingGen ${genBefore} -> ${genAfter}`, !validPre && genAfter === Number(genBefore) + 1, ["list-D-prerotate", rotLabel]);
+      await topup("E", parseEther("0.0028"));
+      await expectRevert("13-rotate-buy", "13", `E rotasyon öncesi listing'i (#${preId}) satın almaya çalışır`, "ListingInactive", {
+        from: addr("E"),
+        address: VAULT,
+        fn: "buy",
+        args: [preId, A_("E").id],
+        value: parseEther("0.002"),
+      });
+      const rcB = await send("13-rotate-buy-onchain", "13", "buy (revert)", acc("E"), {
+        address: VAULT,
+        fn: "buy",
+        args: [preId, A_("E").id],
+        value: parseEther("0.002"),
+      }, { expectFail: true, gas: 400_000n });
+      result("13-rotate-buy-onchain", "13", "Ölü listing'i satın alma zincirde gönderildi", "status=reverted, ETH iade", `status=${rcB.status}`, rcB.status === "reverted", ["13-rotate-buy-onchain"]);
+    }
     const tokens = st.vals["tokens"] as Record<string, string[]>;
     const T = BigInt(tokens.D![0]!);
     const ldata = enc.list(GENESIS, T, parseEther("0.003"));
@@ -1191,13 +1214,32 @@ async function s8Rotate() {
     const lid = await rv<bigint>("activeListing", [GENESIS, T]);
     const v = await rv<boolean>("isListingValid", [lid]);
     result("8-newkey", "8", `Yeni anahtarla op (token #${T} listelenir)`, "başarılı, listing geçerli", `listing #${lid} valid=${v}`, v, ["list-D-newkey"]);
+    result("13-rotate-relist", "13", `Rotasyondan sonra aynı token (#${T}) yeni anahtarla tekrar listelenir`, "yeni listing geçerli, eski geçersiz", `yeni #${lid} valid=${v}, eski #${preId} valid=${await rv<boolean>("isListingValid", [preId])}`, v && lid !== preId, ["list-D-newkey"]);
   });
 }
 
 async function s9Cosigner() {
   await step("9-cosigner", async () => {
     const e = A_("E");
+    const X0 = BigInt(st.vals["X"] as string);
+    const pre = await exec(e, OpType.List, enc.list(GENESIS, X0, parseEther("0.002")), "list-E-precosigner", "13", "execute List");
+    const preId = decodeLogs(pre.r).find((x) => x.eventName === "Listed")!.args.listingId as bigint;
+    const validBefore = await rv<boolean>("isListingValid", [preId]);
+    const genBefore = await memo("13.genBeforeCosigner", async () => (await getAccount(e.id)).listingGen);
     await exec(e, OpType.SetCosigner, enc.address(addr("F")), "setcosigner-E", "9", "execute SetCosigner");
+    {
+      const validAfter = await rv<boolean>("isListingValid", [preId]);
+      const genAfter = (await getAccount(e.id)).listingGen;
+      result("13-cosigner-invalid", "13", `E token #${X0}'i listeler (#${preId}), sonra SetCosigner`, `önce geçerli, sonra isListingValid=false, listingGen ${genBefore} -> ${Number(genBefore) + 1}`, `önce ${validBefore}, sonra ${validAfter}, listingGen ${genBefore} -> ${genAfter}`, validBefore && !validAfter && genAfter === Number(genBefore) + 1, ["list-E-precosigner", "setcosigner-E"]);
+      await topup("C", parseEther("0.0024"));
+      await expectRevert("13-cosigner-buy", "13", `C, cosigner değişiminden önceki listing'i (#${preId}) satın almaya çalışır`, "ListingInactive", {
+        from: addr("C"),
+        address: VAULT,
+        fn: "buy",
+        args: [preId, A_("C").id],
+        value: parseEther("0.002"),
+      });
+    }
     const cos = await rv<Address>("cosignerOf", [e.id]);
     const ofF = await rv<bigint[]>("accountsOf", [addr("F")]);
     result("9-set", "9", "E cosigner'ını F cüzdanına taşır", `cosignerOf(E)=F, accountsOf(F) içerir ${e.id}`, `cosigner=${cos === addr("F") ? "F" : cos}, accountsOf(F)=[${ofF}]`, cos === addr("F") && ofF.includes(e.id), ["setcosigner-E"]);
@@ -1312,8 +1354,12 @@ async function s11Treasury() {
     s.id = "1";
     const onchain = await getAccount(1n);
     if (st.vals["T.init"] === undefined) {
-      st.vals["T.init"] = onchain.nextLeaf;
-      s.leaf = onchain.nextLeaf;
+      // The treasury key is shared with the v1 vault: skip every leaf it ever signed there.
+      const used = Object.keys(st.sigs[keyId(treasuryKey())] ?? {}).map(Number);
+      const start = Math.max(onchain.nextLeaf, used.length ? Math.max(...used) + 1 : 0);
+      st.vals["T.init"] = start;
+      st.vals["T.onchainInit"] = onchain.nextLeaf;
+      s.leaf = start;
       save();
     }
     if (pubOf(treasuryKey()).toLowerCase() !== treasuryJson.TREASURY_MAIN_PUB.toLowerCase()) throw new Error("treasury key mismatch");
@@ -1357,7 +1403,7 @@ const EXPLORER = "https://explorer.testnet.chain.robinhood.com";
 const SCENARIOS: [string, string, string][] = [
   ["0-fonlama", "0. Fonlama", "Deployer'dan test cüzdanlarına ETH gönderimi."],
   ["1", "1. Hesap açma", "A–F cüzdanları rastgele 32 baytlık master'lardan türetilen LMS anahtarlarıyla, leaf 0 proof-of-possession imzalarıyla PQ hesap açar. Kayıtlı anahtarın tekrar kullanımı ve başka cosigner'a bağlı PoP reddedilmeli."],
-  ["2", "2. Mint ve limitler", "Genesis mint'i (0.0007 ETH), cüzdan başı 3 limiti, yanlış ödeme, vault holdings/ownerOf, hazine geliri ve on-chain tokenURI."],
+  ["2", "2. Mint ve limitler", "Genesis mint'i (0.0014 ETH), cüzdan başı 3 limiti, yanlış ödeme, vault holdings/ownerOf, hazine geliri ve on-chain tokenURI."],
   ["3", "3. Listeleme ve satın alma", "A token X'i 0.001 ETH'ye listeler, E satın alır. Satıcı payı, hazine (pazar ücreti + royalty) ve NFT hareketi wei düzeyinde kontrol edilir."],
   ["4", "4. Saldırılar", "Her biri başarısız olmalı. Önce eth_call (simulateContract) ile custom error doğrulanır; bir kısmı zincire de gönderilip revert ettiği gösterilir."],
   ["5", "5. İptal ve fiyat düzenleme", "Listing iptali ve iptal + yeniden listeleme ile fiyat düzenleme."],
@@ -1368,6 +1414,7 @@ const SCENARIOS: [string, string, string][] = [
   ["10", "10. Kurtarma (recovery)", "F kurtarma anahtarıyla recovery başlatır, ana anahtarla iptal eder; zamanlayıcı ve iptal durumları kontrol edilir."],
   ["11", "11. Hazine", "Hazine (hesap 1) ana LMS anahtarı + deployer cosigner ile gelirin bir kısmını deployer'a çeker."],
   ["12", "12. Leaf muhasebesi", "Her hesap için nextLeaf'in başarılı her imzalı op'ta tam bir kez ilerlediği kontrol edilir."],
+  ["13", "13. v2 değişikliği: anahtar/cosigner değişimi açık listing'leri öldürür", "Listeleme sonrası RotateKey: eski listing geçersiz olmalı, satın alma ListingInactive ile reddedilmeli, aynı token yeni anahtarla tekrar listelenebilmeli. Listeleme sonrası SetCosigner: listing geçersiz olmalı."],
   ["muhasebe", "Muhasebe değişmezi", "Her ana adımdan sonra: hesap bakiyeleri toplamı == totalBalances == vault'un ETH bakiyesi."],
   ["temizlik", "Temizlik", "Test cüzdanlarındaki artan ETH deployer'a geri gönderildi."],
 ];

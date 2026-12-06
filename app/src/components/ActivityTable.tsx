@@ -11,6 +11,8 @@ const LABEL: Record<Activity["kind"], string> = {
   sale: "Sale",
   transfer: "Transfer",
   unvault: "Unvault",
+  cancel: "Cancelled",
+  deposit: "Deposited",
 };
 
 const ICON: Record<Activity["kind"], IconName> = {
@@ -19,6 +21,8 @@ const ICON: Record<Activity["kind"], IconName> = {
   sale: "cart",
   transfer: "swap",
   unvault: "logout",
+  cancel: "x",
+  deposit: "vault",
 };
 
 // Block timestamps never change, so they are cached for the session.
@@ -135,7 +139,7 @@ export function ActivityTable({
                     )}
                   </span>
                 </Td>}
-                <Td num>{a.kind === "sale" || a.kind === "list" ? <>{eth(a.price)} <small className="faint">ETH</small></> : <span className="faint">—</span>}</Td>
+                <Td num>{a.kind === "sale" || a.kind === "list" || a.kind === "cancel" ? <>{eth(a.price)} <small className="faint">ETH</small></> : <span className="faint">—</span>}</Td>
                 <Td hideM>
                   {a.kind === "sale" ? (
                     <AccountRef account={a.seller} />
@@ -143,12 +147,14 @@ export function ActivityTable({
                     <AccountRef account={a.from} />
                   ) : a.kind === "mint" ? (
                     <span className="faint">Mint</span>
+                  ) : a.kind === "deposit" ? (
+                    <span className="faint">Wallet</span>
                   ) : (
                     <AccountRef account={a.account} />
                   )}
                 </Td>
                 <Td hideM>
-                  {a.kind === "unvault" ? <AccountRef address={a.to} /> : a.kind === "list" ? <span className="faint">—</span> : <AccountRef account={a.account} />}
+                  {a.kind === "unvault" ? <AccountRef address={a.to} /> : a.kind === "list" || a.kind === "cancel" ? <span className="faint">—</span> : <AccountRef account={a.account} />}
                 </Td>
                 <Td num>
                   <span className="ev-time">

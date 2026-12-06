@@ -3,7 +3,7 @@
  * (components/ActivityTable.tsx, also used on the item and vault pages)
  * and the buy dialog summary (components/TradeModals.tsx).
  * Polar Pixel: navy surfaces, 2px pixel frames (components.css), Qelvin orange
- * for actions, aurora for live, gold for Official. No blur, no gradients.
+ * for actions, aurora for live, gold for Official. No blur, no smooth fades.
  */
 
 /* ---------------------------------------------------------------- banner */
@@ -397,6 +397,7 @@ a.ev-item:hover, .ev-item a:hover { color: var(--ice); }
   .cp-stats { margin-top: var(--s-6); }
   .cp-stats .stat { padding: 10px 10px 8px; }
   .cp-stats .stat .v { font-size: var(--fs-16); }
+  .cp-stats .stat .k { white-space: normal; line-height: 1.3; }
   .cp-toolbar { flex-wrap: wrap; gap: 10px; padding: 12px 2px; }
   .cp-search { order: 3; flex: 1 0 100%; max-width: none; }
   .cp-sort { flex: 1; }

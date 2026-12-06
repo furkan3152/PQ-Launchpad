@@ -53,7 +53,7 @@ npm run seed:dev -w contracts         # yalnızca chain id 31337'de çalışır
 
 ## Testnet dağıtımı
 
-1. Hazine anahtarlarını çevrimdışı bir makinede üretin: `npm run keygen -w packages/pq-signer -- <chainId>`. İki gizli anahtarı ayrı ayrı, çevrimdışı saklayın.
+1. Hazine anahtarlarını çevrimdışı bir makinede üretin: `npm run keygen -w packages/pq-signer -- <chainId>`. İki gizli anahtarı ayrı ayrı, çevrimdışı saklayın. **Her dağıtım için yeni anahtar üretin:** LMS ağacı zincir ve epoch'a bağlı, kasa adresine değil; aynı hazine anahtarı iki kasada kullanılırsa aynı tek kullanımlık yaprak iki farklı mesajı imzalayabilir.
 2. `TREASURY_MAIN_PUB`, `TREASURY_RECOVERY_PUB` ve isteğe bağlı olarak `MARKET_FEE_BPS`, `PRIMARY_FEE_BPS`, `ACCOUNT_CAP_ETH`, `TVL_CAP_ETH`, `RECOVERY_DELAY_SECONDS` ortam değişkenlerini ayarlayın.
 3. `hardhat.config.ts` içine ağı ekleyip `npx hardhat run scripts/deploy.ts --network <ağ>` çalıştırın.
 4. Arayüzü yayınlarken `vite.config.ts` içindeki Content-Security-Policy başlığını sunucuda da uygulayın.

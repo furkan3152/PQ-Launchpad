@@ -294,7 +294,8 @@ a.hm-drop:hover .hm-drop-art { --fr: var(--frame-3); }
 /* pre-launch rail */
 .hm-pre-hero { display: flex; align-items: center; gap: var(--s-4); padding: var(--s-5) var(--s-5) var(--s-2); }
 .hm-pre-q { position: relative; flex: none; padding-top: 18px; }
-.hm-pre-q .hm-bubble { position: absolute; top: 0; left: 52px; animation: hm-bubble 3.2s steps(1, end) infinite; }
+.hm-pre-q .hm-bubble { position: absolute; top: 0; left: 8px; animation: hm-bubble 3.2s steps(1, end) infinite; }
+.hm-pre-q .hm-bubble::after { left: 28px; }
 @keyframes hm-bubble { 0%, 70% { opacity: 1; } 71%, 100% { opacity: 0; } }
 .hm-pre-hero p { margin-top: 4px; color: var(--text-2); font-size: var(--fs-13); }
 .hm-steps { list-style: none; margin: 0; padding: var(--s-3) var(--s-5); display: flex; flex-direction: column; gap: 0; flex: 1; }

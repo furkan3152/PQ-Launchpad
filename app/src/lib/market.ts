@@ -251,7 +251,11 @@ export type Activity =
   | { kind: "list"; block: bigint; tx: string; listingId: bigint; account: bigint; collection: Address; tokenId: bigint; price: bigint }
   | { kind: "sale"; block: bigint; tx: string; listingId: bigint; account: bigint; seller: bigint; collection: Address; tokenId: bigint; price: bigint }
   | { kind: "transfer"; block: bigint; tx: string; from: bigint; account: bigint; collection: Address; tokenId: bigint }
-  | { kind: "unvault"; block: bigint; tx: string; account: bigint; collection: Address; tokenId: bigint; to: Address };
+  | { kind: "unvault"; block: bigint; tx: string; account: bigint; collection: Address; tokenId: bigint; to: Address }
+  /** A listing closed by its seller (OP_CANCEL). Closures caused by a sale, send or unvault are folded into those rows. */
+  | { kind: "cancel"; block: bigint; tx: string; listingId: bigint; account: bigint; collection: Address; tokenId: bigint; price: bigint }
+  /** An NFT moved from a wallet back into a vault account (depositNFT). */
+  | { kind: "deposit"; block: bigint; tx: string; account: bigint; collection: Address; tokenId: bigint };
 
 interface EventStore {
   to: bigint;
@@ -285,7 +289,7 @@ async function fetchLogs(r: Reader, key: string): Promise<Log[]> {
 
 export async function activity(r: Reader): Promise<Activity[]> {
   const logs = parseEventLogs({ abi: vaultAbi, logs: await vaultLogs(r) });
-  const listings = new Map<bigint, { collection: Address; tokenId: bigint; seller: bigint }>();
+  const listings = new Map<bigint, { collection: Address; tokenId: bigint; seller: bigint; price: bigint }>();
   const out: Activity[] = [];
   for (const l of logs) {
     const base = { block: l.blockNumber ?? 0n, tx: l.transactionHash ?? "" };
@@ -294,7 +298,7 @@ export async function activity(r: Reader): Promise<Activity[]> {
         out.push({ kind: "mint", ...base, account: l.args.accountId, collection: l.args.collection, first: l.args.firstTokenId, quantity: l.args.quantity });
         break;
       case "Listed":
-        listings.set(l.args.listingId, { collection: l.args.collection, tokenId: l.args.tokenId, seller: l.args.seller });
+        listings.set(l.args.listingId, { collection: l.args.collection, tokenId: l.args.tokenId, seller: l.args.seller, price: l.args.price });
         out.push({ kind: "list", ...base, listingId: l.args.listingId, account: l.args.seller, collection: l.args.collection, tokenId: l.args.tokenId, price: l.args.price });
         break;
       case "Sold": {
@@ -310,11 +314,27 @@ export async function activity(r: Reader): Promise<Activity[]> {
       case "NftUnvaulted":
         out.push({ kind: "unvault", ...base, account: l.args.accountId, collection: l.args.collection, tokenId: l.args.tokenId, to: l.args.to });
         break;
+      case "ListingClosed": {
+        const li = listings.get(l.args.listingId);
+        if (li) {
+          out.push({ kind: "cancel", ...base, listingId: l.args.listingId, account: li.seller, collection: li.collection, tokenId: li.tokenId, price: li.price });
+        }
+        break;
+      }
+      case "NftDeposited":
+        out.push({ kind: "deposit", ...base, account: l.args.accountId, collection: l.args.collection, tokenId: l.args.tokenId });
+        break;
     }
   }
   // A sale also moves the NFT between accounts; show it once, as the sale.
   const saleTx = new Set(out.filter((a) => a.kind === "sale").map((a) => a.tx));
-  return out.filter((a) => !(a.kind === "transfer" && saleTx.has(a.tx))).reverse();
+  // A sale, send or unvault closes the token's listing in the same transaction; that
+  // closure is part of the row already shown, so only seller cancels stay as rows.
+  const tokenKey = (a: { tx: string; collection: Address; tokenId: bigint }) => `${a.tx}:${lc(a.collection)}:${a.tokenId}`;
+  const closedBy = new Set(out.filter((a) => a.kind === "sale" || a.kind === "transfer" || a.kind === "unvault").map(tokenKey));
+  return out
+    .filter((a) => !(a.kind === "transfer" && saleTx.has(a.tx)) && !(a.kind === "cancel" && closedBy.has(tokenKey(a))))
+    .reverse();
 }
 
 export interface Listing {
