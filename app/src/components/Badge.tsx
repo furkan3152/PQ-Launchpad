@@ -1,8 +1,7 @@
 import type { ReactNode } from "react";
 import { Icon, Seal, type IconName } from "./Icon";
 
-/** `violet` is the older name of `gold` (house / official / admin tone). */
-export type BadgeTone = "neutral" | "live" | "soon" | "ice" | "violet" | "gold" | "danger" | "pq";
+export type BadgeTone = "neutral" | "live" | "soon" | "ice" | "gold" | "danger" | "pq";
 
 /** 20px pixel-framed tag in Silkscreen. `live` has a blinking pixel; `pq` is the vault status badge. */
 export function Badge({ tone = "neutral", icon, children, title }: { tone?: BadgeTone; icon?: IconName; children: ReactNode; title?: string }) {
@@ -77,8 +76,8 @@ export function Chip({
   );
 }
 
-/** Pixel section kicker led by a pixel diamond. `violet` is the older name of `gold`. */
-export function Kicker({ tone = "ice", children }: { tone?: "ice" | "violet" | "gold" | "aurora" | "feet"; children: ReactNode }) {
+/** Pixel section kicker led by a pixel diamond. */
+export function Kicker({ tone = "ice", children }: { tone?: "ice" | "gold" | "aurora" | "feet"; children: ReactNode }) {
   return <span className={`kicker ${tone === "ice" ? "" : tone}`}>{children}</span>;
 }
 

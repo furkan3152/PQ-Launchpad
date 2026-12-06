@@ -95,7 +95,7 @@
   --fill-2: rgba(108, 180, 236, 0.08);
   --fill-3: rgba(108, 180, 236, 0.13);
   --track: #0a0e24;
-  /* "violet" was the house tone; it is now gold */
+  /* house tone (scarf) is gold */
   --scarf: var(--gold);
   --scarf-2: var(--gold-2);
   --scarf-btn: var(--gold);
@@ -111,7 +111,6 @@
   --grad-primary-hover: linear-gradient(var(--qelvin-hi), var(--qelvin-hi));
   --grad-official: linear-gradient(var(--gold), var(--gold));
   --grad-official-pill: linear-gradient(var(--gold-wash), var(--gold-wash));
-  --grad-violet-btn: linear-gradient(var(--gold), var(--gold));
   --grad-danger-btn: linear-gradient(var(--danger-btn), var(--danger-btn));
   --grad-nav: linear-gradient(var(--qelvin), var(--qelvin));
 
@@ -152,7 +151,6 @@
   --e-card-hover: 0 6px 0 0 var(--ink);
   --e-primary: 0 4px 0 0 var(--ink);
   --e-primary-hover: 0 6px 0 0 var(--ink);
-  --e-violet: 0 4px 0 0 var(--ink);
   --glow-ice: 0 0 0 2px var(--ice);
   --focus: var(--cyan);
   --focus-ring: 0 0 0 2px var(--night-0), 0 0 0 4px var(--focus);

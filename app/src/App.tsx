@@ -1,12 +1,12 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useApp } from "./state";
 import { useRoute, type Route } from "./router";
 import { Home } from "./pages/Home";
-import { CollectionPage } from "./pages/CollectionPage";
-import { ItemPage } from "./pages/ItemPage";
-import { Studio } from "./pages/Studio";
-import { Profile } from "./pages/Profile";
-import { Admin } from "./pages/Admin";
+const CollectionPage = lazy(() => import("./pages/CollectionPage").then((m) => ({ default: m.CollectionPage })));
+const ItemPage = lazy(() => import("./pages/ItemPage").then((m) => ({ default: m.ItemPage })));
+const Studio = lazy(() => import("./pages/Studio").then((m) => ({ default: m.Studio })));
+const Profile = lazy(() => import("./pages/Profile").then((m) => ({ default: m.Profile })));
+const Admin = lazy(() => import("./pages/Admin").then((m) => ({ default: m.Admin })));
 import { BottomTabBar, Footer, Header } from "./components/Shell";
 import { ToastRegion } from "./components/Toasts";
 import { Backdrop, ButtonLink, EmptyState, Loading } from "./components/ui";
@@ -62,6 +62,7 @@ export function App() {
       )}
 
       <main id="main" className="main" tabIndex={-1}>
+        <Suspense fallback={<div className="page"><Loading label="Loading" /></div>}>
         <div key={pageKey(route)} className="page-in">
           {route.page === "explore" && <Home query={query} />}
           {route.page === "collection" && <CollectionPage address={route.address} tab={route.tab} />}
@@ -70,6 +71,7 @@ export function App() {
           {route.page === "me" && <Profile tab={route.tab} />}
           {route.page === "admin" && <AdminGate />}
         </div>
+        </Suspense>
       </main>
 
       <Footer />

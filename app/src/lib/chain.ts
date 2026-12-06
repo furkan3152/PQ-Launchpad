@@ -37,13 +37,33 @@ export interface Chain extends Reader {
   walletClient: WalletClient;
 }
 
+const DEFAULT_CHAIN_ID = Number(import.meta.env.VITE_CHAIN_ID ?? 31337);
+const DEFAULT_RPC = String(import.meta.env.VITE_RPC_URL ?? "http://127.0.0.1:8545");
+/** Multicall3 is deployed at the same address on every chain that has it (not on a fresh local node). */
+const MULTICALL3: Address = "0xcA11bde05977b3631167028862bE2a173976CA11";
+
 function chainDef(chainId: number, rpc: string[] = []) {
   return {
     id: chainId,
     name: `chain-${chainId}`,
     nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
     rpcUrls: { default: { http: rpc } },
+    ...(chainId === 31337 ? {} : { contracts: { multicall3: { address: MULTICALL3 } } }),
   };
+}
+
+/**
+ * Reads go straight to the public RPC, not through the wallet: phone wallets relay every
+ * call over their own bridge, which is slow. Reads made in the same tick are folded into
+ * one multicall, and requests into one JSON-RPC batch, so a page costs a few round trips.
+ */
+function readClient(chainId: number, rpc: string): PublicClient {
+  const multicall = chainId !== 31337;
+  return createPublicClient({
+    chain: chainDef(chainId, [rpc]),
+    transport: http(rpc, { batch: { batchSize: 50, wait: 8 }, retryCount: 3 }),
+    batch: multicall ? { multicall: { batchSize: 4096, wait: 8 } } : undefined,
+  }) as PublicClient;
 }
 
 async function loadDeployment(chainId: number): Promise<Deployment> {
@@ -56,14 +76,8 @@ async function loadDeployment(chainId: number): Promise<Deployment> {
 
 /** Public RPC reader for the default chain (VITE_CHAIN_ID / VITE_RPC_URL). */
 export async function publicReader(): Promise<Reader> {
-  const chainId = Number(import.meta.env.VITE_CHAIN_ID ?? 31337);
-  const rpc = String(import.meta.env.VITE_RPC_URL ?? "http://127.0.0.1:8545");
-  const deployment = await loadDeployment(chainId);
-  return {
-    chainId,
-    deployment,
-    publicClient: createPublicClient({ chain: chainDef(chainId, [rpc]), transport: http(rpc) }) as PublicClient,
-  };
+  const deployment = await loadDeployment(DEFAULT_CHAIN_ID);
+  return { chainId: DEFAULT_CHAIN_ID, deployment, publicClient: readClient(DEFAULT_CHAIN_ID, DEFAULT_RPC) };
 }
 
 /**
@@ -122,7 +136,7 @@ export async function connect(): Promise<Chain> {
     chainId,
     account: accounts[0],
     deployment,
-    publicClient: createPublicClient({ chain, transport }) as PublicClient,
+    publicClient: chainId === DEFAULT_CHAIN_ID ? readClient(chainId, DEFAULT_RPC) : (createPublicClient({ chain, transport }) as PublicClient),
     walletClient,
   };
 }

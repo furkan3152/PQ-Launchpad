@@ -348,7 +348,7 @@ function MintBody({ col, state, onDone }: { col: Collection; state: "live" | "so
   const info = useMintInfo(col);
   const [qty, setQty] = useState(1);
   const [pending, setPending] = useState(false);
-  const [minted, setMinted] = useState<{ n: number; at: number } | null>(null);
+  const [minted, setMinted] = useState<{ n: number; at: number; capped: "wallet" | "supply" | null } | null>(null);
   const left = col.maxSupply - col.totalMinted;
   const walletLeft = info?.mine != null ? col.maxPerWallet - info.mine : col.maxPerWallet;
   let cap = left < walletLeft ? left : walletLeft;
@@ -362,7 +362,8 @@ function MintBody({ col, state, onDone }: { col: Collection; state: "live" | "so
     setPending(true);
     const ok = await run(`Mint ${q} × ${col.name}`, () => mint(chain, col.address, BigInt(q), session.accountId, total));
     setPending(false);
-    if (ok) setMinted({ n: q, at: Date.now() });
+    // Caps as they stand after this mint (reads may refresh a block later).
+    if (ok) setMinted({ n: q, at: Date.now(), capped: walletLeft - BigInt(q) <= 0n ? "wallet" : left - BigInt(q) <= 0n ? "supply" : null });
   };
 
   return (
@@ -396,20 +397,29 @@ function MintBody({ col, state, onDone }: { col: Collection; state: "live" | "so
               Minted {minted.n} {minted.n === 1 ? "item" : "items"}
             </b>
             <span>Sealed into your vault. They join the grid as soon as the block is read.</span>
+            {minted.capped && (
+              <span>
+                {minted.capped === "supply"
+                  ? "That was the last of the supply."
+                  : `That is the max ${col.maxPerWallet.toString()} per wallet for this collection.`}
+              </span>
+            )}
             <div className="row tight">
               <ButtonLink to="/me" size="sm">
                 Open vault
               </ButtonLink>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  setMinted(null);
-                  onDone?.();
-                }}
-              >
-                {onDone ? "Done" : "Mint more"}
-              </Button>
+              {(onDone || !minted.capped) && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setMinted(null);
+                    onDone?.();
+                  }}
+                >
+                  {onDone ? "Done" : "Mint more"}
+                </Button>
+              )}
             </div>
           </div>
         </div>

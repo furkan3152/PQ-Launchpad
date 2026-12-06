@@ -2,8 +2,7 @@ import { forwardRef, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type 
 import { Icon, type IconName } from "./Icon";
 import { Tooltip } from "./Tooltip";
 
-/** `violet` is the older name of `gold`: the house / official action. */
-export type ButtonVariant = "primary" | "secondary" | "ghost" | "violet" | "gold" | "danger" | "danger-ghost";
+export type ButtonVariant = "primary" | "secondary" | "ghost" | "gold" | "danger" | "danger-ghost";
 export type ButtonSize = "sm" | "md" | "lg";
 
 interface Common {

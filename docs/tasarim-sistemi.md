@@ -108,7 +108,7 @@ Her vurgunun bir `-wash` (düşük opaklıkta dolgu) ve `-edge` (koyu çerçeve)
 
 Çerçeveyi alan sınıflar: `.btn`, `.icon-btn`, `.chip`, `.badge`, `.official`, `.rank`, `.panel`, `.card`, `.callout`, `.kv`, `.input`, `.select select`, `.stepper`, `.seg`, `.search`, `.acct`, `.menu`, `.tip`, `.modal`, `.sheet`, `.toast`, `.check input`, `.toggle .track`, `.kbd`, `.cavatar`, `.thumb`, `.progress` ve her yerde kullanılabilen `.px-frame` (`.px-frame.raised` = panel zemini + 4px kenar). Sayfa CSS'indeki kendi kutular (ör. admin KPI kartları, Studio adım kartları) şimdilik 1px `--line` kenarla kalıyor; yenilenirken `px-frame` sınıfı eklenmeli.
 
-**Butonlar:** `primary` = turuncu dolgu, mürekkep metin, koyu (K) sprite konturu, 2px açık üst ışık, 4px koyu turuncu alt bevel. `secondary` = `--night-3` üstünde buz çerçeve. `ghost` = hover'a kadar çerçevesiz. `gold` (eski adı `violet`) = altın dolgu, yalnız ev koleksiyonu/admin eylemi. `danger` = kırmızı dolgu + mürekkep metin; `danger-ghost` = kırmızı çerçeve. Hover: 2 adımda 2px yukarı, alt kenar 2→4px uzar, çerçeve `--frame-3`. Active: 2px aşağı, kenar 0, bevel 1px'e iner (basılma hissi, 60ms). Disabled: düz `--night-2`, `--text-3`, çerçeve `--frame-1`, hareket yok. Buton yazısı Pixelify Sans 600 15px (`sm` 14, `lg` 16).
+**Butonlar:** `primary` = turuncu dolgu, mürekkep metin, koyu (K) sprite konturu, 2px açık üst ışık, 4px koyu turuncu alt bevel. `secondary` = `--night-3` üstünde buz çerçeve. `ghost` = hover'a kadar çerçevesiz. `gold` = altın dolgu, yalnız ev koleksiyonu/admin eylemi. `danger` = kırmızı dolgu + mürekkep metin; `danger-ghost` = kırmızı çerçeve. Hover: 2 adımda 2px yukarı, alt kenar 2→4px uzar, çerçeve `--frame-3`. Active: 2px aşağı, kenar 0, bevel 1px'e iner (basılma hissi, 60ms). Disabled: düz `--night-2`, `--text-3`, çerçeve `--frame-1`, hareket yok. Buton yazısı Pixelify Sans 600 15px (`sm` 14, `lg` 16).
 
 **Diğerleri:** input/arama gömük (koyu üst-sol, açık alt-sağ çerçeve), odakta `--frame-3` + 4px dışarıda camgöbeği halka; checkbox 16px kare, işaretliyken buz dolgu + piksel tik; toggle kare topuz 2 adımda kayar, açıkken aurora; sekme aktifliği 4px turuncu çubuk; menü ve tablo satırı hover'ı solda 4px turuncu işaret; tooltip açık buz kartı + mürekkep metin; modal başlık şeridi `--night-3`, scrim bulanıklık yerine 2×2 ordered dither.
 
@@ -214,7 +214,7 @@ React karşılıkları: `Button`, `IconButton`, `Badge`, `OfficialBadge`, `Seal`
 | `primary` | Qelvin turuncusu, mürekkep metin, koyu kontur, alt bevel. Bölge başına bir tane. |
 | `secondary` | `--night-3` üstünde buz çerçeve |
 | `ghost` | yalnız metin `--text-2`, hover'da çerçeve |
-| `gold` (eski `violet`) | altın dolgu, mürekkep metin; yalnız admin/ev koleksiyonu eylemi |
+| `gold` | altın dolgu, mürekkep metin; yalnız admin/ev koleksiyonu eylemi |
 | `danger` / `danger-ghost` | kırmızı dolgu + mürekkep metin / kırmızı çerçeve; Open launchpad, Cancel listing, Remove |
 
 Durumlar: hover (2 adımda 2px kalkar, alt kenar uzar, çerçeve `--frame-3`), active (2px basar, bevel incelir, 60ms), focus-visible (4px dışarıda 2px camgöbeği `outline`), loading (etiket korunur, solda üç bloklu piksel spinner, `aria-busy="true"`, tıklanamaz), disabled (düz `--night-2`, `--text-3`, hareket yok, `aria-disabled`, tooltip ile nedeni: "Not enough ETH").
@@ -229,7 +229,7 @@ Durumlar: varsayılan · hover/focus-within (`lift` + `zoom` + `quick-buy` çubu
 
 **Stat** — değer 20/700 + küçük birim, altta 12/500 `--text-3` anahtar; ilk görünümde `ticker`.
 
-**Badge** — 20px piksel çerçeveli etiket, Silkscreen büyük harf. `neutral`, `live` (aurora + yanıp sönen 4px piksel), `soon` (turuncu), `ice` (bilgi), `gold` (eski `violet`), `danger`, `pq` (aurora, kalkan ikonu: "PQ vault active"). **OfficialBadge**: altın çerçeve, piksel altın mühür + Silkscreen "OFFICIAL" + adımlı piksel ışık geçişi. Ev koleksiyonu adının yanında; tablolarda ve item sayfasında yalnız seal. Kullanıcı ayarlayamaz; kontrat adresi ile sabitlenir. **RankChip**: koyu çerçeveli çip, Silkscreen "RANK 77", top-10 altın çerçeve. **FilterChip**: `Trait  Value  ×`.
+**Badge** — 20px piksel çerçeveli etiket, Silkscreen büyük harf. `neutral`, `live` (aurora + yanıp sönen 4px piksel), `soon` (turuncu), `ice` (bilgi), `gold`, `danger`, `pq` (aurora, kalkan ikonu: "PQ vault active"). **OfficialBadge**: altın çerçeve, piksel altın mühür + Silkscreen "OFFICIAL" + adımlı piksel ışık geçişi. Ev koleksiyonu adının yanında; tablolarda ve item sayfasında yalnız seal. Kullanıcı ayarlayamaz; kontrat adresi ile sabitlenir. **RankChip**: koyu çerçeveli çip, Silkscreen "RANK 77", top-10 altın çerçeve. **FilterChip**: `Trait  Value  ×`.
 
 **Tabs** — 15/600, sayı `--text-3`; aktif `--text` + 2px beyaz çubuk (header nav'da aurora gradyan çubuk). Klavye: ok tuşları ile gezinme, `role="tablist"`.
 
@@ -366,7 +366,7 @@ Görünürlük kuralı: bağlı cüzdan admin veya allowlist'teyse editör yükl
 
 ### Admin (`/admin`, yalnız admin cüzdanı; diğerleri için route 404 gibi davranır, nav'da görünmez)
 - `220px | 1fr`. Sol nav: Launch control, Genesis mint, Creators (sayı), Fees & treasury, Admin role (bekleyen sayısı).
-- Başlık: kicker "ADMIN", "Launch control", "Every action here is an on-chain transaction from the admin wallet.", sağda admin cüzdan hapı (violet).
+- Başlık: kicker "ADMIN", "Launch control", "Every action here is an on-chain transaction from the admin wallet.", sağda admin cüzdan hapı (gold).
 - **KPI satırı**: Genesis minted (progress + son saat hızı) · Mint revenue (withdrawable) · Market fees (1%) · Launch gate durumu.
 - Sol sütun:
   - **Genesis mint** kartı (aşı: Pixel Pro/Aurora): progress, 4 stat, "Minting enabled" toggle (Pause), Treasury balance + Withdraw.

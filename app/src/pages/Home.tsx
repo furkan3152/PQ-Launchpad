@@ -865,22 +865,26 @@ function MintingNow({ data }: { data?: HomeData }) {
 
 function DropCard({ col, data, index }: { col: Collection; data: HomeData; index: number }) {
   const s = mintState(col, BigInt(data.now));
+  // Three panes: the latest minted tokens, topped up with the earliest token IDs
+  // (IDs run 1..totalMinted). With fewer than three minted, the collection art
+  // and "not minted yet" panes keep every card the same shape.
   const ids = recentMints(data.acts, col.address, 3);
+  for (let id = 1n; ids.length < 3 && id <= col.totalMinted; id++) if (!ids.includes(id)) ids.push(id);
+  const art = ids.length === 0;
+  const blanks = 3 - ids.length - (art ? 1 : 0);
   return (
     <a className="hm-dcard px-frame rise" style={riseStyle(index)} href={`#${colLink(col.address)}`}>
-      <div className={`hm-dcard-cov ${ids.length >= 3 ? "tiles" : "single"}`}>
-        {ids.length >= 3 ? (
-          ids.map((id) => <TokenImg key={String(id)} col={col} id={id} />)
-        ) : (
-          <>
-            <span className="hm-dcard-tile" aria-hidden>
-              <CollectionImg col={col} />
-            </span>
-            <span className="hm-dcard-one">
-              <CollectionImg col={col} />
-            </span>
-          </>
-        )}
+      <div className="hm-dcard-cov tiles">
+        {art && <CollectionImg col={col} />}
+        {ids.map((id) => (
+          <TokenImg key={String(id)} col={col} id={id} />
+        ))}
+        {Array.from({ length: blanks }, (_, i) => (
+          <span key={`b${i}`} className="hm-dcard-blank" aria-hidden>
+            <Qelvin pose="sleep" size={40} still />
+            <span>Not minted yet</span>
+          </span>
+        ))}
         <span className="hm-dcard-badge">{s === "live" ? <Badge tone="live">Live</Badge> : <Badge tone="soon">{cap(startsIn(col.startTime, data.now))}</Badge>}</span>
       </div>
       <div className="hm-dcard-bd">

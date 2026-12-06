@@ -94,9 +94,9 @@
 .btn.ghost { --fr: transparent; --edge: transparent; --hl: transparent; --sh: transparent; --eh: 0px; background: transparent; color: var(--text-2); }
 .btn.ghost:hover { --fr: var(--frame-1); --eh: 0px; background: var(--night-3); color: var(--text); transform: none; }
 .btn.ghost:active { transform: translateY(1px); }
-/* gold: the house / official action (class "violet" kept for older call sites) */
-.btn.violet, .btn.gold { --fr: var(--px-K); --hl: #fff0b8; --sh: var(--gold-2); --shh: 4px; background: var(--gold); color: var(--text-inv); }
-.btn.violet:hover, .btn.gold:hover { --fr: var(--px-K); background: var(--gold-hi); }
+/* gold: the house / official action */
+.btn.gold { --fr: var(--px-K); --hl: #fff0b8; --sh: var(--gold-2); --shh: 4px; background: var(--gold); color: var(--text-inv); }
+.btn.gold:hover { --fr: var(--px-K); background: var(--gold-hi); }
 /* danger: red fill, ink text */
 .btn.danger { --fr: var(--px-K); --hl: #ff9aab; --sh: var(--danger-lo); --shh: 4px; background: var(--danger-btn); color: var(--text-inv); }
 .btn.danger:hover { --fr: var(--px-K); background: #ff6f88; }
@@ -112,13 +112,13 @@
 }
 /* filled actions keep their colour when disabled, so the dialog hierarchy never flips:
    45% opacity, frame kept, no edge, no lift */
-.btn:is(.primary, .gold, .violet, .danger):disabled:not(.loading), .btn:is(.primary, .gold, .violet, .danger)[aria-disabled="true"] {
+.btn:is(.primary, .gold, .danger):disabled:not(.loading), .btn:is(.primary, .gold, .danger)[aria-disabled="true"] {
   --fr: var(--px-K); --eh: 0px; --hl: transparent;
   background: var(--qelvin);
   color: var(--text-inv);
   opacity: 0.45;
 }
-.btn:is(.gold, .violet):disabled:not(.loading) { background: var(--gold); }
+.btn.gold:disabled:not(.loading) { background: var(--gold); }
 .btn.danger:disabled:not(.loading) { background: var(--danger-btn); }
 .btn.loading { cursor: progress; pointer-events: none; }
 .btn.loading:disabled { --fr: var(--frame-2); color: var(--text-2); }
@@ -171,8 +171,8 @@
   animation: spinner-walk 720ms steps(3, jump-none) infinite alternate;
 }
 .btn .spinner { color: currentColor; opacity: 0.55; }
-.btn.primary .spinner::after, .btn.violet .spinner::after, .btn.gold .spinner::after, .btn.danger .spinner::after { background: var(--px-K); }
-.btn.primary .spinner, .btn.violet .spinner, .btn.gold .spinner, .btn.danger .spinner { opacity: 0.4; }
+.btn.primary .spinner::after, .btn.gold .spinner::after, .btn.danger .spinner::after { background: var(--px-K); }
+.btn.primary .spinner, .btn.gold .spinner, .btn.danger .spinner { opacity: 0.4; }
 
 /* ================================================================ badges & chips */
 .badge {
@@ -198,7 +198,7 @@
 .badge.pq { --fr: var(--aurora-edge); color: var(--aurora); background: #071a1c; }
 .badge.soon { --fr: var(--qelvin-edge); color: var(--qelvin); background: #1a1010; }
 .badge.ice { --fr: var(--ice-edge); color: var(--ice); background: var(--night-1); }
-.badge.violet, .badge.gold { --fr: var(--gold-edge); color: var(--gold); background: #17140c; }
+.badge.gold { --fr: var(--gold-edge); color: var(--gold); background: #17140c; }
 .badge.danger { --fr: var(--danger-edge); color: var(--danger); background: #1a0a12; }
 
 /* Official: house collection only. Gold pixel seal, Silkscreen label, stepped glint. */
@@ -288,7 +288,7 @@ button.chip:hover { --fr: var(--frame-2); }
 .panel.glass, .glass { background: var(--night-2); }
 .panel.pad { padding: var(--s-5); }
 .panel.sunken { --eh: 0px; background: var(--night-1); }
-.panel.violet, .panel.gold { --fr: var(--gold-edge); }
+.panel.gold { --fr: var(--gold-edge); }
 .panel.danger { --fr: var(--danger-edge); }
 .panel-h { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-4) var(--s-5); border-bottom: 2px solid var(--line); }
 .panel-h h2, .panel-h h3 { font-family: var(--font-brand); font-size: var(--fs-18); font-weight: 600; letter-spacing: 0.01em; }
@@ -303,8 +303,8 @@ button.chip:hover { --fr: var(--frame-2); }
 .callout.feet .i { color: var(--qelvin); }
 .callout.danger { --fr: var(--danger-edge); }
 .callout.danger .i { color: var(--danger); }
-.callout.violet, .callout.gold { --fr: var(--gold-edge); }
-.callout.violet .i, .callout.gold .i { color: var(--gold); }
+.callout.gold { --fr: var(--gold-edge); }
+.callout.gold .i { color: var(--gold); }
 
 /* key/value list (fees, details) */
 .kv { --fr: var(--frame-1); display: flex; flex-direction: column; gap: 10px; padding: var(--s-4); background: var(--night-1); }

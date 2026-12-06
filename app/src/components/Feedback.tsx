@@ -139,7 +139,7 @@ export function Callout({
   icon = "info",
   children,
 }: {
-  tone?: "ice" | "aurora" | "feet" | "danger" | "violet" | "gold";
+  tone?: "ice" | "aurora" | "feet" | "danger" | "gold";
   icon?: IconName;
   children: ReactNode;
 }) {

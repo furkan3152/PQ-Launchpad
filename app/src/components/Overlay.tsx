@@ -7,11 +7,20 @@ import { IconButton } from "./Button";
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-let openLayers = 0;
+/** Open layers, innermost last. Only the top layer handles keys and refocus. */
+const layers: HTMLElement[] = [];
+
+const pickFocus = (el: HTMLElement, initial?: HTMLElement | null) =>
+  (initial && el.contains(initial) ? initial : null) ??
+  el.querySelector<HTMLElement>("[data-autofocus]") ??
+  el.querySelector<HTMLElement>(FOCUSABLE) ??
+  el;
 
 /**
  * Traps focus inside `ref` while `active`, closes on Esc, makes #root inert and
- * returns focus to the previously focused element on close.
+ * returns focus to the previously focused element on close. When the content
+ * swaps (form footer replaced by a success view) and the focused control is
+ * removed, focus moves to the new [data-autofocus] or first focusable element.
  */
 export function useFocusTrap(
   ref: RefObject<HTMLElement | null>,
@@ -27,16 +36,31 @@ export function useFocusTrap(
     if (!el) return;
     const before = document.activeElement as HTMLElement | null;
     const root = document.getElementById("root");
-    openLayers++;
+    layers.push(el);
     if (root) root.inert = true;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
-    const first = initialFocus?.current ?? el.querySelector<HTMLElement>("[data-autofocus]") ?? el.querySelector<HTMLElement>(FOCUSABLE) ?? el;
-    first.focus({ preventScroll: true });
+    pickFocus(el, initialFocus?.current).focus({ preventScroll: true });
 
+    const isTop = () => layers[layers.length - 1] === el;
+    const lost = () => {
+      const a = document.activeElement;
+      return !a || a === document.body || !document.contains(a) || !el.contains(a);
+    };
+
+    // Content swaps remove the focused button; put focus back inside the dialog.
+    const mo = new MutationObserver(() => {
+      if (isTop() && lost()) (el.querySelector<HTMLElement>("[data-autofocus]") ?? el).focus({ preventScroll: true });
+    });
+    mo.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled", "hidden"] });
+
+    // Listen on document so keys still work if focus ever lands on <body>.
     const onKey = (e: globalThis.KeyboardEvent) => {
+      if (!isTop()) return;
       if (e.key === "Escape") {
+        if (e.defaultPrevented) return;
+        e.preventDefault();
         e.stopPropagation();
         escRef.current?.();
         return;
@@ -45,23 +69,27 @@ export function useFocusTrap(
       const items = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((n) => n.offsetParent !== null || n === document.activeElement);
       if (!items.length) {
         e.preventDefault();
+        el.focus({ preventScroll: true });
         return;
       }
       const a = items[0]!;
       const z = items[items.length - 1]!;
-      if (e.shiftKey && (document.activeElement === a || !el.contains(document.activeElement))) {
+      const outside = !el.contains(document.activeElement);
+      if (e.shiftKey && (document.activeElement === a || outside)) {
         e.preventDefault();
         z.focus();
-      } else if (!e.shiftKey && document.activeElement === z) {
+      } else if (!e.shiftKey && (document.activeElement === z || outside)) {
         e.preventDefault();
         a.focus();
       }
     };
-    el.addEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey);
     return () => {
-      el.removeEventListener("keydown", onKey);
-      openLayers--;
-      if (root && openLayers === 0) root.inert = false;
+      document.removeEventListener("keydown", onKey);
+      mo.disconnect();
+      const i = layers.lastIndexOf(el);
+      if (i >= 0) layers.splice(i, 1);
+      if (root && layers.length === 0) root.inert = false;
       document.body.style.overflow = prevOverflow;
       before?.focus?.({ preventScroll: true });
     };

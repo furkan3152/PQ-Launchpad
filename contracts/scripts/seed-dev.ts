@@ -192,7 +192,7 @@ if (await factory.read.launchesOpen()) {
   console.log("  launches are already open, no allowlist needed");
 } else {
   for (const i of DEV) await send(factory.write.setCreatorAllowed([wallets[i]!.account.address, true], { account: admin.account }));
-  console.log(`  wallets ${DEV.join(", ")} can launch`);
+  console.log(`  wallets ${DEV.join(", ")} can launch (use a wallet outside this list to test the launch gate)`);
 }
 
 console.log("Opening vault accounts (building LMS trees, takes a moment)");

@@ -700,7 +700,7 @@ function DetailsStep({ draft, setDraft, next }: { draft: Draft; setDraft: (d: Dr
           </fieldset>
           <div className="grid-2 st-pair">
             <Field label="Name" error={nameErr} hint={`Up to ${LIMITS.colName} characters`}>
-              {(id, d) => <Input id={id} aria-describedby={d} value={f.name} onChange={set("name")} maxLength={LIMITS.colName} disabled={locked} invalid={!!nameErr} placeholder="Polar Relics" />}
+              {(id, d) => <Input id={id} aria-describedby={d} value={f.name} onChange={set("name")} maxLength={LIMITS.colName} disabled={locked} invalid={!!nameErr} placeholder="Your collection name" />}
             </Field>
             <Field label="Symbol" error={symbolErr} hint="Short ticker, e.g. RELIC">
               {(id, d) => <Input id={id} aria-describedby={d} value={f.symbol} onChange={set("symbol")} maxLength={LIMITS.symbol} disabled={locked} invalid={!!symbolErr} mono />}
