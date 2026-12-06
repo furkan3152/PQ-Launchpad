@@ -1,5 +1,5 @@
 import hardhatToolboxViemPlugin from "@nomicfoundation/hardhat-toolbox-viem";
-import { defineConfig } from "hardhat/config";
+import { configVariable, defineConfig } from "hardhat/config";
 
 export default defineConfig({
   plugins: [hardhatToolboxViemPlugin],
@@ -16,5 +16,12 @@ export default defineConfig({
   },
   networks: {
     hardhatMainnet: { type: "edr-simulated", chainType: "l1" },
+    robinhoodTestnet: {
+      type: "http",
+      chainType: "generic",
+      chainId: 46630,
+      url: configVariable("ROBINHOOD_TESTNET_RPC"),
+      accounts: [configVariable("DEPLOYER_KEY")],
+    },
   },
 });
