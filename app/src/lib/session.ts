@@ -9,7 +9,7 @@ import {
   type Hex,
 } from "viem";
 import { collectionAbi, factoryAbi, vaultAbi } from "../abi.generated";
-import { errorText, explain, type Chain, type Reader } from "./chain";
+import { errorText, explain, logsUpToHead, type Chain, type Reader } from "./chain";
 import { fromHex, nextSafeLeaf, toHex, withLeafLock } from "./keystore";
 import { KeyPurpose, OpType } from "./digest";
 import { loadKey, signKeyPop, signOp, signOpenPops, type PqKey } from "./pq";
@@ -104,14 +104,16 @@ export async function accountOpenedWithKey(c: Chain, mainPub: Uint8Array): Promi
   const STEP = 20_000n;
   for (let from = BigInt(c.deployment.deployBlock); from <= head; from += STEP) {
     const to = from + STEP - 1n > head ? head : from + STEP - 1n;
-    const logs = await c.publicClient.getContractEvents({
-      address: c.deployment.vault,
-      abi: vaultAbi,
-      eventName: "AccountOpened",
-      args: { cosigner: c.account },
-      fromBlock: from,
-      toBlock: to,
-    });
+    const logs = await logsUpToHead(() =>
+      c.publicClient.getContractEvents({
+        address: c.deployment.vault,
+        abi: vaultAbi,
+        eventName: "AccountOpened",
+        args: { cosigner: c.account },
+        fromBlock: from,
+        toBlock: to,
+      }),
+    );
     const hit = logs.find((l) => l.args.mainKeyId?.toLowerCase() === want);
     if (hit?.args.accountId !== undefined) return hit.args.accountId;
   }

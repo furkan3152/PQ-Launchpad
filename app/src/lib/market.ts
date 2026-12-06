@@ -5,7 +5,7 @@
  */
 import { BaseError, ContractFunctionRevertedError, parseEventLogs, toFunctionSelector, type Address, type Log } from "viem";
 import { collectionAbi, factoryAbi, vaultAbi } from "../abi.generated";
-import type { Reader } from "./chain";
+import { logsUpToHead, type Reader } from "./chain";
 import { isOfficial } from "./gate";
 
 /** Runs `fn` over `items` with at most `n` calls in flight. */
@@ -312,7 +312,7 @@ async function fetchLogs(r: Reader, key: string): Promise<Log[]> {
   const head = await r.publicClient.getBlockNumber({ cacheTime: 0 });
   for (let from = store.to + 1n; from <= head; from += CHUNK) {
     const to = from + CHUNK - 1n > head ? head : from + CHUNK - 1n;
-    const logs = await r.publicClient.getLogs({ address: r.deployment.vault, fromBlock: from, toBlock: to });
+    const logs = await logsUpToHead(() => r.publicClient.getLogs({ address: r.deployment.vault, fromBlock: from, toBlock: to }));
     store.logs.push(...logs);
     store.to = to;
   }
@@ -453,7 +453,9 @@ function walletCandidates(r: Reader, wallet: Address, cols: readonly Address[]):
         const head = await r.publicClient.getBlockNumber({ cacheTime: 0 });
         for (let from = store.to + 1n; from <= head; from += CHUNK) {
           const to = from + CHUNK - 1n > head ? head : from + CHUNK - 1n;
-          const logs = await r.publicClient.getLogs({ address: [...cols], event: TRANSFER_EVENT, args: { to: wallet }, fromBlock: from, toBlock: to });
+          const logs = await logsUpToHead(() =>
+            r.publicClient.getLogs({ address: [...cols], event: TRANSFER_EVENT, args: { to: wallet }, fromBlock: from, toBlock: to }),
+          );
           for (const l of logs) if (l.args.tokenId !== undefined) add(l.address, l.args.tokenId);
           store.to = to;
         }

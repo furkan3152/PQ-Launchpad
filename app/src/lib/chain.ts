@@ -113,6 +113,24 @@ async function ensureNetwork(eth: EIP1193Provider) {
   }
 }
 
+/**
+ * Runs a log query whose range ends at a head block read just before. The public RPC
+ * sits behind a load balancer, and a node a block or two behind the one that answered
+ * eth_blockNumber rejects the range ("block range extends beyond current head block").
+ * That is retried a few times with a short pause; any other error is thrown at once.
+ */
+export async function logsUpToHead<T>(query: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await query();
+    } catch (e) {
+      const text = `${(e as { details?: string }).details ?? ""} ${(e as Error).message ?? ""}`;
+      if (attempt >= 5 || !/beyond current head/i.test(text)) throw e;
+      await new Promise((r) => setTimeout(r, 500 * attempt));
+    }
+  }
+}
+
 export async function connect(): Promise<Chain> {
   const eth = window.ethereum;
   if (!eth) throw new Error("No browser wallet found. Install an EVM wallet to continue.");

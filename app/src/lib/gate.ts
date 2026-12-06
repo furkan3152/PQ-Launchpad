@@ -6,7 +6,7 @@
  */
 import { isAddress, parseEventLogs, zeroAddress, type Address, type Hex, type Log } from "viem";
 import { factoryAbi } from "../abi.generated";
-import type { Chain, Reader } from "./chain";
+import { logsUpToHead, type Chain, type Reader } from "./chain";
 
 const lc = (a: string) => a.toLowerCase();
 
@@ -57,7 +57,7 @@ async function fetchLogs(r: Reader, key: string): Promise<Log[]> {
   const head = await r.publicClient.getBlockNumber({ cacheTime: 0 });
   for (let from = store.to + 1n; from <= head; from += CHUNK) {
     const to = from + CHUNK - 1n > head ? head : from + CHUNK - 1n;
-    const logs = await r.publicClient.getLogs({ address: r.deployment.factory, fromBlock: from, toBlock: to });
+    const logs = await logsUpToHead(() => r.publicClient.getLogs({ address: r.deployment.factory, fromBlock: from, toBlock: to }));
     store.logs.push(...logs);
     store.to = to;
   }
