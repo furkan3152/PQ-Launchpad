@@ -1,0 +1,2258 @@
+[
+{
+"id": 1,
+"traits": {
+"Background": [
+"Under the Ice",
+8.0
+],
+"Body": [
+"Adelie",
+16.0
+],
+"Belly": [
+"Plain",
+40.0
+],
+"Feet": [
+"Pink",
+14.0
+],
+"Neck": [
+"Hash Chain",
+3.0
+],
+"Charm": [
+"Qubit Amulet",
+12.0
+],
+"Eyes": [
+"Happy",
+13.0
+],
+"Beak": [
+"Classic",
+42.0
+],
+"Headwear": [
+"Knit Beanie",
+14.0
+],
+"Held Item": [
+"None",
+29.6
+]
+},
+"score": 90.65897435897436,
+"rank": 24
+},
+{
+"id": 2,
+"traits": {
+"Background": [
+"Polar Dawn",
+14.0
+],
+"Body": [
+"Emperor",
+16.0
+],
+"Belly": [
+"Hash Mark",
+4.0
+],
+"Feet": [
+"Pink",
+14.0
+],
+"Neck": [
+"Candy Scarf",
+11.0
+],
+"Charm": [
+"Ice Gem",
+10.0
+],
+"Eyes": [
+"Bright",
+28.0
+],
+"Beak": [
+"Classic",
+42.0
+],
+"Headwear": [
+"Crystal Crest",
+10.0
+],
+"Held Item": [
+"Qubit Balloon",
+4.9
+]
+},
+"score": 100.87900432900433,
+"rank": 17
+},
+{
+"id": 3,
+"traits": {
+"Background": [
+"Ice Cave",
+9.0
+],
+"Body": [
+"Starlit",
+2.5
+],
+"Belly": [
+"Plain",
+40.0
+],
+"Feet": [
+"Snow Boots",
+10.0
+],
+"Neck": [
+"Quantum Scarf",
+15.0
+],
+"Charm": [
+"Vault Key",
+10.0
+],
+"Eyes": [
+"Bright",
+28.0
+],
+"Beak": [
+"Whistling",
+7.0
+],
+"Headwear": [
+"Crystal Crest",
+10.0
+],
+"Held Item": [
+"Expedition Flag",
+6.9
+]
+},
+"score": 122.63492063492063,
+"rank": 6
+},
+{
+"id": 4,
+"traits": {
+"Background": [
+"Station Lights",
+10.0
+],
+"Body": [
+"Emperor",
+16.0
+],
+"Belly": [
+"Glow Core",
+1.5
+],
+"Feet": [
+"Ice Floe",
+2.0
+],
+"Neck": [
+"Bow Tie",
+10.0
+],
+"Charm": [
+"None",
+36.0
+],
+"Eyes": [
+"Night Shades",
+5.0
+],
+"Beak": [
+"Ink",
+14.0
+],
+"Headwear": [
+"Crystal Crest",
+10.0
+],
+"Held Item": [
+"Snowball",
+10.8
+]
+},
+"score": 192.06457431457432,
+"rank": 2
+},
+{
+"id": 5,
+"traits": {
+"Background": [
+"Midnight Sun",
+12.0
+],
+"Body": [
+"Little Blue",
+10.0
+],
+"Belly": [
+"Krill Stain",
+6.0
+],
+"Feet": [
+"Red Wellies",
+9.0
+],
+"Neck": [
+"Bandana",
+8.0
+],
+"Charm": [
+"None",
+36.0
+],
+"Eyes": [
+"Wink",
+8.0
+],
+"Beak": [
+"Classic",
+42.0
+],
+"Headwear": [
+"None",
+22.0
+],
+"Held Item": [
+"Snow Globe",
+3.0
+]
+},
+"score": 114.64862914862915,
+"rank": 9
+},
+{
+"id": 6,
+"traits": {
+"Background": [
+"Polar Dawn",
+14.0
+],
+"Body": [
+"Obsidian",
+6.0
+],
+"Belly": [
+"Stitched Patch",
+7.0
+],
+"Feet": [
+"Orange",
+42.0
+],
+"Neck": [
+"Ice Scarf",
+13.0
+],
+"Charm": [
+"Qubit Amulet",
+12.0
+],
+"Eyes": [
+"Determined",
+11.0
+],
+"Beak": [
+"Whistling",
+7.0
+],
+"Headwear": [
+"Explorer Hood",
+6.0
+],
+"Held Item": [
+"Fish",
+12.8
+]
+},
+"score": 104.35281385281385,
+"rank": 16
+},
+{
+"id": 7,
+"traits": {
+"Background": [
+"Under the Ice",
+8.0
+],
+"Body": [
+"Chinstrap",
+15.0
+],
+"Belly": [
+"Plain",
+40.0
+],
+"Feet": [
+"Orange",
+42.0
+],
+"Neck": [
+"Quantum Scarf",
+15.0
+],
+"Charm": [
+"None",
+36.0
+],
+"Eyes": [
+"Sleepy",
+12.0
+],
+"Beak": [
+"Whistling",
+7.0
+],
+"Headwear": [
+"None",
+22.0
+],
+"Held Item": [
+"Hot Cocoa",
+8.9
+]
+},
+"score": 71.93434343434343,
+"rank": 41
+},
+{
+"id": 8,
+"traits": {
+"Background": [
+"Polar Dawn",
+14.0
+],
+"Body": [
+"Chinstrap",
+15.0
+],
+"Belly": [
+"Stitched Patch",
+7.0
+],
+"Feet": [
+"Orange",
+42.0
+],
+"Neck": [
+"Quantum Scarf",
+15.0
+],
+"Charm": [
+"Merkle Pendant",
+4.0
+],
+"Eyes": [
+"Side Eye",
+10.0
+],
+"Beak": [
+"Coral",
+12.0
+],
+"Headwear": [
+"Snow Pile",
+12.0
+],
+"Held Item": [
+"Snowball",
+10.8
+]
+},
+"score": 98.03679653679653,
+"rank": 20
+},
+{
+"id": 9,
+"traits": {
+"Background": [
+"Iceberg Bay",
+11.0
+],
+"Body": [
+"Gentoo",
+15.0
+],
+"Belly": [
+"Heart",
+8.0
+],
+"Feet": [
+"Striped Socks",
+8.0
+],
+"Neck": [
+"Ice Scarf",
+13.0
+],
+"Charm": [
+"None",
+36.0
+],
+"Eyes": [
+"Sleepy",
+12.0
+],
+"Beak": [
+"Coral",
+12.0
+],
+"Headwear": [
+"Snow Pile",
+12.0
+],
+"Held Item": [
+"Snowball",
+10.8
+]
+},
+"score": 85.45493395493395,
+"rank": 31
+},
+{
+"id": 10,
+"traits": {
+"Background": [
+"Aurora Night",
+15.0
+],
+"Body": [
+"Emperor",
+16.0
+],
+"Belly": [
+"Hash Mark",
+4.0
+],
+"Feet": [
+"Striped Socks",
+8.0
+],
+"Neck": [
+"None",
+26.0
+],
+"Charm": [
+"Station Pass",
+9.0
+],
+"Eyes": [
+"Happy",
+13.0
+],
+"Beak": [
+"Ink",
+14.0
+],
+"Headwear": [
+"Knit Beanie",
+14.0
+],
+"Held Item": [
+"None",
+29.6
+]
+},
+"score": 90.73528693528694,
+"rank": 23
+},
+{
+"id": 11,
+"traits": {
+"Background": [
+"Blizzard",
+11.0
+],
+"Body": [
+"Rockhopper",
+11.0
+],
+"Belly": [
+"Heart",
+8.0
+],
+"Feet": [
+"Striped Socks",
+8.0
+],
+"Neck": [
+"None",
+26.0
+],
+"Charm": [
+"Ice Gem",
+10.0
+],
+"Eyes": [
+"Determined",
+11.0
+],
+"Beak": [
+"Classic",
+42.0
+],
+"Headwear": [
+"Crystal Crest",
+10.0
+],
+"Held Item": [
+"None",
+29.6
+]
+},
+"score": 81.88316683316684,
+"rank": 33
+},
+{
+"id": 12,
+"traits": {
+"Background": [
+"Polar Dawn",
+14.0
+],
+"Body": [
+"Chinstrap",
+15.0
+],
+"Belly": [
+"Freckles",
+12.0
+],
+"Feet": [
+"Orange",
+42.0
+],
+"Neck": [
+"Ice Scarf",
+13.0
+],
+"Charm": [
+"Ice Bell",
+7.0
+],
+"Eyes": [
+"Wink",
+8.0
+],
+"Beak": [
+"Classic",
+42.0
+],
+"Headwear": [
+"None",
+22.0
+],
+"Held Item": [
+"None",
+29.6
+]
+},
+"score": 69.31157176157176,
+"rank": 46
+},
+{
+"id": 13,
+"traits": {
+"Background": [
+"Blizzard",
+11.0
+],
+"Body": [
+"Adelie",
+16.0
+],
+"Belly": [
+"Plain",
+40.0
+],
+"Feet": [
+"Orange",
+42.0
+],
+"Neck": [
+"Fur Collar",
+5.0
+],
+"Charm": [
+"Station Pass",
+9.0
+],
+"Eyes": [
+"Bright",
+28.0
+],
+"Beak": [
+"Classic",
+42.0
+],
+"Headwear": [
+"None",
+22.0
+],
+"Held Item": [
+"Ice Axe",
+7.9
+]
+},
+"score": 74.51830808080808,
+"rank": 40
+},
+{
+"id": 14,
+"traits": {
+"Background": [
+"Blizzard",
+11.0
+],
+"Body": [
+"Emperor",
+16.0
+],
+"Belly": [
+"Plain",
+40.0
+],
+"Feet": [
+"Striped Socks",
+8.0
+],
+"Neck": [
+"Bandana",
+8.0
+],
+"Charm": [
+"Ice Gem",
+10.0
+],
+"Eyes": [
+"Happy",
+13.0
+],
+"Beak": [
+"Classic",
+42.0
+],
+"Headwear": [
+"Snow Pile",
+12.0
+],
+"Held Item": [
+"Snow Globe",
+3.0
+]
+},
+"score": 105.08083583083584,
+"rank": 15
+},
+{
+"id": 15,
+"traits": {
+"Background": [
+"Blizzard",
+11.0
+],
+"Body": [
+"Glacier",
+6.0
+],
+"Belly": [
+"Heart",
+8.0
+],
+"Feet": [
+"Ice Floe",
+2.0
+],
+"Neck": [
+"None",
+26.0
+],
+"Charm": [
+"Qubit Amulet",
+12.0
+],
+"Eyes": [
+"Monocle",
+3.0
+],
+"Beak": [
+"Classic",
+42.0
+],
+"Headwear": [
+"None",
+22.0
+],
+"Held Item": [
+"Snowball",
+10.8
+]
+},
+"score": 149.92407592407594,
+"rank": 5
+},
+{
+"id": 16,
+"traits": {
+"Background": [
+"Under the Ice",
+8.0
+],
+"Body": [
+"Emperor",
+16.0
+],
+"Belly": [
+"Glow Core",
+1.5
+],
+"Feet": [
+"Orange",
+42.0
+],
+"Neck": [
+"Quantum Scarf",
+15.0
+],
+"Charm": [
+"None",
+36.0
+],
+"Eyes": [
+"Happy",
+13.0
+],
+"Beak": [
+"Classic",
+42.0
+],
+"Headwear": [
+"None",
+22.0
+],
+"Held Item": [
+"Snowball",
+10.8
+]
+},
+"score": 121.08805083805085,
+"rank": 7
+},
+{
+"id": 17,
+"traits": {
+"Background": [
+"Ice Cave",
+9.0
+],
+"Body": [
+"Glacier",
+6.0
+],
+"Belly": [
+"Glow Core",
+1.5
+],
+"Feet": [
+"Orange",
+42.0
+],
+"Neck": [
+"Ice Scarf",
+13.0
+],
+"Charm": [
+"None",
+36.0
+],
+"Eyes": [
+"Side Eye",
+10.0
+],
+"Beak": [
+"Ink",
+14.0
+],
+"Headwear": [
+"Headlamp",
+5.0
+],
+"Held Item": [
+"Thermometer",
+3.9
+]
+},
+"score": 169.81333943833945,
+"rank": 3
+},
+{
+"id": 18,
+"traits": {
+"Background": [
+"Under the Ice",
+8.0
+],
+"Body": [
+"Gentoo",
+15.0
+],
+"Belly": [
+"Plain",
+40.0
+],
+"Feet": [
+"Orange",
+42.0
+],
+"Neck": [
+"Ice Scarf",
+13.0
+],
+"Charm": [
+"None",
+36.0
+],
+"Eyes": [
+"Bright",
+28.0
+],
+"Beak": [
+"Classic",
+42.0
+],
+"Headwear": [
+"Ushanka",
+9.0
+],
+"Held Item": [
+"Qubit Balloon",
+4.9
+]
+},
+"score": 71.88119658119658,
+"rank": 42
+},
+{
+"id": 19,
+"traits": {
+"Background": [
+"Inside the Vault",
+2.5
+],
+"Body": [
+"Gentoo",
+15.0
+],
+"Belly": [
+"Hash Mark",
+4.0
+],
+"Feet": [
+"Pink",
+14.0
+],
+"Neck": [
+"Fur Collar",
+5.0
+],
+"Charm": [
+"Merkle Pendant",
+4.0
+],
+"Eyes": [
+"Determined",
+11.0
+],
+"Beak": [
+"Golden",
+1.5
+],
+"Headwear": [
+"Ushanka",
+9.0
+],
+"Held Item": [
+"Snowball",
+10.8
+]
+},
+"score": 219.9054834054834,
+"rank": 1
+},
+{
+"id": 20,
+"traits": {
+"Background": [
+"Under the Ice",
+8.0
+],
+"Body": [
+"Emperor",
+16.0
+],
+"Belly": [
+"Freckles",
+12.0
+],
+"Feet": [
+"Orange",
+42.0
+],
+"Neck": [
+"Hash Chain",
+3.0
+],
+"Charm": [
+"Qubit Amulet",
+12.0
+],
+"Eyes": [
+"Determined",
+11.0
+],
+"Beak": [
+"Classic",
+42.0
+],
+"Headwear": [
+"None",
+22.0
+],
+"Held Item": [
+"None",
+29.6
+]
+},
+"score": 90.53160173160174,
+"rank": 25
+},
+{
+"id": 21,
+"traits": {
+"Background": [
+"Blizzard",
+11.0
+],
+"Body": [
+"Gentoo",
+15.0
+],
+"Belly": [
+"Heart",
+8.0
+],
+"Feet": [
+"Orange",
+42.0
+],
+"Neck": [
+"Candy Scarf",
+11.0
+],
+"Charm": [
+"None",
+36.0
+],
+"Eyes": [
+"Wink",
+8.0
+],
+"Beak": [
+"Ink",
+14.0
+],
+"Headwear": [
+"None",
+22.0
+],
+"Held Item": [
+"None",
+29.6
+]
+},
+"score": 70.07886002886003,
+"rank": 45
+},
+{
+"id": 22,
+"traits": {
+"Background": [
+"Iceberg Bay",
+11.0
+],
+"Body": [
+"Gentoo",
+15.0
+],
+"Belly": [
+"Plain",
+40.0
+],
+"Feet": [
+"Ice Skates",
+6.0
+],
+"Neck": [
+"None",
+26.0
+],
+"Charm": [
+"Medal of Waddle",
+3.0
+],
+"Eyes": [
+"Bright",
+28.0
+],
+"Beak": [
+"Ink",
+14.0
+],
+"Headwear": [
+"Headlamp",
+5.0
+],
+"Held Item": [
+"Ice Axe",
+7.9
+]
+},
+"score": 115.50551531801533,
+"rank": 8
+},
+{
+"id": 23,
+"traits": {
+"Background": [
+"Ice Cave",
+9.0
+],
+"Body": [
+"Emperor",
+16.0
+],
+"Belly": [
+"Plain",
+40.0
+],
+"Feet": [
+"Pink",
+14.0
+],
+"Neck": [
+"None",
+26.0
+],
+"Charm": [
+"None",
+36.0
+],
+"Eyes": [
+"Starry",
+7.0
+],
+"Beak": [
+"Classic",
+42.0
+],
+"Headwear": [
+"Snow Pile",
+12.0
+],
+"Held Item": [
+"Ice Axe",
+7.9
+]
+},
+"score": 71.31539987789988,
+"rank": 43
+},
+{
+"id": 24,
+"traits": {
+"Background": [
+"Midnight Sun",
+12.0
+],
+"Body": [
+"Gentoo",
+15.0
+],
+"Belly": [
+"Plain",
+40.0
+],
+"Feet": [
+"Striped Socks",
+8.0
+],
+"Neck": [
+"Fur Collar",
+5.0
+],
+"Charm": [
+"Medal of Waddle",
+3.0
+],
+"Eyes": [
+"Wink",
+8.0
+],
+"Beak": [
+"Classic",
+42.0
+],
+"Headwear": [
+"Knit Beanie",
+14.0
+],
+"Held Item": [
+"Snowball",
+10.8
+]
+},
+"score": 114.58441558441558,
+"rank": 10
+},
+{
+"id": 25,
+"traits": {
+"Background": [
+"Polar Dawn",
+14.0
+],
+"Body": [
+"Emperor",
+16.0
+],
+"Belly": [
+"Plain",
+40.0
+],
+"Feet": [
+"Snow Boots",
+10.0
+],
+"Neck": [
+"Quantum Scarf",
+15.0
+],
+"Charm": [
+"None",
+36.0
+],
+"Eyes": [
+"Night Shades",
+5.0
+],
+"Beak": [
+"Fish Tail",
+5.0
+],
+"Headwear": [
+"Snow Pile",
+12.0
+],
+"Held Item": [
+"Fish",
+12.8
+]
+},
+"score": 91.47832722832723,
+"rank": 22
+},
+{
+"id": 26,
+"traits": {
+"Background": [
+"Ice Cave",
+9.0
+],
+"Body": [
+"Chinstrap",
+15.0
+],
+"Belly": [
+"Snowflake",
+10.0
+],
+"Feet": [
+"Orange",
+42.0
+],
+"Neck": [
+"Candy Scarf",
+11.0
+],
+"Charm": [
+"None",
+36.0
+],
+"Eyes": [
+"Sleepy",
+12.0
+],
+"Beak": [
+"Coral",
+12.0
+],
+"Headwear": [
+"Headlamp",
+5.0
+],
+"Held Item": [
+"Fish",
+12.8
+]
+},
+"score": 86.50177600177601,
+"rank": 29
+},
+{
+"id": 27,
+"traits": {
+"Background": [
+"Iceberg Bay",
+11.0
+],
+"Body": [
+"Rockhopper",
+11.0
+],
+"Belly": [
+"Heart",
+8.0
+],
+"Feet": [
+"Striped Socks",
+8.0
+],
+"Neck": [
+"Quantum Scarf",
+15.0
+],
+"Charm": [
+"Vault Key",
+10.0
+],
+"Eyes": [
+"Night Shades",
+5.0
+],
+"Beak": [
+"Whistling",
+7.0
+],
+"Headwear": [
+"Explorer Hood",
+6.0
+],
+"Held Item": [
+"None",
+29.6
+]
+},
+"score": 114.18419913419913,
+"rank": 11
+},
+{
+"id": 28,
+"traits": {
+"Background": [
+"Midnight Sun",
+12.0
+],
+"Body": [
+"Emperor",
+16.0
+],
+"Belly": [
+"Snowflake",
+10.0
+],
+"Feet": [
+"Snow Boots",
+10.0
+],
+"Neck": [
+"Bow Tie",
+10.0
+],
+"Charm": [
+"Vault Key",
+10.0
+],
+"Eyes": [
+"Side Eye",
+10.0
+],
+"Beak": [
+"Bubblegum",
+3.5
+],
+"Headwear": [
+"Knit Beanie",
+14.0
+],
+"Held Item": [
+"Snowball",
+10.8
+]
+},
+"score": 109.52489177489177,
+"rank": 13
+},
+{
+"id": 29,
+"traits": {
+"Background": [
+"Midnight Sun",
+12.0
+],
+"Body": [
+"Adelie",
+16.0
+],
+"Belly": [
+"Snowflake",
+10.0
+],
+"Feet": [
+"Orange",
+42.0
+],
+"Neck": [
+"None",
+26.0
+],
+"Charm": [
+"Ice Gem",
+10.0
+],
+"Eyes": [
+"Wink",
+8.0
+],
+"Beak": [
+"Coral",
+12.0
+],
+"Headwear": [
+"None",
+22.0
+],
+"Held Item": [
+"Ice Axe",
+7.9
+]
+},
+"score": 78.87672743922744,
+"rank": 34
+},
+{
+"id": 30,
+"traits": {
+"Background": [
+"Station Lights",
+10.0
+],
+"Body": [
+"Chinstrap",
+15.0
+],
+"Belly": [
+"Stitched Patch",
+7.0
+],
+"Feet": [
+"Ice Skates",
+6.0
+],
+"Neck": [
+"None",
+26.0
+],
+"Charm": [
+"None",
+36.0
+],
+"Eyes": [
+"Bright",
+28.0
+],
+"Beak": [
+"Ink",
+14.0
+],
+"Headwear": [
+"None",
+22.0
+],
+"Held Item": [
+"Thermometer",
+3.9
+]
+},
+"score": 94.8777195027195,
+"rank": 21
+},
+{
+"id": 31,
+"traits": {
+"Background": [
+"Polar Dawn",
+14.0
+],
+"Body": [
+"Chinstrap",
+15.0
+],
+"Belly": [
+"Plain",
+40.0
+],
+"Feet": [
+"Orange",
+42.0
+],
+"Neck": [
+"None",
+26.0
+],
+"Charm": [
+"None",
+36.0
+],
+"Eyes": [
+"Bright",
+28.0
+],
+"Beak": [
+"Classic",
+42.0
+],
+"Headwear": [
+"Snow Pile",
+12.0
+],
+"Held Item": [
+"Qubit Balloon",
+4.9
+]
+},
+"score": 59.900122100122104,
+"rank": 48
+},
+{
+"id": 32,
+"traits": {
+"Background": [
+"Crystal Field",
+6.0
+],
+"Body": [
+"Rockhopper",
+11.0
+],
+"Belly": [
+"Plain",
+40.0
+],
+"Feet": [
+"Orange",
+42.0
+],
+"Neck": [
+"None",
+26.0
+],
+"Charm": [
+"Compass",
+9.0
+],
+"Eyes": [
+"Happy",
+13.0
+],
+"Beak": [
+"Ink",
+14.0
+],
+"Headwear": [
+"None",
+22.0
+],
+"Held Item": [
+"Snow Globe",
+3.0
+]
+},
+"score": 98.8097458097458,
+"rank": 19
+},
+{
+"id": 33,
+"traits": {
+"Background": [
+"Polar Dawn",
+14.0
+],
+"Body": [
+"Emperor",
+16.0
+],
+"Belly": [
+"Plain",
+40.0
+],
+"Feet": [
+"Swim Fins",
+3.0
+],
+"Neck": [
+"Bandana",
+8.0
+],
+"Charm": [
+"None",
+36.0
+],
+"Eyes": [
+"Side Eye",
+10.0
+],
+"Beak": [
+"Classic",
+42.0
+],
+"Headwear": [
+"Knit Beanie",
+14.0
+],
+"Held Item": [
+"None",
+29.6
+]
+},
+"score": 87.41111111111111,
+"rank": 27
+},
+{
+"id": 34,
+"traits": {
+"Background": [
+"Polar Dawn",
+14.0
+],
+"Body": [
+"Chinstrap",
+15.0
+],
+"Belly": [
+"Plain",
+40.0
+],
+"Feet": [
+"Snow Boots",
+10.0
+],
+"Neck": [
+"None",
+26.0
+],
+"Charm": [
+"Compass",
+9.0
+],
+"Eyes": [
+"Bright",
+28.0
+],
+"Beak": [
+"Frost Moustache",
+6.0
+],
+"Headwear": [
+"None",
+22.0
+],
+"Held Item": [
+"Ice Axe",
+7.9
+]
+},
+"score": 78.73783855033855,
+"rank": 35
+},
+{
+"id": 35,
+"traits": {
+"Background": [
+"Crystal Field",
+6.0
+],
+"Body": [
+"Starlit",
+2.5
+],
+"Belly": [
+"Plain",
+40.0
+],
+"Feet": [
+"Orange",
+42.0
+],
+"Neck": [
+"None",
+26.0
+],
+"Charm": [
+"Qubit Amulet",
+12.0
+],
+"Eyes": [
+"Bright",
+28.0
+],
+"Beak": [
+"Classic",
+42.0
+],
+"Headwear": [
+"Explorer Hood",
+6.0
+],
+"Held Item": [
+"Hot Cocoa",
+8.9
+]
+},
+"score": 107.62393162393163,
+"rank": 14
+},
+{
+"id": 36,
+"traits": {
+"Background": [
+"Aurora Night",
+15.0
+],
+"Body": [
+"Gentoo",
+15.0
+],
+"Belly": [
+"Plain",
+40.0
+],
+"Feet": [
+"Snow Boots",
+10.0
+],
+"Neck": [
+"None",
+26.0
+],
+"Charm": [
+"Station Pass",
+9.0
+],
+"Eyes": [
+"Bright",
+28.0
+],
+"Beak": [
+"Classic",
+42.0
+],
+"Headwear": [
+"Headlamp",
+5.0
+],
+"Held Item": [
+"None",
+29.6
+]
+},
+"score": 70.12631257631257,
+"rank": 44
+},
+{
+"id": 37,
+"traits": {
+"Background": [
+"Aurora Night",
+15.0
+],
+"Body": [
+"Emperor",
+16.0
+],
+"Belly": [
+"Frost Fern",
+9.0
+],
+"Feet": [
+"Orange",
+42.0
+],
+"Neck": [
+"None",
+26.0
+],
+"Charm": [
+"Compass",
+9.0
+],
+"Eyes": [
+"Bright",
+28.0
+],
+"Beak": [
+"Classic",
+42.0
+],
+"Headwear": [
+"Headphones",
+8.0
+],
+"Held Item": [
+"None",
+29.6
+]
+},
+"score": 63.2017094017094,
+"rank": 47
+},
+{
+"id": 38,
+"traits": {
+"Background": [
+"Blizzard",
+11.0
+],
+"Body": [
+"Obsidian",
+6.0
+],
+"Belly": [
+"Freckles",
+12.0
+],
+"Feet": [
+"Orange",
+42.0
+],
+"Neck": [
+"Ice Scarf",
+13.0
+],
+"Charm": [
+"Ice Gem",
+10.0
+],
+"Eyes": [
+"Bright",
+28.0
+],
+"Beak": [
+"Coral",
+12.0
+],
+"Headwear": [
+"None",
+22.0
+],
+"Held Item": [
+"Expedition Flag",
+6.9
+]
+},
+"score": 85.11438561438561,
+"rank": 32
+},
+{
+"id": 39,
+"traits": {
+"Background": [
+"Blizzard",
+11.0
+],
+"Body": [
+"Glacier",
+6.0
+],
+"Belly": [
+"Plain",
+40.0
+],
+"Feet": [
+"Red Wellies",
+9.0
+],
+"Neck": [
+"Fur Collar",
+5.0
+],
+"Charm": [
+"None",
+36.0
+],
+"Eyes": [
+"Sleepy",
+12.0
+],
+"Beak": [
+"Coral",
+12.0
+],
+"Headwear": [
+"Snow Pile",
+12.0
+],
+"Held Item": [
+"Ice Axe",
+7.9
+]
+},
+"score": 99.83396464646465,
+"rank": 18
+},
+{
+"id": 40,
+"traits": {
+"Background": [
+"Polar Dawn",
+14.0
+],
+"Body": [
+"Emperor",
+16.0
+],
+"Belly": [
+"Krill Stain",
+6.0
+],
+"Feet": [
+"Orange",
+42.0
+],
+"Neck": [
+"Bow Tie",
+10.0
+],
+"Charm": [
+"None",
+36.0
+],
+"Eyes": [
+"Bright",
+28.0
+],
+"Beak": [
+"Classic",
+42.0
+],
+"Headwear": [
+"Headlamp",
+5.0
+],
+"Held Item": [
+"Expedition Flag",
+6.9
+]
+},
+"score": 85.67063492063492,
+"rank": 30
+},
+{
+"id": 41,
+"traits": {
+"Background": [
+"Midnight Sun",
+12.0
+],
+"Body": [
+"Glacier",
+6.0
+],
+"Belly": [
+"Stitched Patch",
+7.0
+],
+"Feet": [
+"Striped Socks",
+8.0
+],
+"Neck": [
+"Candy Scarf",
+11.0
+],
+"Charm": [
+"Vault Key",
+10.0
+],
+"Eyes": [
+"Wink",
+8.0
+],
+"Beak": [
+"Golden",
+1.5
+],
+"Headwear": [
+"Ushanka",
+9.0
+],
+"Held Item": [
+"Fish",
+12.8
+]
+},
+"score": 168.96209346209346,
+"rank": 4
+},
+{
+"id": 42,
+"traits": {
+"Background": [
+"Iceberg Bay",
+11.0
+],
+"Body": [
+"Adelie",
+16.0
+],
+"Belly": [
+"Plain",
+40.0
+],
+"Feet": [
+"Orange",
+42.0
+],
+"Neck": [
+"None",
+26.0
+],
+"Charm": [
+"None",
+36.0
+],
+"Eyes": [
+"Sleepy",
+12.0
+],
+"Beak": [
+"Frost Moustache",
+6.0
+],
+"Headwear": [
+"Crystal Crest",
+10.0
+],
+"Held Item": [
+"Ice Axe",
+7.9
+]
+},
+"score": 74.5332930957931,
+"rank": 39
+},
+{
+"id": 43,
+"traits": {
+"Background": [
+"Blizzard",
+11.0
+],
+"Body": [
+"Emperor",
+16.0
+],
+"Belly": [
+"Freckles",
+12.0
+],
+"Feet": [
+"Red Wellies",
+9.0
+],
+"Neck": [
+"None",
+26.0
+],
+"Charm": [
+"None",
+36.0
+],
+"Eyes": [
+"Bright",
+28.0
+],
+"Beak": [
+"Laughing",
+9.0
+],
+"Headwear": [
+"Ushanka",
+9.0
+],
+"Held Item": [
+"Fish",
+12.8
+]
+},
+"score": 75.01062826062827,
+"rank": 38
+},
+{
+"id": 44,
+"traits": {
+"Background": [
+"Under the Ice",
+8.0
+],
+"Body": [
+"Glacier",
+6.0
+],
+"Belly": [
+"Krill Stain",
+6.0
+],
+"Feet": [
+"Striped Socks",
+8.0
+],
+"Neck": [
+"Candy Scarf",
+11.0
+],
+"Charm": [
+"Station Pass",
+9.0
+],
+"Eyes": [
+"Sleepy",
+12.0
+],
+"Beak": [
+"Ink",
+14.0
+],
+"Headwear": [
+"Knit Beanie",
+14.0
+],
+"Held Item": [
+"Ice Axe",
+7.9
+]
+},
+"score": 113.84190115440116,
+"rank": 12
+},
+{
+"id": 45,
+"traits": {
+"Background": [
+"Midnight Sun",
+12.0
+],
+"Body": [
+"Rockhopper",
+11.0
+],
+"Belly": [
+"Heart",
+8.0
+],
+"Feet": [
+"Orange",
+42.0
+],
+"Neck": [
+"None",
+26.0
+],
+"Charm": [
+"Qubit Amulet",
+12.0
+],
+"Eyes": [
+"Starry",
+7.0
+],
+"Beak": [
+"Classic",
+42.0
+],
+"Headwear": [
+"Headphones",
+8.0
+],
+"Held Item": [
+"Expedition Flag",
+6.9
+]
+},
+"score": 88.15134865134866,
+"rank": 26
+},
+{
+"id": 46,
+"traits": {
+"Background": [
+"Crystal Field",
+6.0
+],
+"Body": [
+"Rockhopper",
+11.0
+],
+"Belly": [
+"Plain",
+40.0
+],
+"Feet": [
+"Striped Socks",
+8.0
+],
+"Neck": [
+"Forest Scarf",
+9.0
+],
+"Charm": [
+"Qubit Amulet",
+12.0
+],
+"Eyes": [
+"Happy",
+13.0
+],
+"Beak": [
+"Classic",
+42.0
+],
+"Headwear": [
+"None",
+22.0
+],
+"Held Item": [
+"None",
+29.6
+]
+},
+"score": 78.20406815406815,
+"rank": 36
+},
+{
+"id": 47,
+"traits": {
+"Background": [
+"Iceberg Bay",
+11.0
+],
+"Body": [
+"Chinstrap",
+15.0
+],
+"Belly": [
+"Frost Fern",
+9.0
+],
+"Feet": [
+"Striped Socks",
+8.0
+],
+"Neck": [
+"Quantum Scarf",
+15.0
+],
+"Charm": [
+"Ice Bell",
+7.0
+],
+"Eyes": [
+"Bright",
+28.0
+],
+"Beak": [
+"Classic",
+42.0
+],
+"Headwear": [
+"Knit Beanie",
+14.0
+],
+"Held Item": [
+"None",
+29.6
+]
+},
+"score": 76.79963924963924,
+"rank": 37
+},
+{
+"id": 48,
+"traits": {
+"Background": [
+"Midnight Sun",
+12.0
+],
+"Body": [
+"Adelie",
+16.0
+],
+"Belly": [
+"Plain",
+40.0
+],
+"Feet": [
+"Snowshoes",
+5.0
+],
+"Neck": [
+"None",
+26.0
+],
+"Charm": [
+"None",
+36.0
+],
+"Eyes": [
+"Bright",
+28.0
+],
+"Beak": [
+"Fish Tail",
+5.0
+],
+"Headwear": [
+"Snow Pile",
+12.0
+],
+"Held Item": [
+"Hot Cocoa",
+8.9
+]
+},
+"score": 86.88980463980464,
+"rank": 28
+}
+]

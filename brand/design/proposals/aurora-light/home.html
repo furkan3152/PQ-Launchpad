@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qwaddle — Home (Aurora Light)</title>
+<link rel="stylesheet" href="aurora.css">
+<style>
+  .top { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 24px; margin-top: 28px; }
+  .feature { position: relative; height: 520px; border-radius: var(--r-xl); overflow: hidden; background: #0B1430; color: #fff; box-shadow: var(--e-3); isolation: isolate; }
+  .feature > img.bg { position: absolute; top: 0; bottom: 0; right: 0; left: 46%; width: 54%; height: 100%; object-fit: cover; object-position: 100% 100%; image-rendering: pixelated; z-index: -2; transform: scale(1.02); transition: transform 1.2s var(--ease-out); }
+  .feature:hover > img.bg { transform: scale(1.05); }
+  .feature::before { content: ""; position: absolute; inset: 0; z-index: -1; background: radial-gradient(60% 55% at 10% 0%, rgba(124,77,255,.35), transparent 70%), radial-gradient(40% 40% at 35% 10%, rgba(24,196,140,.22), transparent 70%), linear-gradient(90deg, #0B1430 47%, rgba(11,20,48,.0) 62%); }
+  .feature { background: #0B1430; }
+  .feature > img.bg { z-index: -2; }
+  .feature .in { position: absolute; left: 44px; top: 40px; bottom: 36px; width: 390px; display: flex; flex-direction: column; }
+  .feature .eyebrow { color: #9FE9FF; margin-top: 18px; }
+  .feature .h1 { color: #fff; margin-top: 12px; font-size: 46px; white-space: nowrap; }
+  .feature .lede { color: #C9D5EE; margin: 12px 0 0; max-width: 400px; }
+  .feature .kv { display: flex; gap: 22px; margin-top: auto; }
+  .feature .kv div { font-size: 13px; color: #9AA8C7; }
+  .feature .kv b { display: block; font: 750 22px/1.1 var(--font-display); color: #fff; margin-bottom: 4px; }
+  .feature .progress { background: rgba(255,255,255,.14); margin-top: 22px; }
+  .feature .progress-meta { color: #9AA8C7; }
+  .feature .progress-meta b { color: #fff; }
+  .feature .cta { display: flex; gap: 10px; margin-top: 22px; }
+  .btn-glass { background: rgba(255,255,255,.1); color: #fff; border-color: rgba(255,255,255,.22); backdrop-filter: blur(6px); }
+  .btn-glass:hover { background: rgba(255,255,255,.18); }
+  .minted { position: absolute; right: 24px; top: 24px; display: flex; align-items: center; gap: 10px; padding: 6px 14px 6px 6px; border-radius: 999px; background: rgba(255,255,255,.94); color: var(--ink); font-size: 13px; font-weight: 600; box-shadow: var(--e-2); }
+  .minted .st { display: flex; }
+  .minted .st img { width: 30px; height: 30px; border-radius: 50%; border: 2px solid #fff; margin-left: -8px; image-rendering: pixelated; }
+  .minted .st img:first-child { margin-left: 0; }
+
+  .rail { display: flex; flex-direction: column; padding: 20px; }
+  .rail-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .proj { display: grid; grid-template-columns: 60px 1fr auto; gap: 14px; align-items: center; padding: 12px 10px; margin: 0 -10px; border-radius: var(--r-md); transition: background var(--d-2), transform var(--d-3) var(--ease-spring); }
+  .proj:hover { background: var(--surface-2); transform: translateX(3px); }
+  .proj img { width: 60px; height: 60px; border-radius: 12px; image-rendering: pixelated; }
+  .proj .n { font: 700 15px/1.25 var(--font-display); }
+  .proj .c { font-size: 13px; color: var(--ink-3); margin-top: 2px; }
+  .proj .r { text-align: right; font-size: 13px; color: var(--ink-3); display: grid; gap: 6px; justify-items: end; }
+  .proj .r b { color: var(--ink); font-size: 14px; }
+  .rail .note { margin-top: auto; padding: 14px; border-radius: var(--r-md); background: var(--aurora-soft); font-size: 13px; color: var(--ink-2); display: flex; gap: 10px; align-items: flex-start; }
+  .rail .note .ico { color: var(--violet-ink); margin-top: 1px; }
+
+  .tbl-card { padding: 8px 12px; }
+  .spark { width: 96px; height: 28px; }
+  .mint-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; }
+  .coll .av { width: 52px; height: 52px; border-radius: 14px; border: 3px solid var(--surface); margin-top: -40px; position: relative; image-rendering: pixelated; box-shadow: var(--e-1); background: var(--surface); }
+  .coll .body .progress { margin-top: 14px; }
+  .grid6 { display: grid; grid-template-columns: repeat(6, 1fr); gap: 16px; }
+  .vaultband { display: grid; grid-template-columns: 1.1fr 1fr 1fr 1fr; gap: 28px; align-items: center; padding: 32px 36px; border-radius: var(--r-xl); background: var(--aurora-soft); }
+  .step { display: grid; gap: 8px; }
+  .step .n { font: 400 11px/1 var(--font-pixel); color: var(--violet-ink); }
+  .step b { font: 700 17px/1.25 var(--font-display); }
+  .step p { margin: 0; font-size: 14px; color: var(--ink-2); }
+  .vaultband img { width: 112px; image-rendering: pixelated; }
+
+  @media (max-width: 1180px) { .top { grid-template-columns: 1fr; } .mint-row { grid-template-columns: repeat(2, 1fr); } .grid6 { grid-template-columns: repeat(3, 1fr); } .vaultband { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 720px) {
+    .feature .h1 { white-space: normal; }
+    .top { margin-top: 16px; gap: 16px; }
+    .feature { height: 640px; border-radius: var(--r-lg); }
+    .feature > img.bg { left: 0; width: 100%; object-position: 62% 100%; height: 40%; top: 0; bottom: auto; }
+    .feature::before { background: linear-gradient(180deg, transparent 0%, transparent 28%, rgba(8,14,36,1) 40%); }
+    .feature .in { left: 20px; right: 20px; width: auto; top: auto; bottom: 22px; height: auto; }
+    .feature .badge-official { align-self: flex-start; }
+    .feature .h1 { font-size: 36px; }
+    .feature .lede { font-size: 14px; }
+    .feature .kv { margin-top: 18px; gap: 20px; }
+    .feature .kv b { font-size: 18px; }
+    .feature .cta .btn { flex: 1; }
+    .minted { top: 14px; right: 14px; font-size: 12px; }
+    .tbl-card { overflow-x: auto; padding: 4px 8px; }
+    .table .cname img { width: 36px; height: 36px; }
+    .table .cname .badge-official { display: none; }
+    .table .hide-m { display: none; }
+    .mint-row { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 -16px; padding: 4px 16px 16px; gap: 14px; }
+    .mint-row .coll { flex: 0 0 78%; scroll-snap-align: start; }
+    .grid6 { grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    .vaultband { grid-template-columns: 1fr; padding: 24px; }
+    .sec-h .seg.range { display: none; }
+  }
+</style>
+</head>
+<body>
+<header data-hdr="explore"></header>
+
+<main class="container page">
+  <section class="top">
+    <article class="feature">
+      <img class="bg" src="../../../../app/public/hero.png" alt="Genesis penguins under the aurora">
+      <canvas class="snow" data-n="90"></canvas>
+      <div class="minted"><span class="st"><img src="assets/g/3.png" alt=""><img src="assets/g/22.png" alt=""><img src="assets/g/41.png" alt=""><img src="assets/g/9.png" alt=""></span>128 minted in the last hour</div>
+      <div class="in">
+        <div style="display:flex;gap:8px;align-items:center"><span class="badge-official badge" id="ofc"></span><span class="badge badge-live" style="background:rgba(24,196,140,.16);color:#5BEBB9">Minting now</span></div>
+        <div class="eyebrow">The house collection · 32×32 · on-chain</div>
+        <h1 class="h1">Qwaddle Genesis</h1>
+        <p class="lede">Qelvin's extended family. Ten trait layers, rendered fully on-chain and held in your post-quantum vault from the moment you mint.</p>
+        <div class="kv">
+          <div><b>0.01 ETH</b>Mint price</div>
+          <div><b>2,048</b>Supply</div>
+          <div><b>5</b>Per wallet</div>
+          <div><b>1d 04h</b>Ends in</div>
+        </div>
+        <div class="progress"><i style="width:68%"></i></div>
+        <div class="progress-meta"><span><b data-count="1393">0</b> / 2,048 minted</span><b>68%</b></div>
+        <div class="cta">
+          <a class="btn btn-aurora lg" href="collection.html">Mint Genesis</a>
+          <a class="btn btn-glass lg" href="collection.html">View collection</a>
+        </div>
+      </div>
+    </article>
+
+    <aside class="card rail">
+      <div class="rail-h"><h2 class="h3">Launchpad</h2><div class="seg"><button class="on">Live</button><button>Upcoming</button></div></div>
+      <div id="projects"></div>
+      <div class="note"><i data-i="info"></i><span>Community drops go live after the Genesis mint closes. Creators can <a class="link" href="studio-gated.html" style="font-size:13px">join the creator list</a>.</span></div>
+    </aside>
+  </section>
+
+  <section class="sec">
+    <div class="sec-h">
+      <div style="display:flex;align-items:center;gap:16px">
+        <div class="seg"><button class="on">Trending</button><button>Top</button></div>
+        <div class="seg range"><button>1h</button><button>6h</button><button class="on">24h</button><button>7d</button><button>30d</button></div>
+      </div>
+      <a class="link" href="collection.html">View all <i data-i="right" class="sm"></i></a>
+    </div>
+    <div class="card tbl-card">
+      <table class="table">
+        <thead><tr><th>Collection</th><th>Floor</th><th>24h change</th><th class="hide-m">Volume</th><th class="hide-m">Owners</th><th class="hide-m">Items</th><th class="hide-m">Listed</th><th class="hide-m">Last 7 days</th></tr></thead>
+        <tbody id="trend"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="sec-h"><div><h2 class="h2">Minting now</h2><div class="sub">Live drops on the Qwaddle launchpad</div></div><a class="link" href="#">See all drops <i data-i="right" class="sm"></i></a></div>
+    <div class="mint-row reveal" id="mints"></div>
+  </section>
+
+  <section class="sec">
+    <div class="sec-h"><div><h2 class="h2">Fresh Genesis listings</h2><div class="sub">Just listed for sale</div></div><a class="link" href="collection.html">Browse Genesis <i data-i="right" class="sm"></i></a></div>
+    <div class="grid6 reveal" id="fresh"></div>
+  </section>
+
+  <section class="sec">
+    <div class="vaultband">
+      <div style="display:flex;gap:18px;align-items:center"><img src="../../../mascot/poses/qelvin-shield-512.png" alt=""><div><div class="eyebrow">How holding works</div><div class="h3" style="margin-top:8px;font-size:22px">Every item lives in your vault</div></div></div>
+      <div class="step"><span class="n">01</span><b>Mint or buy</b><p>Pay from any wallet. The item is delivered straight to your vault account.</p></div>
+      <div class="step"><span class="n">02</span><b>Sign with your PQ key</b><p>Listing, transfers and withdrawals are approved with a hash-based (LMS) signature.</p></div>
+      <div class="step"><span class="n">03</span><b>Withdraw any time</b><p>Move items out to a regular address whenever you want. Your choice, not ours.</p></div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer"><div class="container"><a class="logo" style="font-size:18px"><img src="../../../../app/public/qwaddle-mark.png" alt="" style="width:28px;height:28px">Qwaddle</a><span>Robinhood Chain testnet · Docs · Terms · Status</span></div></footer>
+<div class="mock-tag">Mockup · sample data</div>
+
+<script src="aurora.js"></script>
+<script>
+  document.getElementById('ofc').outerHTML = officialBadge();
+  const P = [
+    ['snowglobe', 'Snow Globe Society', 'frostbyte', 'Live', '0.008', 72],
+    ['lantern', 'Lantern Keepers', 'polar.studio', 'Live', '0.012', 41],
+    ['kite', 'Merkle Kites', 'hashwind', 'Soon', '0.01', 0],
+    ['cocoa', 'Cocoa Station', 'mugshot', 'Soon', 'Free', 0],
+  ];
+  document.getElementById('projects').innerHTML = P.map(([img, n, c, s, p, pct]) => `
+    <a class="proj" href="#"><img src="assets/p/${img}.png" alt="">
+      <div><div class="n">${n}</div><div class="c">by ${c}</div>${pct ? `<div class="progress thin" style="margin-top:8px;width:150px"><i style="width:${pct}%"></i></div>` : `<div class="c" style="margin-top:6px">${icon('clock', 'sm')} <span style="vertical-align:3px">Starts Dec ${s === 'Soon' ? (img === 'kite' ? 12 : 15) : ''}</span></div>`}</div>
+      <div class="r">${s === 'Live' ? '<span class="badge badge-live">Live</span>' : '<span class="badge badge-soon">Upcoming</span>'}<b>${p === 'Free' ? 'Free' : p + ' ETH'}</b></div></a>`).join('');
+
+  const T = [
+    ['g/14', 'Qwaddle Genesis', true, .042, 12.4, 38.2, 812, 1393, 6.1],
+    ['p/snowglobe', 'Snow Globe Society', false, .011, 4.1, 9.7, 402, 1000, 8.4],
+    ['p/lantern', 'Lantern Keepers', false, .016, -3.2, 6.3, 288, 777, 11.2],
+    ['p/gem', 'Ice Cave Gems', false, .009, 21.8, 4.9, 344, 1200, 5.3],
+    ['p/crown', 'Under-Ice Royals', false, .025, -1.4, 3.6, 120, 300, 14.0],
+    ['p/skates', 'Skate Club', false, .006, 2.7, 2.2, 510, 2500, 9.8],
+  ];
+  const spark = (up) => { let y = 14, d = 'M0 ' + y; for (let x = 8; x <= 96; x += 8) { y = Math.max(3, Math.min(25, y + (rnd() - (up ? .62 : .38)) * 9)); d += ` L${x} ${y.toFixed(1)}`; } return `<svg class="spark" viewBox="0 0 96 28"><path d="${d}" fill="none" stroke="${up ? 'var(--pos)' : 'var(--neg)'}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>`; };
+  document.getElementById('trend').innerHTML = T.map(([img, n, off, fl, ch, vol, own, items, listed], i) => `
+    <tr><td><div class="cname"><span class="rk">${i + 1}</span><img src="assets/${img}.png" alt="">${n}${off ? officialBadge() : ''}</div></td>
+    <td>${fl} ETH</td><td class="${ch > 0 ? 'up' : 'down'}">${ch > 0 ? '+' : ''}${ch}%</td><td class="hide-m">${vol} ETH</td><td class="hide-m">${own}</td><td class="hide-m">${items.toLocaleString()}</td><td class="hide-m">${listed}%</td><td class="hide-m">${spark(ch > 0)}</td></tr>`).join('');
+
+  const M = [
+    ['g/14', 'bg-aurora-night', 'Qwaddle Genesis', 'Qwaddle', true, '0.01 ETH', 68, '1,393 / 2,048'],
+    ['p/snowglobe', 'bg-crystal-field', 'Snow Globe Society', 'frostbyte', false, '0.008 ETH', 72, '720 / 1,000'],
+    ['p/lantern', 'bg-station-lights', 'Lantern Keepers', 'polar.studio', false, '0.012 ETH', 41, '319 / 777'],
+    ['p/balloon', 'bg-midnight-sun', 'Qubit Balloons', 'liftoff', false, 'Free', 23, '230 / 1,000'],
+  ];
+  document.getElementById('mints').innerHTML = M.map(([av, bg, n, c, off, price, pct, cnt]) => `
+    <a class="coll" href="collection.html"><div class="cover"><img src="assets/p/${bg}.png" alt=""><span class="badge badge-live">Live</span></div>
+    <div class="body"><img class="av" src="assets/${av}.png" alt=""><div class="ttl" style="margin-top:8px">${n} ${off ? officialBadge() : ''}</div><div class="by">by ${c}</div>
+    <div class="progress thin"><i style="width:${pct}%"></i></div>
+    <div class="row"><span>Price<b>${price}</b></span><span style="text-align:right">Minted<b>${cnt}</b></span></div></div></a>`).join('');
+
+  const ids = [5, 12, 19, 27, 33, 46];
+  document.getElementById('fresh').innerHTML = ids.map((id, i) => `
+    <div class="nft ${i === 1 ? 'hover' : ''}" style="${i === 1 ? 'transform:translateY(-4px);box-shadow:var(--e-3)' : ''}"><div class="art"><img src="assets/g/${id}.png" alt=""><div class="quick"><button>Buy now</button><button class="cart" title="Add to cart">${icon('cart')}</button></div></div><span class="sel"></span>
+    <div class="meta"><div class="name">Genesis #${[1207, 88, 1544, 320, 903, 1771][i]}<span class="rank">#${[412, 96, 1033, 57, 770, 1210][i]}</span></div><div class="price">${['0.045', '0.12', '0.042', '0.31', '0.05', '0.043'][i]} ETH</div><div class="last">Last sale 0.0${3 + i} ETH</div></div></div>`).join('');
+</script>
+</body>
+</html>

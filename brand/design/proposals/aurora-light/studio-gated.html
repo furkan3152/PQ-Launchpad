@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Create — Launchpad opens after Genesis (Aurora Light)</title>
+<link rel="stylesheet" href="aurora.css">
+<style>
+  .gate { display: grid; grid-template-columns: 520px minmax(0, 1fr); margin-top: 32px; border-radius: var(--r-xl); overflow: hidden; background: var(--surface); box-shadow: var(--e-2); }
+  .gate .ill { position: relative; min-height: 520px; background: linear-gradient(180deg, #0B1430 0%, #1B2457 55%, #2C3A7A 100%); display: grid; place-items: end start; overflow: hidden; }
+  .gate .ill::before { content: ""; position: absolute; left: -10%; right: -10%; top: -30px; height: 220px; background: linear-gradient(100deg, rgba(24,196,140,.0), rgba(24,196,140,.55), rgba(19,174,224,.5), rgba(124,77,255,.55), rgba(124,77,255,0)); background-size: 200% 100%; filter: blur(28px); animation: drift 9s var(--ease-in-out) infinite alternate; }
+  .gate .ill .ground { position: absolute; left: 0; right: 0; bottom: 0; height: 110px; background: #EAF2FB; box-shadow: 0 -10px 0 #CFE0F2; }
+  .gate .ill img { position: relative; width: 280px; image-rendering: pixelated; margin: 0 0 52px 48px; animation: float 6s var(--ease-in-out) infinite; }
+  .gate .ill .sign { position: absolute; right: 44px; bottom: 132px; z-index: 1; font: 400 12px/1.5 var(--font-pixel); color: #0B1430; background: #fff; padding: 10px 12px; border-radius: 8px; box-shadow: 0 4px 0 #CFE0F2; transform: rotate(4deg); }
+  .gate .copy { padding: 52px 56px; display: flex; flex-direction: column; }
+  .gate .h1 { font-size: 44px; margin-top: 14px; }
+  .gate .lede { margin: 14px 0 0; max-width: 560px; }
+  .milestones { display: grid; gap: 0; margin-top: 30px; position: relative; }
+  .ms { display: grid; grid-template-columns: 32px 1fr auto; gap: 14px; align-items: start; padding-bottom: 20px; position: relative; }
+  .ms:not(:last-child)::before { content: ""; position: absolute; left: 15px; top: 32px; bottom: 0; width: 2px; background: var(--line); }
+  .ms .dot { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); color: var(--ink-3); font: 400 11px var(--font-pixel); border: 2px solid var(--line); }
+  .ms.now .dot { background: var(--ink); color: #fff; border-color: var(--ink); box-shadow: 0 0 0 5px var(--violet-wash); }
+  .ms b { display: block; font: 700 16px/1.3 var(--font-display); }
+  .ms span.t { font-size: 14px; color: var(--ink-3); }
+  .ms .progress { margin-top: 10px; max-width: 420px; }
+  .gate .cta { display: flex; gap: 10px; margin-top: auto; padding-top: 8px; }
+  .whoami { display: flex; align-items: center; gap: 10px; margin-top: 18px; font-size: 13px; color: var(--ink-3); }
+  .peek { position: relative; margin-top: 40px; border-radius: var(--r-xl); overflow: hidden; box-shadow: var(--e-1); background: var(--surface); }
+  .peek .ed { display: grid; grid-template-columns: 260px 1fr 300px; gap: 0; height: 360px; filter: blur(2.5px) saturate(.7); opacity: .65; pointer-events: none; }
+  .peek .col { padding: 20px; border-right: 1px solid var(--line); display: grid; gap: 10px; align-content: start; }
+  .peek .cv { display: grid; place-items: center; background: repeating-conic-gradient(#EEF3F9 0 25%, #fff 0 50%) 0 0 / 20px 20px; }
+  .peek .cv img { width: 256px; image-rendering: pixelated; }
+  .peek .lock { position: absolute; inset: 0; display: grid; place-items: center; }
+  .peek .lock div { display: flex; align-items: center; gap: 12px; padding: 14px 20px; border-radius: var(--r-pill); background: var(--ink); color: #fff; font-weight: 650; box-shadow: var(--e-4); }
+  .feat { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-top: 40px; }
+  .feat .card { padding: 22px; display: grid; gap: 8px; }
+  .feat .ic { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--aurora-soft); color: var(--violet-ink); }
+  .feat p { margin: 0; color: var(--ink-2); font-size: 14px; }
+  @media (max-width: 1100px) { .gate { grid-template-columns: 1fr; } .gate .ill { min-height: 360px; } .peek .ed { grid-template-columns: 1fr; } .feat { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header data-hdr="create"></header>
+<main class="container page">
+  <section class="gate">
+    <div class="ill"><canvas class="snow" data-n="70"></canvas><div class="ground"></div><div class="sign">STUDIO<br>OPENS SOON</div><img src="../../../mascot/poses/qelvin-wave-512.png" alt="Qelvin waving"></div>
+    <div class="copy">
+      <div style="display:flex;gap:8px"><span class="badge badge-soon">${lock} Studio is closed</span><span class="badge badge-live">Genesis minting</span></div>
+      <h1 class="h1">The launchpad opens after the Genesis mint</h1>
+      <p class="lede">We're launching Qwaddle Genesis first. Once it mints out, Studio opens to creators so anyone can draw trait layers, set a price and launch a collection into the vault.</p>
+      <div class="milestones">
+        <div class="ms now"><span class="dot">1</span><div><b>Genesis mint</b><span class="t">In progress · 1,393 of 2,048 minted</span><div class="progress"><i style="width:68%"></i></div></div><span class="badge badge-live">Now</span></div>
+        <div class="ms"><span class="dot">2</span><div><b>Creator list goes first</b><span class="t">Approved creators get Studio access right after the mint.</span></div><span class="badge badge-ended">Next</span></div>
+        <div class="ms"><span class="dot">3</span><div><b>Open to everyone</b><span class="t">Anyone can launch a collection.</span></div><span class="badge badge-ended">Later</span></div>
+      </div>
+      <div class="cta"><a class="btn btn-aurora lg" href="collection.html">Mint Genesis</a><a class="btn btn-secondary lg" href="#">Apply for the creator list</a></div>
+      <div class="whoami"><img src="assets/g/14.png" alt="" style="width:22px;height:22px;border-radius:50%;image-rendering:pixelated">Connected as <span class="addr" style="color:var(--ink)">0x3f2a…9c41</span> · not on the creator list yet</div>
+    </div>
+  </section>
+
+  <section class="peek">
+    <div class="ed">
+      <div class="col"><div class="eyebrow">Layers</div><div class="skel" style="height:40px"></div><div class="skel" style="height:40px"></div><div class="skel" style="height:40px"></div><div class="skel" style="height:40px"></div><div class="skel" style="height:40px;width:70%"></div></div>
+      <div class="cv"><img src="assets/g/31.png" alt=""></div>
+      <div class="col" style="border-right:0;border-left:1px solid var(--line)"><div class="eyebrow">Collection</div><div class="skel" style="height:44px"></div><div class="skel" style="height:44px"></div><div class="skel" style="height:44px"></div><div class="skel" style="height:52px;margin-top:20px;background:var(--violet-wash)"></div></div>
+    </div>
+    <div class="lock"><div>${lock} Studio unlocks after the Genesis mint</div></div>
+  </section>
+
+  <section class="feat reveal">
+    <div class="card"><span class="ic">${grid}</span><b class="h3">Draw or upload layers</b><p>32×32 trait layers with weights. We pack them on-chain so your art never depends on a server.</p></div>
+    <div class="card"><span class="ic">${tag}</span><b class="h3">Set price, supply, royalty</b><p>Allowlist and public phases, per-wallet limits and a creator royalty paid on every sale.</p></div>
+    <div class="card"><span class="ic">${vault}</span><b class="h3">Mint straight to vaults</b><p>Collectors receive items in their Qwaddle vault, ready to list on the marketplace.</p></div>
+  </section>
+</main>
+<footer class="footer"><div class="container"><a class="logo" style="font-size:18px"><img src="../../../../app/public/qwaddle-mark.png" alt="" style="width:28px;height:28px">Qwaddle</a><span>Robinhood Chain testnet · Docs · Terms · Status</span></div></footer>
+<div class="mock-tag">Mockup · sample data</div>
+<script src="aurora.js"></script>
+<script>document.body.innerHTML = document.body.innerHTML.replace(/\$\{(\w+)\}/g, (m, n) => icon(n, n === 'lock' ? 'sm' : '')); document.querySelectorAll('canvas.snow').forEach(c => snow(c, 70));</script>
+</body>
+</html>

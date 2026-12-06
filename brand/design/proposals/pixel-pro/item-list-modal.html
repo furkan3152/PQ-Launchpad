@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>List Genesis #19 — Qwaddle</title>
+<link rel="stylesheet" href="pixel-pro.css">
+<script src="assets/data.js"></script>
+<script src="mock.js"></script>
+<style>
+  .crumbs { display: flex; gap: 8px; margin: 24px 0 20px; font: 500 13px var(--f-body); color: var(--c-text-3); }
+  .crumbs a:hover { color: var(--c-text); }
+  .item { display: grid; grid-template-columns: minmax(0, 560px) minmax(0, 1fr); gap: 40px; align-items: start; }
+  .art { padding: 0; }
+  .art .bar { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-bottom: 2px solid var(--c-line); }
+  .art .bar .tools { display: flex; gap: 4px; }
+  .art .bar .tools button { width: 32px; height: 32px; display: grid; place-items: center; color: var(--c-text-2); }
+  .art .bar .tools button:hover { background: var(--c-surface-2); color: var(--c-text); }
+  .art img { display: block; width: 100%; aspect-ratio: 1; image-rendering: pixelated; }
+  .acc { margin-top: 20px; }
+  .acc h3 { display: flex; align-items: center; gap: 10px; padding: 16px 20px; font: 600 15px var(--f-body); border-bottom: 2px solid var(--c-line); }
+  .kv { padding: 8px 20px 14px; }
+  .kv div { display: flex; justify-content: space-between; padding: 8px 0; font: var(--t-body-s); color: var(--c-text-2); }
+  .kv div b { font: 500 13px var(--f-data); color: var(--c-text); display: flex; gap: 8px; align-items: center; }
+  .kv a { color: var(--c-ice); }
+
+  .coll-link { display: inline-flex; align-items: center; gap: 8px; font: 600 15px var(--f-body); color: var(--c-ice); }
+  .item h1 { font: 700 48px/1 var(--f-display); margin: 12px 0 14px; }
+  .owner { display: flex; gap: 24px; align-items: center; font: var(--t-body); color: var(--c-text-2); }
+  .owner img { width: 28px; height: 28px; image-rendering: pixelated; vertical-align: middle; margin-right: 8px; }
+  .owner b { color: var(--c-ice); font: 500 14px var(--f-data); }
+  .owner .sep { display: flex; gap: 6px; align-items: center; }
+
+  .buy { margin-top: 24px; }
+  .buy .h { display: flex; justify-content: space-between; align-items: center; padding: 14px 20px; border-bottom: 2px solid var(--c-line); font: var(--t-body-s); color: var(--c-text-2); }
+  .buy .h span { display: flex; gap: 8px; align-items: center; }
+  .buy .b { padding: 20px; }
+  .buy .lbl { font: var(--t-body-s); color: var(--c-text-3); }
+  .buy .p { display: flex; align-items: baseline; gap: 10px; margin: 6px 0 18px; }
+  .buy .p .num { font: 600 34px/1 var(--f-data); }
+  .buy .p small { font: 500 15px var(--f-data); color: var(--c-text-3); }
+  .buy .row { display: flex; gap: 12px; }
+  .buy .row .btn { flex: 1; }
+  .buy .note { margin-top: 10px; display: flex; gap: 8px; align-items: center; font: var(--t-caption); color: var(--c-text-3); }
+
+  .section-h { display: flex; justify-content: space-between; align-items: center; margin: 32px 0 14px; }
+  .traits { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .trait { padding: 12px 14px 14px; background: var(--c-surface-1); box-shadow: var(--pixel-border); margin: 2px; display: flex; flex-direction: column; gap: 6px; }
+  .trait .bar { height: 4px; background: var(--c-surface-3); display: block; margin-top: 2px; }
+  .trait .bar i { display: block; height: 100%; background: var(--c-ice); }
+  .trait.rare .bar i { background: var(--c-feet); }
+  .trait:hover { --pb: var(--c-ice); }
+  .trait img { grid-row: span 3; width: 32px; height: 32px; image-rendering: pixelated; background: var(--c-surface-2); }
+  .trait .c { font: 400 10px/1 var(--f-label); text-transform: uppercase; letter-spacing: .06em; color: var(--c-text-3); }
+  .trait .v { font: 600 14px/1.2 var(--f-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .trait .r { font: 500 12px var(--f-data); color: var(--c-text-2); display: flex; justify-content: space-between; }
+  .trait.rare { --pb: rgba(255,154,60,.55); }
+  .trait.rare .r b { color: var(--c-feet); font-weight: 600; }
+
+  .act-tbl .ev { display: inline-flex; align-items: center; gap: 8px; font: 500 14px var(--f-body); }
+  .act-tbl td { font-size: 13px; }
+  .act-tbl td a { color: var(--c-ice); }
+
+  @media (max-width: 900px) {
+    .item { grid-template-columns: 1fr; gap: 24px; }
+    .item h1 { font-size: 34px; }
+    .traits { grid-template-columns: 1fr 1fr; }
+    #more { grid-template-columns: 1fr 1fr !important; }
+    .act-tbl .hide-m { display: none; }
+  }
+</style>
+<style>
+  .lm-item { display: grid; grid-template-columns: 64px 1fr auto; gap: 14px; align-items: center; }
+  .lm-item img { width: 64px; height: 64px; image-rendering: pixelated; box-shadow: var(--pixel-border); margin: 2px; }
+  .lm-item .n { font: 600 15px var(--f-body); }
+  .lm-item .s { font: var(--t-caption); color: var(--c-text-3); margin-top: 3px; display: flex; gap: 6px; align-items: center; }
+  .lm-quick { display: flex; gap: 8px; }
+  .lm-quick button { flex: 1; height: 32px; margin: 2px; background: var(--c-surface-2); box-shadow: var(--pixel-border); font: 500 12px var(--f-body); color: var(--c-text-2); }
+  .lm-quick button:hover { color: var(--c-text); }
+  .lm-quick button.on { --pb: var(--c-ice); color: var(--c-ice); }
+  .lm-quick button span { font-family: var(--f-data); }
+  .fees { background: var(--c-bg); padding: 14px 16px; box-shadow: inset 0 0 0 2px var(--c-line); }
+  .fees div { display: flex; justify-content: space-between; padding: 5px 0; font: var(--t-body-s); color: var(--c-text-2); }
+  .fees div b { font: 500 13px var(--f-data); color: var(--c-text); font-weight: 500; }
+  .fees .tot { margin-top: 6px; padding-top: 12px; border-top: 2px dashed var(--c-line-2); color: var(--c-text); font-weight: 600; }
+  .fees .tot b { font: 600 18px var(--f-data); color: var(--c-aurora); }
+  .warn { display: flex; gap: 10px; padding: 10px 12px; background: rgba(255,154,60,.1); color: var(--c-feet); font: var(--t-caption); align-items: center; }
+</style>
+<script>
+window.MODE = "owner";
+window.OVERLAY = function (t) {
+  return `<div class="scrim"><div class="modal" role="dialog" aria-labelledby="lm-t">
+    <div class="modal-h"><h2 id="lm-t" class="h-s">List for sale</h2><button class="x" aria-label="Close"></button></div>
+    <div class="modal-b">
+      <div class="lm-item"><img src="assets/g/19.png" alt=""><div><div class="n">Genesis #19</div><div class="s">Qwaddle Genesis <span class="verified" style="width:12px;height:12px"></span></div></div>
+        <div style="text-align:right"><div class="eyebrow">Rank</div><div class="num" style="color:var(--c-feet);font-weight:600">1</div></div></div>
+      <div class="field"><label>Price</label>
+        <label class="input" style="--pb: var(--c-ice); height:52px"><input class="num" value="0.180" style="font-size:20px"><span class="unit">ETH</span></label>
+        <div class="lm-quick"><button>Floor <span>0.048</span></button><button>Top trait <span>0.150</span></button><button class="on">Custom</button></div>
+      </div>
+      <div class="field"><label>Duration</label><span class="select" style="width:auto">7 days · ends Dec 13, 18:00 <span class="chev"></span></span></div>
+      <div class="warn"><i data-i="bolt" data-s="12"></i>3.75× the collection floor. Double-check before you sign.</div>
+      <div class="fees">
+        <div><span>Listing price</span><b>0.1800 ETH</b></div>
+        <div><span>Market fee (1%)</span><b>−0.0018 ETH</b></div>
+        <div><span>Creator royalty (5%)</span><b>−0.0090 ETH</b></div>
+        <div class="tot"><span>You receive</span><b>0.1692 ETH</b></div>
+      </div>
+    </div>
+    <div class="modal-f"><button class="btn lg">Cancel</button><button class="btn primary lg">Sign &amp; list</button></div>
+  </div></div>`;
+};
+</script>
+</head>
+<body>
+<div data-header="Explore"></div>
+<main class="container">
+  <div class="crumbs"><a href="home.html">Explore</a><span>/</span><a href="collection.html">Qwaddle Genesis</a><span>/</span><span style="color:var(--c-text-2)">#19</span></div>
+  <div class="item">
+    <div>
+      <div class="panel art">
+        <div class="bar"><span class="badge pq"><i data-i="shield" data-s="10"></i>In PQ vault</span>
+          <div class="tools"><button title="Refresh metadata"><i data-i="refresh" data-s="14"></i></button><button title="Open full size"><i data-i="ext" data-s="14"></i></button><button title="Favorite"><i data-i="star" data-s="14"></i></button></div></div>
+        <img src="assets/g/19.png" alt="Genesis #19">
+      </div>
+      <div class="panel acc">
+        <h3><i data-i="vault" data-s="14"></i>Details</h3>
+        <div class="kv">
+          <div>Contract <b><a href="#">0x4f2a…19c3</a><i data-i="copy" data-s="12" data-c="var(--c-text-3)"></i></b></div>
+          <div>Token ID <b>19</b></div>
+          <div>Standard <b>ERC-721</b></div>
+          <div>Chain <b>Robinhood Chain testnet</b></div>
+          <div>Metadata <b><span class="badge live" style="height:20px">On-chain</span></b></div>
+          <div>Image <b>SVG, rendered by QwaddleRenderer</b></div>
+          <div>Custody <b>LMS vault · 0x9b1e…a7f0</b></div>
+          <div>Creator royalty <b>5%</b></div>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <a class="coll-link" href="collection.html">Qwaddle Genesis <span class="verified"></span></a>
+      <h1>Genesis #19</h1>
+      <div class="owner"><span><img src="assets/g/31.png" alt="">Owned by <b id="ownerName">0x51c…09ab</b></span><span class="sep faint"><i data-i="star" data-s="12"></i><span class="badge rare" style="font:600 12px/1 var(--f-data);text-transform:none;letter-spacing:0">Rank 1 of 1,284</span></span></div>
+
+      <div class="panel buy" id="buyPanel"></div>
+
+      <div class="section-h"><h2 class="h-s">Traits</h2><span class="faint" style="font-size:13px">Rarity = share of all Genesis with this trait</span></div>
+      <div class="traits" id="traits"></div>
+
+      <div class="section-h"><h2 class="h-s">Activity</h2><span class="select" style="height:34px">All events <span class="chev"></span></span></div>
+      <div class="panel" style="padding:4px">
+        <table class="tbl act-tbl"><thead><tr><th>Event</th><th>Price</th><th>From</th><th class="hide-m">To</th><th>Date</th></tr></thead>
+        <tbody>
+          <tr><td><span class="ev"><i data-i="tag" data-s="12" data-c="var(--c-ice)"></i>Listed</span></td><td>0.180 ETH</td><td><a href="#">0x51c…09ab</a></td><td class="hide-m faint">—</td><td class="muted">2h ago</td></tr>
+          <tr><td><span class="ev"><i data-i="cart" data-s="12" data-c="var(--c-aurora)"></i>Sale</span></td><td>0.064 ETH</td><td><a href="#">0xa02…77e1</a></td><td class="hide-m"><a href="#">0x51c…09ab</a></td><td class="muted">1d ago</td></tr>
+          <tr><td><span class="ev"><i data-i="vault" data-s="12" data-c="var(--c-scarf-hi)"></i>Vault deposit</span></td><td class="faint">—</td><td><a href="#">0xa02…77e1</a></td><td class="hide-m">LMS vault</td><td class="muted">3d ago</td></tr>
+          <tr><td><span class="ev"><i data-i="bolt" data-s="12" data-c="var(--c-feet)"></i>Minted</span></td><td>0.020 ETH</td><td class="faint">—</td><td class="hide-m"><a href="#">0xa02…77e1</a></td><td class="muted">3d ago</td></tr>
+        </tbody></table>
+      </div>
+    </div>
+  </div>
+  <section style="margin-top:56px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px"><h2 class="h-m">More from Qwaddle Genesis</h2><a class="btn sm" href="collection.html">View collection</a></div>
+  <div id="more" style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px"></div></section>
+</main>
+<div data-footer></div>
+<span class="mock-note">Mockup · sample data</span>
+<div id="overlay"></div>
+
+<script>
+  const MODE = window.MODE || "buyer";
+  const t = GEN.find(x => x.id === 19);
+  const slug = s => s.toLowerCase().replace(/ /g, "-");
+  document.getElementById("traits").innerHTML = Object.entries(t.traits).map(([cat, [v, pct]]) =>
+    `<div class="trait ${pct < 3 ? "rare" : ""}"><span class="c">${cat}</span><span class="v">${v}</span><span class="r"><b>${pct}%</b><span class="faint">${Math.round(pct / 100 * 1284)} have this</span></span><span class="bar"><i style="width:${Math.max(4, Math.min(100, pct * 4))}%"></i></span></div>`).join("");
+
+  document.getElementById("more").innerHTML = GEN.filter(x => x.listed && x.id !== 19).slice(6, 12).map(x => card(x)).join("");
+  const panel = document.getElementById("buyPanel");
+  if (MODE === "buyer") {
+    panel.innerHTML = `<div class="h"><span><i data-i="clock" data-s="12"></i>Listing ends Dec 13, 2026 · 18:00</span><span class="num">Floor 0.048</span></div>
+      <div class="b"><div class="lbl">Current price</div><div class="p"><span class="num">0.180</span><small>ETH</small></div>
+      <div class="row"><button class="btn primary lg"><i data-i="cart" data-s="14"></i>Buy now</button><button class="btn lg"><i data-i="tag" data-s="14"></i>Make offer</button></div>
+      <div class="note"><i data-i="shield" data-s="12"></i>Delivered straight into your PQ vault. 1% market fee is paid by the seller.</div></div>`;
+  } else {
+    document.getElementById("ownerName").textContent = "you";
+    panel.innerHTML = `<div class="h"><span><i data-i="tag" data-s="12"></i>Not listed</span><span class="num">Floor 0.048 · Top offer 0.051</span></div>
+      <div class="b"><div class="lbl">Last sale</div><div class="p"><span class="num">0.064</span><small>ETH</small></div>
+      <div class="row"><button class="btn primary lg is-pressed"><i data-i="tag" data-s="14"></i>List for sale</button><button class="btn lg">Transfer</button></div>
+      <div class="note"><i data-i="shield" data-s="12"></i>Listing is signed by your vault key. Cancel any time before it sells.</div></div>`;
+  }
+  if (window.OVERLAY) document.getElementById("overlay").outerHTML = window.OVERLAY(t);
+  if (MODE === "buyer") {
+    document.getElementById("overlay").outerHTML = `<div class="toasts" style="position:absolute;top:84px;bottom:auto">
+      <div class="toast pending"><div class="ico"></div><div><div class="t">Buying Genesis #19</div><div class="d">Confirm in your wallet. Step 2 of 3.</div>
+        <div class="steps"><i class="done"></i><i class="now"></i><i></i></div></div><button class="x"></button></div>
+    </div>`;
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qwaddle — Explore</title>
+<link rel="stylesheet" href="pixel-pro.css">
+<script src="assets/data.js"></script>
+<script src="mock.js"></script>
+<style>
+  .home { padding-top: 32px; }
+  .top { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 28px; align-items: stretch; }
+
+  /* featured official collection */
+  .feature { position: relative; min-height: 460px; overflow: hidden; display: grid; grid-template-columns: 1fr 300px; gap: 32px; align-items: end; padding: 36px; }
+  .feature .bg { position: absolute; inset: 0; background: url(../../../../app/public/hero.png) center 30% / cover no-repeat; image-rendering: pixelated; }
+  .feature .bg::after { content: ""; position: absolute; inset: 0; image-rendering: auto;
+    background: linear-gradient(90deg, rgba(10,15,31,.97) 0%, rgba(10,15,31,.9) 42%, rgba(10,15,31,.35) 75%, rgba(10,15,31,.2) 100%),
+                linear-gradient(0deg, rgba(10,15,31,.85) 0%, transparent 45%); }
+  .feature > *:not(.bg) { position: relative; }
+  .feature .kicker { display: flex; gap: 8px; align-items: center; margin-bottom: 16px; }
+  .feature h1 { font: 700 60px/0.95 var(--f-display); letter-spacing: .01em; }
+  .feature .lede { margin: 14px 0 24px; max-width: 440px; font: var(--t-body-l); color: var(--c-text-2); }
+  .mintbox { max-width: 470px; padding: 18px 20px 14px; background: rgba(16,23,44,.92); box-shadow: var(--pixel-border); margin: 2px; }
+  .mintbox .row { display: flex; justify-content: space-between; align-items: baseline; }
+  .mintbox .row .num { font-size: 15px; }
+  .mintbox .progress { margin: 10px 2px 14px; }
+  .mintbox .act { display: flex; gap: 10px; align-items: center; }
+  .qty { display: flex; align-items: center; height: 52px; margin: 2px 2px 6px; background: var(--c-surface-2); box-shadow: var(--pixel-border); }
+  .qty button { width: 40px; height: 100%; font: 700 18px var(--f-data); color: var(--c-text-2); }
+  .qty button:hover { background: var(--c-surface-3); color: var(--c-text); }
+  .qty span { width: 32px; text-align: center; font: 600 16px var(--f-data); }
+  .mintbox .act .btn { flex: 1; }
+  .mintbox .fine { margin-top: 4px; font: var(--t-caption); color: var(--c-text-3); display: flex; gap: 14px; }
+  .mintbox .fine b { color: var(--c-text-2); font-weight: 500; }
+
+  .reveal { justify-self: end; width: 280px; }
+  .reveal .frame { position: relative; width: 280px; height: 280px; padding: 8px; background: var(--c-surface-1); box-shadow: var(--pixel-border), var(--elev-2); --pb: var(--c-scarf); margin: 2px; }
+  .reveal .frame img { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+  .reveal .frame img.swap { animation: px-dissolve-in 320ms steps(4, end) both; }
+  .reveal .cap { display: flex; justify-content: space-between; margin-top: 14px; font: 500 12px var(--f-data); color: var(--c-text-2); }
+  .reveal .cap b { color: var(--c-text); font-weight: 600; }
+  .reveal .qelvin { position: absolute; --size: 64px; right: 18px; bottom: 100%; margin-bottom: -2px; }
+
+  /* side rail: other projects */
+  .rail { display: flex; flex-direction: column; }
+  .rail-h { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+  .rail-h a { font: 600 13px var(--f-body); color: var(--c-ice); }
+  .proj { display: grid; grid-template-columns: 76px 1fr; gap: 14px; padding: 12px; margin: 2px 2px 12px; background: var(--c-surface-1); box-shadow: var(--pixel-border);
+    transition: transform var(--d-fast) var(--e-step-2); }
+  .proj:hover { transform: translateX(4px); --pb: var(--c-ice); }
+  .proj img { width: 76px; height: 76px; image-rendering: pixelated; display: block; }
+  .proj .n { font: 600 15px/1.2 var(--f-body); display: flex; align-items: center; gap: 8px; }
+  .proj .by { font: 12px var(--f-body); color: var(--c-text-3); margin-top: 3px; }
+  .proj .kv { display: flex; gap: 16px; margin-top: 10px; }
+  .proj .kv div { font: 600 13px var(--f-data); }
+  .proj .kv span { display: block; font: 500 11px var(--f-body); color: var(--c-text-3); margin-bottom: 2px; }
+  .proj .progress { height: 8px; margin-top: 10px; }
+  .rail .gate { margin: 2px; padding: 14px 14px 14px 12px; display: flex; gap: 12px; align-items: center; background: repeating-linear-gradient(135deg, rgba(155,92,255,.08) 0 8px, transparent 8px 16px); box-shadow: inset 0 0 0 2px rgba(155,92,255,.35); }
+  .rail .gate p { margin: 0; font: var(--t-body-s); color: var(--c-text-2); }
+  .rail .gate b { display: block; color: var(--c-text); font-weight: 600; margin-bottom: 2px; }
+
+  section.blk { margin-top: 56px; }
+  .blk-h { display: flex; align-items: end; justify-content: space-between; margin-bottom: 18px; gap: 16px; }
+  .blk-h .h-m { display: flex; align-items: center; gap: 12px; }
+  .seg { display: flex; padding: 2px; background: var(--c-surface-1); box-shadow: var(--pixel-border); margin: 2px; }
+  .seg a { padding: 8px 14px; font: 600 13px/1 var(--f-body); color: var(--c-text-2); }
+  .seg a.on { background: var(--c-surface-3); color: var(--c-text); }
+  .seg-wrap { display: flex; gap: 12px; }
+
+  .minting { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; }
+  .mcard { margin: 2px; background: var(--c-surface-1); box-shadow: var(--pixel-border); transition: transform var(--d-fast) var(--e-step-2); }
+  .mcard:hover, .mcard.is-hover { transform: translateY(-4px); --pb: var(--c-ice); }
+  .mcard .cover { position: relative; height: 150px; overflow: hidden; display: grid; grid-template-columns: repeat(3, 1fr); }
+  .mcard .cover img { width: 100%; height: 150px; object-fit: cover; image-rendering: pixelated; display: block; }
+  .mcard .cover .badge { position: absolute; top: 10px; left: 10px; }
+  .mcard .b { padding: 14px; }
+  .mcard .n { font: 600 15px var(--f-body); display: flex; gap: 8px; align-items: center; }
+  .mcard .row { display: flex; justify-content: space-between; margin-top: 12px; font: 12px var(--f-body); color: var(--c-text-3); }
+  .mcard .row b { font: 600 13px var(--f-data); color: var(--c-text); }
+  .mcard .progress { margin-top: 10px; height: 8px; }
+
+  .tables { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 24px; }
+  .tables .tbl td:first-child { width: 100%; }
+  .tables .tbl td, .tables .tbl th { padding-left: 10px; padding-right: 10px; }
+  .tables .panel { padding: 4px 4px 8px; }
+  .tbl td.f { color: var(--c-text); }
+  .spark { display: inline-block; vertical-align: middle; }
+
+  .strip { display: grid; grid-template-columns: repeat(6, 1fr); gap: 16px; }
+
+  @media (max-width: 1180px) {
+    .top { grid-template-columns: 1fr; }
+    .rail { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .rail-h, .rail .gate { grid-column: 1 / -1; }
+    .proj { margin-bottom: 2px; }
+  }
+  @media (max-width: 900px) {
+    .home { padding-top: 16px; }
+    .feature { grid-template-columns: 1fr; padding: 20px; min-height: 0; gap: 20px; }
+    .feature h1 { font-size: 40px; }
+    .feature .lede { font-size: 15px; margin-bottom: 18px; }
+    .feature { padding-top: 196px; }
+    .mintbox .act .btn { min-width: 0; padding: 0 12px; font-size: 15px; }
+    .mintbox { padding: 14px; }
+    .feature .bg { background-position: 62% 0; background-size: auto 230px; background-color: var(--c-bg); }
+    .feature .bg::after { background: linear-gradient(0deg, rgba(10,15,31,1) 0%, rgba(10,15,31,.95) 55%, rgba(10,15,31,0) 80%); }
+    .reveal { display: none; }
+    .mintbox .fine { flex-wrap: wrap; gap: 4px 14px; }
+    .top, .feature > div { min-width: 0; }
+    .mintbox { max-width: none; }
+    .rail { grid-template-columns: 1fr; }
+    .minting { grid-template-columns: 1fr 1fr; gap: 12px; }
+    .mcard .cover, .mcard .cover img { height: 96px; }
+    .tables { grid-template-columns: 1fr; }
+    .tables .panel:last-child { display: none; }
+    .tbl .hide-m { display: none; }
+    .tbl td, .tbl th { padding: 10px 8px; }
+    .coll-cell img { width: 36px; height: 36px; }
+    .coll-cell { font-size: 14px; gap: 10px; }
+    .strip { grid-template-columns: repeat(2, 1fr); }
+    .blk-h { flex-direction: column; align-items: start; }
+    .seg-wrap { width: 100%; overflow-x: auto; }
+    section.blk { margin-top: 40px; }
+  }
+</style>
+</head>
+<body>
+<div data-header="Explore"></div>
+
+<main class="container home">
+  <div class="top">
+    <!-- OFFICIAL FEATURED COLLECTION -->
+    <section class="panel feature dissolve-in">
+      <div class="bg"></div>
+      <div>
+        <div class="kicker"><span class="badge official">Official</span><span class="badge live">Minting now</span></div>
+        <h1>Qwaddle<br>Genesis</h1>
+        <p class="lede">32×32 penguins drawn and stored fully on-chain. Ten trait layers, 104 traits, held in your post-quantum vault.</p>
+        <div class="mintbox">
+          <div class="row"><span class="eyebrow">Public mint</span><span class="num"><b>1,284</b> <span class="faint">/ 3,000</span></span></div>
+          <div class="progress"><i style="width:42.8%"></i></div>
+          <div class="act">
+            <div class="qty"><button>−</button><span>2</span><button>+</button></div>
+            <button class="btn primary lg">Mint 2 · 0.040 ETH</button>
+          </div>
+          <div class="fine"><span>Price <b class="num">0.020 ETH</b></span><span>Max <b class="num">5</b> per wallet</span><span>Ends in <b class="num">2d 14h</b></span></div>
+        </div>
+      </div>
+      <div class="reveal">
+        <div class="frame"><img id="roll" src="assets/g/19.png" alt="">
+          <div class="qelvin"></div></div>
+        <div class="cap"><span>Just minted <b id="rollid">#19</b></span><span>by 0x51c…09ab</span></div>
+      </div>
+    </section>
+
+    <!-- SIDE RAIL: OTHER PROJECTS -->
+    <aside class="rail">
+      <div class="rail-h"><span class="h-s">Also on Qwaddle</span><a href="#">View all</a></div>
+      <a class="proj" href="#"><img src="assets/p/frost-2.png" alt="">
+        <div><div class="n">Frost Sprites</div><div class="by">by frostlab.eth</div>
+          <div class="kv"><div><span>Floor</span>0.014</div><div><span>Volume</span>3.20</div><div><span>Owners</span>212</div></div></div></a>
+      <a class="proj" href="#"><img src="assets/p/krill-1.png" alt="">
+        <div><div class="n">Krill Club <span class="badge live">Live</span></div><div class="by">by 0x9e1…44d0</div>
+          <div class="progress"><i style="width:71%"></i></div>
+          <div class="kv"><div><span>Minted</span>710 / 1,000</div><div><span>Price</span>0.008</div></div></div></a>
+      <a class="proj" href="#"><img src="assets/p/aurora-3.png" alt="">
+        <div><div class="n">Aurora Mites</div><div class="by">by mitehouse</div>
+          <div class="kv"><div><span>Floor</span>0.006</div><div><span>Volume</span>1.12</div><div><span>Owners</span>98</div></div></div></a>
+      <div class="gate"><div class="qelvin wave" style="--size:48px"></div><p><b>Want to launch here?</b>Creator studio opens to everyone after the Genesis mint.</p></div>
+    </aside>
+  </div>
+
+  <!-- MINTING NOW -->
+  <section class="blk">
+    <div class="blk-h"><h2 class="h-m">Minting now</h2><a class="btn sm" href="#">All drops</a></div>
+    <div class="minting">
+      <a class="mcard" href="collection.html">
+        <div class="cover"><img src="assets/g/3.png" alt=""><img src="assets/g/8.png" alt=""><img src="assets/g/14.png" alt=""><span class="badge official">Official</span></div>
+        <div class="b"><div class="n">Qwaddle Genesis</div>
+          <div class="progress"><i style="width:42.8%"></i></div>
+          <div class="row"><span>Price <b>0.020</b></span><span>Minted <b>42.8%</b></span></div></div></a>
+      <a class="mcard is-hover" href="#">
+        <div class="cover"><img src="assets/p/krill-1.png" alt=""><img src="assets/p/krill-4.png" alt=""><img src="assets/p/krill-5.png" alt=""><span class="badge live">Live</span></div>
+        <div class="b"><div class="n">Krill Club</div>
+          <div class="progress"><i style="width:71%"></i></div>
+          <div class="row"><span>Price <b>0.008</b></span><span>Minted <b>71.0%</b></span></div></div></a>
+      <a class="mcard" href="#">
+        <div class="cover"><img src="assets/p/ember-1.png" alt=""><img src="assets/p/ember-2.png" alt=""><img src="assets/p/ember-6.png" alt=""><span class="badge">Starts in 6h</span></div>
+        <div class="b"><div class="n">Ember Crawlers</div>
+          <div class="progress"><i style="width:0%"></i></div>
+          <div class="row"><span>Price <b>0.010</b></span><span>Supply <b>777</b></span></div></div></a>
+      <a class="mcard" href="#">
+        <div class="cover"><img src="assets/p/violet-1.png" alt=""><img src="assets/p/violet-3.png" alt=""><img src="assets/p/violet-5.png" alt=""><span class="badge">Allowlist</span></div>
+        <div class="b"><div class="n">Violet Static</div>
+          <div class="progress brand"><i style="width:18%"></i></div>
+          <div class="row"><span>Price <b>0.012</b></span><span>Minted <b>18.0%</b></span></div></div></a>
+    </div>
+  </section>
+
+  <!-- TRENDING / TOP -->
+  <section class="blk">
+    <div class="blk-h">
+      <div class="seg-wrap"><div class="seg"><a class="on" href="#">Trending</a><a href="#">Top</a></div></div>
+      <div class="seg-wrap"><div class="seg"><a href="#">1h</a><a href="#">6h</a><a class="on" href="#">24h</a><a href="#">7d</a><a href="#">All</a></div><a class="btn sm" href="#">View all</a></div>
+    </div>
+    <div class="tables" id="tables"></div>
+  </section>
+
+  <!-- FRESH LISTINGS -->
+  <section class="blk">
+    <div class="blk-h"><h2 class="h-m">Fresh Genesis listings <span class="badge official">Official</span></h2><a class="btn sm" href="collection.html">Open collection</a></div>
+    <div class="strip" id="strip"></div>
+  </section>
+</main>
+
+<div data-footer></div>
+<span class="mock-note">Mockup · sample data</span>
+
+<script>
+  const rows = [
+    ["Qwaddle Genesis", "assets/g/19.png", true, "0.048", "+12.4%", "18.62", "1,021", "1,284"],
+    ["Krill Club", "assets/p/krill-1.png", false, "0.011", "+31.0%", "6.40", "402", "710"],
+    ["Frost Sprites", "assets/p/frost-2.png", false, "0.014", "−4.2%", "3.20", "212", "500"],
+    ["Aurora Mites", "assets/p/aurora-3.png", false, "0.006", "+2.1%", "1.12", "98", "256"],
+    ["Violet Static", "assets/p/violet-1.png", false, "0.019", "—", "0.88", "54", "180"],
+    ["Ember Crawlers", "assets/p/ember-2.png", false, "0.010", "—", "0.00", "0", "0"],
+    ["Frost Sprites II", "assets/p/frost-5.png", false, "0.004", "−9.8%", "0.41", "61", "300"],
+    ["Krill Club: Shrimp", "assets/p/krill-3.png", false, "0.003", "+0.6%", "0.22", "40", "120"],
+    ["Aurora Mites Gen 2", "assets/p/aurora-5.png", false, "0.002", "−1.1%", "0.10", "22", "64"],
+    ["Static Echoes", "assets/p/violet-4.png", false, "0.002", "—", "0.04", "9", "32"],
+  ];
+  function spark(seed, up) {
+    let p = "", y = 10; const r = (n) => (Math.sin(seed * 9.1 + n * 1.7) + 1) / 2;
+    for (let i = 0; i < 12; i++) { y = Math.max(1, Math.min(14, y + (r(i) - (up ? .62 : .38)) * 6)); p += `<rect x="${i*5}" y="${Math.round(y)}" width="5" height="2"/>`; }
+    return `<svg class="spark" width="60" height="16" shape-rendering="crispEdges" fill="${up ? "var(--c-aurora)" : "var(--c-danger)"}">${p}</svg>`;
+  }
+  function table(start) {
+    return `<div class="panel"><table class="tbl"><thead><tr><th>Collection</th><th>Floor</th><th class="hide-m">24h</th><th>Volume</th><th class="hide-m">Owners</th><th class="hide-m">Items</th></tr></thead><tbody>` +
+      rows.slice(start, start + 5).map((r, i) => {
+        const ch = r[4], cls = ch.startsWith("+") ? "up" : ch.startsWith("−") ? "down" : "faint";
+        return `<tr><td><div class="coll-cell"><span class="ix">${start + i + 1}</span><img src="${r[1]}" alt="">${r[0]}${r[2] ? ' <span class="verified" title="Official"></span>' : ""}</div></td>
+        <td class="f">${r[3]}</td><td class="hide-m ${cls}">${ch}</td><td>${r[5]}</td><td class="hide-m muted">${r[6]}</td><td class="hide-m muted">${r[7]}</td></tr>`;
+      }).join("") + `</tbody></table></div>`;
+  }
+  document.getElementById("tables").innerHTML = table(0) + table(5);
+  document.getElementById("strip").innerHTML = GEN.filter(t => t.listed).slice(0, 6).map(t => card(t)).join("");
+
+  // stepped "just minted" roll
+  const roll = document.getElementById("roll"), rid = document.getElementById("rollid");
+  const ids = [19, 7, 33, 2, 41, 25, 11]; let k = 0;
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches && !location.hash.includes("still")) {
+    setInterval(() => { k = (k + 1) % ids.length; roll.classList.remove("swap"); void roll.offsetWidth; roll.src = `assets/g/${ids[k]}.png`; roll.classList.add("swap"); rid.textContent = "#" + ids[k]; }, 2400);
+  }
+</script>
+</body>
+</html>

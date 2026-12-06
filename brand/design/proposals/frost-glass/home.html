@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qwaddle - Home (Frost Glass mockup)</title>
+<link rel="stylesheet" href="frost.css">
+<style>
+  .top { display: grid; grid-template-columns: minmax(0, 1fr) 384px; gap: 20px; margin-top: 28px; }
+
+  /* featured official hero */
+  .feat { position: relative; height: 468px; border-radius: 24px; overflow: hidden; border: 1px solid var(--line-2); box-shadow: var(--e-3); isolation: isolate; }
+  .feat .bg { position: absolute; inset: 0; background: url("../../../../app/public/hero.png") 70% 100% / cover no-repeat; image-rendering: pixelated; z-index: -3; transform: scale(1.02); animation: heroIn 1.4s var(--ease-out) both; }
+  .feat .aur { position: absolute; left: -10%; right: -10%; top: -30%; height: 70%; z-index: -2; mix-blend-mode: screen; filter: blur(28px);
+    background: radial-gradient(40% 60% at 20% 50%, rgba(56,242,192,0.35), transparent 70%), radial-gradient(35% 55% at 55% 40%, rgba(41,199,255,0.30), transparent 70%), radial-gradient(30% 60% at 85% 50%, rgba(165,123,255,0.35), transparent 70%);
+    animation: aurora 14s var(--ease-in-out) infinite; }
+  .feat .shade { position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, rgba(6,9,20,0.94) 0%, rgba(6,9,20,0.82) 34%, rgba(6,9,20,0.2) 62%, rgba(6,9,20,0) 80%), linear-gradient(0deg, rgba(6,9,20,0.55), transparent 40%); }
+  .feat .content { position: absolute; left: 40px; top: 40px; bottom: 36px; width: 470px; display: flex; flex-direction: column; }
+  .feat .title-row { display: flex; align-items: center; gap: 12px; margin-top: 18px; }
+  .feat .by { margin-top: 12px; display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: var(--fs-14); }
+  .feat .by b { color: var(--text); font-weight: 600; }
+  .feat p { margin: 14px 0 0; color: var(--text-2); font-size: var(--fs-15); line-height: 1.55; max-width: 430px; }
+  .mintbox { margin-top: auto; padding: 18px; border-radius: 16px; }
+  .mintbox .mrow { display: flex; align-items: flex-end; gap: 28px; }
+  .mintbox .mprog { margin: 14px 0 16px; }
+  .mintbox .mprog .row { justify-content: space-between; font-size: var(--fs-13); color: var(--text-2); margin-bottom: 8px; }
+  .mintbox .mprog b { color: var(--text); }
+  .mintbox .btns { display: flex; gap: 10px; }
+  .mintbox .btns .primary { flex: 1; }
+  .feat .live { position: absolute; top: 24px; right: 24px; background: rgba(6,9,20,0.78); backdrop-filter: blur(8px); height: 28px; padding: 0 12px; }
+  .recent { position: absolute; right: 24px; bottom: 24px; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-radius: 14px; }
+  .recent .label { color: var(--text-2); }
+  .recent .stack { display: flex; }
+  .recent .stack img { width: 36px; height: 36px; border-radius: 9px; border: 2px solid #0e1530; margin-left: -8px; image-rendering: pixelated; }
+  .recent .stack img:first-child { margin-left: 0; }
+
+  /* partner rail */
+  .rail { display: flex; flex-direction: column; height: 468px; }
+  .rail .panel-h { justify-content: space-between; padding: 12px 16px 12px 20px; }
+  .rail-list { flex: 1; display: flex; flex-direction: column; padding: 6px 8px; gap: 0; }
+  .drop { display: flex; gap: 14px; align-items: center; padding: 9px 10px; border-radius: 12px; transition: background var(--dur-2); }
+  .drop:hover { background: rgba(255,255,255,0.04); }
+  .drop .art { width: 56px; height: 56px; border-radius: 12px; overflow: hidden; flex: none; border: 1px solid var(--line); position: relative; }
+  .drop .art img { width: 100%; height: 100%; image-rendering: pixelated; transition: transform var(--dur-4) var(--ease-out); }
+  .drop:hover .art img { transform: scale(1.08); }
+  .drop .nm { font-weight: 600; display: flex; align-items: center; gap: 6px; }
+  .drop .sub { font-size: var(--fs-12); color: var(--text-3); margin-top: 2px; }
+  .drop .prog { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: var(--fs-12); color: var(--text-2); }
+  .drop .prog .progress { flex: 1; }
+  .rail .note { margin: 0 8px 8px; padding: 12px 14px; border-radius: 12px; background: rgba(6,9,20,0.4); border: 1px dashed var(--line-2); display: flex; gap: 12px; align-items: center; font-size: var(--fs-13); color: var(--text-2); }
+  .rail .note .ico { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: var(--scarf-wash); color: var(--scarf); flex: none; }
+
+  /* trending table */
+  .tbl-wrap { padding: 12px 8px 6px; }
+  .spark { width: 96px; height: 28px; display: block; margin-left: auto; }
+  .chg { font-weight: 600; }
+
+  /* minting now */
+  .drops { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; }
+  .dcard { border-radius: 18px; overflow: hidden; background: var(--bg-2); border: 1px solid var(--line); transition: transform var(--dur-3) var(--ease-out), box-shadow var(--dur-3), border-color var(--dur-3); }
+  .dcard:hover { transform: translateY(-4px); border-color: var(--line-2); box-shadow: 0 20px 40px -20px rgba(0,0,0,0.9); }
+  .dcard .cov { height: 150px; display: grid; grid-template-columns: repeat(3, 1fr); overflow: hidden; position: relative; }
+  .dcard .cov img { width: 100%; height: 150px; object-fit: cover; image-rendering: pixelated; transition: transform var(--dur-4) var(--ease-out); }
+  .dcard:hover .cov img { transform: scale(1.05); }
+  .dcard .cov .badge { position: absolute; top: 12px; left: 12px; background: rgba(6,9,20,0.75); backdrop-filter: blur(8px); }
+  .dcard .bd { padding: 16px; position: relative; }
+  .dcard .av { position: absolute; top: -26px; left: 16px; width: 48px; height: 48px; border-radius: 12px; overflow: hidden; border: 3px solid var(--bg-2); }
+  .dcard .av img { width: 100%; height: 100%; image-rendering: pixelated; }
+  .dcard .nm { margin-top: 20px; font-weight: 700; font-size: var(--fs-16); display: flex; gap: 6px; align-items: center; }
+  .dcard .sub { font-size: var(--fs-13); color: var(--text-3); }
+  .dcard .ft { margin-top: 14px; display: flex; justify-content: space-between; font-size: var(--fs-13); }
+  .dcard .ft b { display: block; font-size: var(--fs-15); color: var(--text); }
+  .dcard .ft span { color: var(--text-3); }
+
+  .grid6 { display: grid; grid-template-columns: repeat(6, 1fr); gap: 16px; }
+
+  @keyframes heroIn { from { transform: scale(1.08); opacity: 0.4; } }
+
+  @media (max-width: 1100px) {
+    .top { grid-template-columns: 1fr; }
+    .rail { height: auto; }
+    .drops { grid-template-columns: repeat(2, 1fr); }
+    .grid6 { grid-template-columns: repeat(3, 1fr); }
+  }
+  @media (max-width: 640px) {
+    .top { margin-top: 16px; }
+    .feat { height: auto; border-radius: 20px; }
+    .feat .bg { background-position: 72% 0; background-size: auto 210px; background-color: #0a0e24; }
+    .feat .shade { background: linear-gradient(180deg, rgba(6,9,20,0) 0px, rgba(6,9,20,0) 130px, rgba(6,9,20,1) 210px); }
+    .feat .content { position: relative; left: 0; top: 0; width: auto; padding: 196px 18px 18px; }
+    .feat .live { top: 14px; right: 14px; }
+    .feat .recent { display: none; }
+    .feat p { font-size: var(--fs-14); }
+    .mintbox { margin-top: 18px; padding: 14px; }
+    .mintbox .mrow { gap: 18px; }
+    .mintbox .btns .secondary { display: none; }
+    .sec { margin-top: 40px; }
+    .sec-h { flex-direction: column; align-items: flex-start; }
+    .sec-h .seg.range { display: none; }
+    .tbl .hm, .tbl .hm2 { display: none; }
+    .tbl-wrap { overflow-x: auto; padding: 8px 0 4px; }
+    .coll-cell { gap: 10px; }
+    .coll-cell .idx { display: none; }
+    .tbl { font-size: 13px; }
+    .tbl .verified { display: none; }
+    .thumb { width: 36px; height: 36px; }
+    .tbl td, .tbl th { padding-left: 8px; padding-right: 8px; }
+    .drops { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 -16px; padding: 0 16px 6px; }
+    .drops .dcard { flex: 0 0 78%; scroll-snap-align: start; }
+    .grid6 { grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    .ftr .wrap { flex-wrap: wrap; }
+  }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <section class="top">
+    <article class="feat rise">
+      <div class="bg"></div>
+      <div class="aur"></div>
+      <div class="shade"></div>
+      <span class="badge live">Minting now</span>
+      <div class="content">
+        <span class="kicker violet">Official collection</span>
+        <div class="title-row">
+          <h1 class="h-xl">Qwaddle Genesis</h1>
+        </div>
+        <div class="by"><span id="off"></span><span>by <b>Qwaddle</b></span><span class="faint">&middot;</span><span>32&times;32 on-chain</span></div>
+        <p>Qelvin's extended family. Pixel penguins drawn on a 32&times;32 grid, stored fully on-chain, minted straight into your vault.</p>
+        <div class="mintbox panel glass">
+          <div class="mrow">
+            <div class="stat"><div class="v">0.01 <small>ETH</small></div><div class="k">Mint price</div></div>
+            <div class="stat"><div class="v"><span data-count="1284">0</span><small>/ 2,048</small></div><div class="k">Minted</div></div>
+            <div class="stat"><div class="v">5</div><div class="k">Per wallet</div></div>
+          </div>
+          <div class="mprog">
+            <div class="row"><span>Public phase</span><span><b>62.7%</b> minted</span></div>
+            <div class="progress"><i style="width:62.7%"></i></div>
+          </div>
+          <div class="btns">
+            <button class="btn primary lg">Mint a penguin</button>
+            <a class="btn secondary lg" href="collection.html">View collection</a>
+          </div>
+        </div>
+      </div>
+      <div class="recent panel glass">
+        <span class="label">Just minted</span>
+        <span class="stack" id="recent"></span>
+      </div>
+    </article>
+
+    <aside class="rail panel rise" style="--i:2">
+      <div class="panel-h">
+        <div class="row"><span class="kicker plain" style="color:var(--text-2)">Partner drops</span></div>
+        <a class="btn ghost sm" href="#">See all</a>
+      </div>
+      <div class="rail-list" id="rail"></div>
+      <div class="note">
+        <span class="ico"><svg class="i"><use href="#i-lock"/></svg></span>
+        <span>Creator Studio opens to everyone after the Genesis mint. <a href="studio-gated.html" style="color:var(--ice)">Learn more</a></span>
+      </div>
+    </aside>
+  </section>
+
+  <section class="sec">
+    <div class="sec-h">
+      <div class="ttl"><span class="kicker">Market</span><h2 class="h-md">Trending collections</h2></div>
+      <div class="row">
+        <div class="seg"><button class="on">Trending</button><button>Top</button></div>
+        <div class="seg range"><button>1h</button><button>6h</button><button class="on">24h</button><button>7d</button><button>All</button></div>
+      </div>
+    </div>
+    <div class="panel tbl-wrap">
+      <table class="tbl" id="trend">
+        <thead><tr><th>Collection</th><th>Floor</th><th>24h change</th><th class="hm2">Volume</th><th class="hm">Owners</th><th class="hm">Items</th><th class="hm">Last 7 days</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="sec-h">
+      <div class="ttl"><span class="kicker aurora">Launchpad</span><h2 class="h-md">Minting now</h2></div>
+      <a class="btn secondary sm" href="#">All drops <svg class="i sm"><use href="#i-arrow"/></svg></a>
+    </div>
+    <div class="drops" id="drops"></div>
+  </section>
+
+  <section class="sec">
+    <div class="sec-h">
+      <div class="ttl"><span class="kicker violet">Qwaddle Genesis</span><h2 class="h-md">Freshly listed</h2></div>
+      <a class="btn secondary sm" href="collection.html">Browse all <svg class="i sm"><use href="#i-arrow"/></svg></a>
+    </div>
+    <div class="grid6" id="fresh"></div>
+  </section>
+</main>
+
+<div class="toasts">
+  <div class="toast pending">
+    <span class="ic"><span class="spinner"></span></span>
+    <div class="grow"><div class="t">Minting 2 penguins</div><div class="d">Waiting for confirmation &middot; block 1 of 2</div></div>
+    <button class="icon-btn" style="width:28px;height:28px;border:0;background:none"><svg class="i sm"><use href="#i-x"/></svg></button>
+    <span class="bar"></span>
+  </div>
+</div>
+
+<script src="frost.js"></script>
+<script>
+  QW.header('home');
+  QW.footer();
+  document.getElementById('off').innerHTML = QW.official();
+  const G = QW.G, P = QW.P;
+
+  document.getElementById('recent').innerHTML = [61, 14, 33, 52, 8].map((n, i) => `<img src="${G}${n}.png" style="--i:${i}" alt="">`).join('');
+
+  const partners = [
+    { n: 'Polar Relics', c: 'frostbyte.studio', s: 'relics', st: 'live', p: 71, t: '0.006 ETH' },
+    { n: 'Southern Skies', c: 'nunatak', s: 'skies', st: 'live', p: 38, t: '0.004 ETH' },
+    { n: 'Charm Club', c: 'krill.works', s: 'charms', st: 'soon', p: 0, t: 'Starts in 14h' },
+    { n: 'Night Watch', c: 'icecap', s: 'eyes', st: 'soon', p: 0, t: 'Starts Fri' },
+  ];
+  document.getElementById('rail').innerHTML = partners.map((d, i) => `
+    <a class="drop rise" style="--i:${i + 3}" href="#">
+      <span class="art"><img src="${P}${d.s}-${i + 1}.png" alt=""></span>
+      <span class="grow" style="min-width:0">
+        <span class="row" style="justify-content:space-between;gap:8px">
+          <span class="nm">${d.n} ${QW.verified()}</span>
+          <span class="badge ${d.st}">${d.st === 'live' ? 'Live' : 'Soon'}</span>
+        </span>
+        <div class="sub">by ${d.c} &middot; ${d.t}</div>
+        ${d.st === 'live' ? `<div class="prog"><div class="progress thin"><i style="width:${d.p}%"></i></div><span class="num">${d.p}%</span></div>` : `<div class="prog"><span class="faint">${QW.i('clock', 'sm')}</span><span>Allowlist then public</span></div>`}
+      </span>
+    </a>`).join('');
+
+  const rows = [
+    { n: 'Qwaddle Genesis', img: G + 'qelvin.png', off: 1, f: '0.018', ch: 12.4, v: '14.62', o: '812', it: '1,284', seed: 3 },
+    { n: 'Polar Relics', img: P + 'relics-2.png', f: '0.009', ch: 4.1, v: '3.18', o: '402', it: '710', seed: 7 },
+    { n: 'Southern Skies', img: P + 'skies-1.png', f: '0.006', ch: -2.3, v: '2.04', o: '355', it: '512', seed: 11 },
+    { n: 'Charm Club', img: P + 'charms-1.png', f: '0.011', ch: 8.9, v: '1.77', o: '190', it: '300', seed: 5 },
+    { n: 'Hat Rack', img: P + 'hats-3.png', f: '0.004', ch: -6.0, v: '0.98', o: '244', it: '640', seed: 13 },
+    { n: 'Waddle Gear', img: P + 'gear-2.png', f: '0.005', ch: 1.2, v: '0.71', o: '133', it: '256', seed: 17 },
+    { n: 'Belly Marks', img: P + 'marks-1.png', f: '0.003', ch: 0.0, v: '0.42', o: '98', it: '400', seed: 19 },
+  ];
+  function spark(seed, up) {
+    let pts = [], y = 14;
+    for (let i = 0; i < 12; i++) { y += Math.sin(seed * (i + 1)) * 5 + (up ? -0.8 : 0.8); y = Math.max(3, Math.min(25, y)); pts.push(`${i * 8.6},${y.toFixed(1)}`); }
+    const c = up ? '#38f2c0' : '#ff5f7e';
+    return `<svg class="spark" viewBox="0 0 96 28"><polyline fill="none" stroke="${c}" stroke-width="1.6" stroke-linejoin="round" points="${pts.join(' ')}"/></svg>`;
+  }
+  document.querySelector('#trend tbody').innerHTML = rows.map((r, i) => `
+    <tr class="rise" style="--i:${i}">
+      <td><div class="coll-cell"><span class="idx">${i + 1}</span><span class="thumb"><img src="${r.img}" alt=""></span><span>${r.n}</span>${r.off ? QW.offSeal() : QW.verified()}</div></td>
+      <td>${r.f} ETH</td>
+      <td class="chg ${r.ch > 0 ? 'up' : r.ch < 0 ? 'down' : 'faint'}">${r.ch > 0 ? '+' : ''}${r.ch.toFixed(1)}%</td>
+      <td class="hm2">${r.v} ETH</td>
+      <td class="hm">${r.o}</td>
+      <td class="hm">${r.it}</td>
+      <td class="hm">${spark(r.seed, r.ch >= 0)}</td>
+    </tr>`).join('');
+
+  const drops = [
+    { n: 'Polar Relics', c: 'frostbyte.studio', s: 'relics', st: 'live', lab: 'Live', pr: '0.006 ETH', m: '710 / 1,000' },
+    { n: 'Southern Skies', c: 'nunatak', s: 'skies', st: 'live', lab: 'Live', pr: '0.004 ETH', m: '512 / 1,337' },
+    { n: 'Charm Club', c: 'krill.works', s: 'charms', st: 'soon', lab: 'In 14h', pr: '0.011 ETH', m: '0 / 600' },
+    { n: 'Night Watch', c: 'icecap', s: 'eyes', st: 'soon', lab: 'Fri 18:00 UTC', pr: 'Free', m: '0 / 2,000' },
+  ];
+  document.getElementById('drops').innerHTML = drops.map((d, i) => `
+    <a class="dcard rise" style="--i:${i}" href="#">
+      <div class="cov">${[1, 2, 3].map(k => `<img src="${P}${d.s}-${k + i}.png" alt="">`).join('')}<span class="badge ${d.st}">${d.lab}</span></div>
+      <div class="bd">
+        <span class="av"><img src="${P}${d.s}-${i + 5}.png" alt=""></span>
+        <div class="nm">${d.n} ${QW.verified()}</div>
+        <div class="sub">by ${d.c}</div>
+        <div class="ft"><div><span>Price</span><b>${d.pr}</b></div><div style="text-align:right"><span>Minted</span><b class="num">${d.m}</b></div></div>
+      </div>
+    </a>`).join('');
+
+  const data = window.GENESIS || [];
+  const ids = [42, 17, 9, 66, 23, 51];
+  document.getElementById('fresh').innerHTML = ids.map((id, i) => `
+    <a class="card rise" style="--i:${i}" href="item.html">
+      <div class="media"><img src="${G}${id}.png" alt=""><span class="rank ${id % 4 === 0 ? 'top' : ''}">#${(id * 13) % 1284 + 1}</span><span class="fav">${QW.i('heart', 'sm')}</span>
+        <div class="qb"><button>Buy now</button><button class="cart">${QW.i('cart', 'sm')}</button></div></div>
+      <div class="meta"><div class="nm">Genesis #${id}</div><div class="pr">${QW.price(id)} ETH</div><div class="ls">Listed ${i + 2}m ago</div></div>
+    </a>`).join('');
+  QW.tick();
+</script>
+</body>
+</html>

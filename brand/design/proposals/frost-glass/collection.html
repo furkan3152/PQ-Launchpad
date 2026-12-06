@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qwaddle Genesis - Collection (Frost Glass mockup)</title>
+<link rel="stylesheet" href="frost.css">
+<style>
+  .banner { position: relative; height: 300px; overflow: hidden; }
+  .banner .bg { position: absolute; inset: 0; background: url("../../../../app/public/hero.png") 50% 62% / cover no-repeat; image-rendering: pixelated; animation: heroIn 1.4s var(--ease-out) both; }
+  .banner .aur { position: absolute; left: -10%; right: -10%; top: -40%; height: 80%; mix-blend-mode: screen; filter: blur(30px); background: radial-gradient(35% 60% at 25% 50%, rgba(56,242,192,0.28), transparent 70%), radial-gradient(35% 60% at 70% 50%, rgba(165,123,255,0.3), transparent 70%); animation: aurora 16s var(--ease-in-out) infinite; }
+  .banner::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(6,9,20,0) 35%, rgba(6,9,20,0.75) 80%, var(--bg-0) 100%); }
+
+  .chead { position: relative; margin-top: -96px; display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 32px; align-items: end; }
+  .ident { display: flex; flex-direction: column; gap: 14px; }
+  .avatar { width: 120px; height: 120px; border-radius: 22px; overflow: hidden; border: 4px solid var(--bg-0); box-shadow: var(--e-3); background: var(--bg-2); }
+  .avatar img { width: 100%; height: 100%; image-rendering: pixelated; }
+  .nameline { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .nameline .verified { width: 26px; height: 26px; }
+  .cmeta { display: flex; gap: 8px; align-items: center; color: var(--text-2); font-size: var(--fs-14); flex-wrap: wrap; }
+  .cmeta b { color: var(--text); font-weight: 600; }
+  .cmeta .dot { color: var(--text-3); }
+  .desc { color: var(--text-2); max-width: 640px; margin: 0; font-size: var(--fs-14); }
+  .desc a { color: var(--text); font-weight: 600; }
+  .actions { display: flex; gap: 8px; }
+
+  .mint { padding: 18px; }
+  .mint .top { display: flex; justify-content: space-between; align-items: center; }
+  .mint .pr { display: flex; align-items: baseline; gap: 6px; margin-top: 12px; }
+  .mint .pr b { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
+  .mint .pr span { color: var(--text-2); font-weight: 600; }
+  .mint .pg { margin: 14px 0; }
+  .mint .pg .row { justify-content: space-between; font-size: var(--fs-13); color: var(--text-2); margin-bottom: 8px; }
+  .mint .pg .row b { color: var(--text); }
+  .mint .act { display: flex; gap: 10px; }
+  .qty { display: flex; align-items: center; height: 48px; border-radius: var(--r-md); border: 1px solid var(--line-2); background: rgba(6,9,20,0.5); }
+  .qty button { width: 38px; height: 100%; background: none; border: 0; color: var(--text-2); cursor: pointer; display: grid; place-items: center; }
+  .qty span { width: 22px; text-align: center; font-weight: 700; }
+  .mint .act .primary { flex: 1; }
+
+  .cstats { display: flex; gap: 40px; margin-top: 28px; padding: 18px 0 0; }
+  .cstats .stat .v { font-size: 20px; }
+
+  .bar { position: sticky; top: var(--header-h); z-index: 30; margin-top: 24px; background: rgba(6,9,20,0.86); backdrop-filter: blur(16px); }
+  .bar .tabs { border-bottom: 1px solid var(--line); }
+  .toolbar { display: flex; gap: 10px; align-items: center; padding: 14px 0; }
+  .toolbar .input { height: 40px; flex: 1; max-width: 420px; }
+  .toolbar .input input { font-size: var(--fs-14); }
+  .toolbar .select { height: 40px; width: 220px; padding: 0 12px; border-radius: var(--r-md); background: rgba(255,255,255,0.04); border: 1px solid var(--line); display: flex; align-items: center; gap: 8px; }
+  .count { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: var(--fs-13); font-weight: 600; margin-left: 4px; }
+
+  .body { display: grid; grid-template-columns: 272px minmax(0, 1fr); gap: 24px; margin-top: 4px; }
+  .side { position: sticky; top: calc(var(--header-h) + 128px); align-self: start; display: flex; flex-direction: column; }
+  .fsec { border-bottom: 1px solid var(--line); padding: 14px 0; }
+  .fsec > .fh { display: flex; justify-content: space-between; align-items: center; font-weight: 600; cursor: pointer; padding: 4px 0; }
+  .fsec > .fh .c { color: var(--text-3); font-weight: 500; font-size: var(--fs-13); margin-left: 6px; }
+  .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+  .opt { height: 38px; border-radius: var(--r-sm); border: 1px solid var(--line-2); display: grid; place-items: center; font-weight: 600; font-size: var(--fs-13); color: var(--text-2); cursor: pointer; transition: all var(--dur-2); }
+  .opt.on { background: var(--ice-wash); border-color: rgba(140,207,255,0.5); color: var(--text); }
+  .price { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+  .price .input { flex: 1; min-width: 0; }
+  .tlist { margin-top: 10px; display: flex; flex-direction: column; gap: 2px; }
+  .tsearch { margin-top: 10px; }
+  .trow { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: var(--r-sm); font-size: var(--fs-13); cursor: pointer; transition: background var(--dur-1); }
+  .trow:hover { background: rgba(255,255,255,0.04); }
+  .trow .sw { width: 22px; height: 22px; border-radius: 5px; overflow: hidden; flex: none; border: 1px solid var(--line); }
+  .trow .sw img { width: 100%; height: 100%; image-rendering: pixelated; }
+  .trow .n { flex: 1; font-weight: 500; }
+  .trow .c { color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .trait-cat { display: flex; justify-content: space-between; align-items: center; padding: 11px 0; color: var(--text-2); font-weight: 500; cursor: pointer; }
+  .trait-cat span:last-child { display: flex; align-items: center; gap: 8px; color: var(--text-3); font-size: var(--fs-13); }
+
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 16px; align-items: center; }
+  .grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+  .grid.dense { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+
+  @keyframes heroIn { from { transform: scale(1.06); opacity: 0.5; } }
+  @media (max-width: 1200px) { .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  @media (max-width: 1100px) { .chead { grid-template-columns: 1fr; } .body { grid-template-columns: 1fr; } .side { display: none; } }
+  @media (max-width: 640px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cstats { gap: 20px; flex-wrap: wrap; } .toolbar .select { width: auto; } }
+</style>
+</head>
+<body>
+<div class="banner"><div class="bg"></div><div class="aur"></div></div>
+<main class="wrap">
+  <section class="chead">
+    <div class="ident rise">
+      <div class="avatar"><img src="assets/g/qelvin.png" alt=""></div>
+      <div class="nameline">
+        <h1 class="h-lg">Qwaddle Genesis</h1>
+        <svg class="verified"><use href="#seal-official"/></svg>
+        <span id="offb"></span>
+      </div>
+      <div class="cmeta">
+        <span>By <b>Qwaddle</b></span><span class="dot">&middot;</span>
+        <span>Robinhood Chain</span><span class="dot">&middot;</span>
+        <span>Fully on-chain art</span><span class="dot">&middot;</span>
+        <span>Creator earnings <b>5%</b></span>
+      </div>
+      <p class="desc">Qelvin's extended family: 2,048 penguins drawn pixel by pixel on a 32&times;32 grid from 10 trait layers. Every token lives in a vault that opens only with a hash-based (LMS) signature plus the holder's wallet. <a href="#">See more</a></p>
+    </div>
+
+    <aside class="mint panel glass rise" style="--i:2">
+      <div class="top"><span class="badge live">Minting now</span><span class="faint" style="font-size:13px">Public phase</span></div>
+      <div class="pr"><b>0.01</b><span>ETH each</span></div>
+      <div class="pg">
+        <div class="row"><span><b data-count="1284">0</b> / 2,048 minted</span><span><b>62.7%</b></span></div>
+        <div class="progress"><i style="width:62.7%"></i></div>
+      </div>
+      <div class="act">
+        <div class="qty"><button aria-label="Less"><svg class="i sm"><use href="#i-minus"/></svg></button><span>2</span><button aria-label="More"><svg class="i sm"><use href="#i-plus"/></svg></button></div>
+        <button class="btn primary lg">Mint 2 &middot; 0.02 ETH</button>
+      </div>
+      <div class="hint" style="margin-top:10px">Max 5 per wallet. Minted straight into your vault.</div>
+    </aside>
+  </section>
+
+  <div class="cstats rise" style="--i:3">
+    <div class="stat"><div class="v"><span data-count="0.018" data-dec="3">0</span><small>ETH</small></div><div class="k">Floor price</div></div>
+    <div class="stat"><div class="v"><span data-count="14.62" data-dec="2">0</span><small>ETH</small></div><div class="k">Total volume</div></div>
+    <div class="stat"><div class="v"><span data-count="2.31" data-dec="2">0</span><small>ETH</small></div><div class="k">24h volume</div></div>
+    <div class="stat"><div class="v">18.4%</div><div class="k">Listed</div></div>
+    <div class="stat"><div class="v"><span data-count="812">0</span><small>63%</small></div><div class="k">Owners (unique)</div></div>
+    <div class="stat"><div class="v">1,284<small>/ 2,048</small></div><div class="k">Items</div></div>
+  </div>
+</main>
+
+<div class="bar">
+  <div class="wrap">
+    <nav class="tabs"><a href="#" class="on">Items<span class="c">1,284</span></a><a href="#">Activity</a><a href="#">About</a></nav>
+    <div class="toolbar">
+      <button class="icon-btn on" aria-label="Toggle filters"><svg class="i"><use href="#i-sliders"/></svg></button>
+      <span class="count"><span class="pq-dot"></span>Live &middot; 236 results</span>
+      <div class="input"><svg class="i faint"><use href="#i-search"/></svg><input placeholder="Search by token ID"></div>
+      <span class="grow"></span>
+      <div class="select"><span class="grow">Price: low to high</span><svg class="i sm"><use href="#i-down"/></svg></div>
+      <div class="seg icons"><button class="on" aria-label="Large grid"><svg class="i"><use href="#i-grid"/></svg></button><button aria-label="Dense grid"><svg class="i"><use href="#i-dense"/></svg></button><button aria-label="List"><svg class="i"><use href="#i-list"/></svg></button></div>
+    </div>
+  </div>
+</div>
+
+<main class="wrap">
+  <div class="body">
+    <aside class="side">
+      <div class="fsec" style="padding-top:4px">
+        <div class="fh">Status <svg class="i sm faint"><use href="#i-up"/></svg></div>
+        <div class="opts"><div class="opt">All items</div><div class="opt on">Buy now</div></div>
+      </div>
+      <div class="fsec">
+        <div class="fh">Price <svg class="i sm faint"><use href="#i-up"/></svg></div>
+        <div class="price">
+          <div class="input sm"><input placeholder="Min" value="0.01"></div>
+          <span class="faint">to</span>
+          <div class="input sm"><input placeholder="Max"></div>
+        </div>
+        <div class="row" style="margin-top:10px;justify-content:space-between"><span class="hint">In ETH</span><button class="btn secondary sm">Apply</button></div>
+      </div>
+      <div class="fsec">
+        <div class="fh">Traits <svg class="i sm faint"><use href="#i-up"/></svg></div>
+        <div class="trait-cat" style="color:var(--text)"><span>Background</span><span>11 <svg class="i sm"><use href="#i-up"/></svg></span></div>
+        <div class="input sm tsearch"><svg class="i sm faint"><use href="#i-search"/></svg><input placeholder="Search backgrounds"></div>
+        <div class="tlist" id="bgs"></div>
+        <div id="cats"></div>
+      </div>
+    </aside>
+
+    <section>
+      <div class="chips">
+        <span class="chip">Buy now <span class="x"><svg class="i sm"><use href="#i-x"/></svg></span></span>
+        <span class="chip"><b>Price</b> &ge; 0.01 ETH <span class="x"><svg class="i sm"><use href="#i-x"/></svg></span></span>
+        <span class="chip"><b>Background</b> Aurora Night <span class="x"><svg class="i sm"><use href="#i-x"/></svg></span></span>
+        <span class="chip"><b>Background</b> Under the Ice <span class="x"><svg class="i sm"><use href="#i-x"/></svg></span></span>
+        <button class="btn ghost sm">Clear all</button>
+      </div>
+      <div class="grid" id="grid"></div>
+    </section>
+  </div>
+</main>
+
+<script src="assets/genesis-filtered.js"></script>
+<script src="frost.js"></script>
+<script>
+  QW.header('explore');
+  QW.footer();
+  document.getElementById('offb').innerHTML = QW.official();
+  const G = QW.G;
+  const bgs = [['Aurora Night', 193, 1], ['Polar Dawn', 180], ['Midnight Sun', 154], ['Blizzard', 141], ['Iceberg Bay', 141], ['Station Lights', 128], ['Ice Cave', 116], ['Under the Ice', 103, 1], ['Crystal Field', 77]];
+  const slug = s => s.toLowerCase().replace(/ /g, '-');
+  document.getElementById('bgs').innerHTML = bgs.map(([n, c, on]) => `
+    <div class="trow"><span class="check ${on ? 'on' : ''}">${on ? QW.i('check', 'sm') : ''}</span><span class="sw"><img src="${QW.BR}genesis/layers/background/${slug(n)}.png" alt=""></span><span class="n">${n}</span><span class="c">${c}</span></div>`).join('');
+  document.getElementById('cats').innerHTML = [['Body', 10], ['Headwear', 13], ['Eyes', 11], ['Neck', 9], ['Held Item', 12], ['Charm', 9], ['Beak', 9], ['Belly', 10], ['Feet', 10]].map(([n, c]) => `
+    <div class="trait-cat"><span>${n}</span><span>${c} ${QW.i('down', 'sm')}</span></div>`).join('');
+
+  const ids = [212, 87, 1440, 1203, 66, 731, 1888, 402, 955, 1310, 18, 640, 1777, 1046, 529];
+  const items = window.FILTERED.map((t, i) => ({ id: ids[i], file: t.file, rank: [41, 12, 230, 77, 160, 9, 301, 58, 122, 199, 7, 88, 260, 34, 145][i], p: (0.011 + i * 0.0009).toFixed(3) }));
+  let html = items.map((t, i) => `
+    <a class="card rise ${i === 6 ? 'is-hover' : ''}" style="--i:${i}" href="item.html">
+      <div class="media"><img src="${G}${t.file}.png" alt=""><span class="rank ${t.rank <= 10 ? 'top' : ''}">#${t.rank}</span><span class="fav">${QW.i('heart', 'sm')}</span>
+        <div class="qb"><button>Buy now</button><button class="cart" aria-label="Add to cart">${QW.i('cart', 'sm')}</button></div></div>
+      <div class="meta"><div class="nm">Genesis #${t.id}</div><div class="pr">${t.p} ETH</div><div class="ls">Last sale ${(t.p * 0.82).toFixed(3)} ETH</div></div>
+    </a>`).join('');
+  for (let i = 0; i < 5; i++) html += `<div class="card skel"><div class="media"><div class="sk"></div></div><div class="meta"><div class="sk" style="height:14px;width:60%"></div><div class="sk" style="height:16px;width:40%;margin-top:10px"></div><div class="sk" style="height:12px;width:70%;margin-top:8px"></div></div></div>`;
+  document.getElementById('grid').innerHTML = html;
+  QW.tick();
+</script>
+</body>
+</html>

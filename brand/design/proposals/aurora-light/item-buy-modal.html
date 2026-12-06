@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-mode="buy">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Genesis #417 — Buy (Aurora Light)</title>
+<link rel="stylesheet" href="aurora.css">
+<style>
+  .crumbs { display: flex; align-items: center; gap: 8px; margin-top: 24px; font-size: 13px; color: var(--ink-3); }
+  .crumbs a:hover { color: var(--ink); }
+  .itm { display: grid; grid-template-columns: 560px minmax(0, 1fr); gap: 48px; margin-top: 18px; align-items: start; }
+  .left { position: sticky; top: calc(var(--header-h) + 20px); display: grid; gap: 16px; }
+  .artcard { border-radius: var(--r-xl); overflow: hidden; box-shadow: var(--e-2); background: var(--surface); }
+  .artbar { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; font-size: 13px; color: var(--ink-3); }
+  .artcard .big { aspect-ratio: 1; width: 100%; image-rendering: pixelated; }
+  .acc { padding: 4px 20px; }
+  .acc summary { list-style: none; display: flex; align-items: center; justify-content: space-between; padding: 14px 0; font: 700 16px var(--font-display); cursor: pointer; }
+  .acc summary::-webkit-details-marker { display: none; }
+  .kvl { display: grid; gap: 10px; padding-bottom: 16px; font-size: 14px; }
+  .kvl div { display: flex; justify-content: space-between; color: var(--ink-3); }
+  .kvl b { color: var(--ink); font-weight: 600; display: flex; gap: 6px; align-items: center; }
+  .kvl a { color: var(--violet-ink); font-weight: 600; }
+  .coll-link { display: inline-flex; align-items: center; gap: 8px; font-weight: 650; color: var(--violet-ink); }
+  .coll-link img { width: 26px; height: 26px; border-radius: 7px; image-rendering: pixelated; }
+  .name { font: 800 44px/1.05 var(--font-display); letter-spacing: -.025em; margin: 12px 0 0; }
+  .meta-row { display: flex; gap: 18px; align-items: center; margin-top: 14px; font-size: 14px; color: var(--ink-3); flex-wrap: wrap; }
+  .meta-row img { width: 26px; height: 26px; border-radius: 50%; image-rendering: pixelated; }
+  .owner { display: flex; align-items: center; gap: 8px; }
+  .owner b { color: var(--ink); }
+  .pricecard { margin-top: 24px; padding: 22px 24px; }
+  .pricecard .top { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--ink-3); }
+  .bigprice { display: flex; align-items: baseline; gap: 12px; margin-top: 8px; }
+  .bigprice b { font: 800 40px/1 var(--font-display); letter-spacing: -.02em; }
+  .pbtns { display: flex; gap: 10px; margin-top: 20px; }
+  .pbtns .btn { flex: 1; }
+  .ownnote { display: flex; gap: 10px; align-items: center; margin-top: 16px; padding: 12px 14px; border-radius: var(--r-md); background: var(--surface-2); font-size: 13px; color: var(--ink-2); }
+  .ownnote .ico { color: var(--pos); }
+  .traits { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .tr { padding: 12px 14px; border-radius: var(--r-md); background: var(--surface); box-shadow: var(--e-1); display: grid; gap: 2px; transition: transform var(--d-3) var(--ease-spring), box-shadow var(--d-2); }
+  .tr:hover { transform: translateY(-2px); box-shadow: var(--e-2); }
+  .tr .c { font: 400 10px/1.4 var(--font-pixel); text-transform: uppercase; letter-spacing: .05em; color: var(--ink-3); }
+  .tr .t { font-weight: 650; font-size: 15px; }
+  .tr .p { font-size: 12px; color: var(--ink-3); display: flex; justify-content: space-between; }
+  .tr.rare { background: var(--violet-wash); box-shadow: 0 0 0 1px #DCD0FF; }
+  .tr.rare .p span:first-child { color: var(--violet-ink); font-weight: 650; }
+  .blk { margin-top: 32px; }
+  .blk-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+  .ev { display: inline-flex; align-items: center; gap: 8px; font-weight: 650; }
+  .ev .ico { color: var(--ink-3); }
+  .table td.l { text-align: left; }
+  .more-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; }
+  @media (max-width: 1100px) { .itm { grid-template-columns: 1fr; } .left { position: static; } .more-row { grid-template-columns: repeat(3, 1fr); } }
+  @media (max-width: 720px) { .traits { grid-template-columns: repeat(2, 1fr); } .name { font-size: 32px; } }
+
+  /* list / buy modal */
+  .m-item { display: grid; grid-template-columns: 64px 1fr auto; gap: 14px; align-items: center; padding: 12px; border-radius: var(--r-md); background: var(--surface-2); }
+  .m-item img { width: 64px; height: 64px; border-radius: 12px; image-rendering: pixelated; }
+  .m-item .n { font: 700 16px var(--font-display); }
+  .m-item .s { font-size: 13px; color: var(--ink-3); }
+  .refs { display: flex; gap: 8px; }
+  .refs .chip { height: 30px; font-size: 12px; padding: 0 12px; }
+  .fees { display: grid; gap: 10px; font-size: 14px; padding: 16px; border-radius: var(--r-md); border: 1px solid var(--line); }
+  .fees div { display: flex; justify-content: space-between; color: var(--ink-3); }
+  .fees div span:last-child { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .fees .total { padding-top: 12px; border-top: 1px dashed var(--line-strong); color: var(--ink); font-weight: 700; font-size: 16px; }
+  .fees .total span:last-child { color: var(--ink); font: 800 20px var(--font-display); }
+  .sig { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; color: var(--ink-2); padding: 12px 14px; border-radius: var(--r-md); background: var(--aurora-soft); }
+  .sig .ico { color: var(--violet-ink); flex: none; }
+  .scrim { display: none; }
+  [data-mode="list"] .scrim.list, [data-mode="buy"] .scrim.buy { display: grid; }
+  [data-mode="buy"] .own, [data-mode="list"] .vis, [data-mode="buy"] .own { display: none !important; }
+</style>
+</head>
+<body>
+<header data-hdr="explore"></header>
+<main class="container page">
+  <div class="crumbs"><a href="home.html">Explore</a>${right}<a href="collection.html">Qwaddle Genesis</a>${right}<span style="color:var(--ink)">#417</span></div>
+  <section class="itm">
+    <div class="left">
+      <div class="artcard">
+        <div class="artbar"><span style="display:flex;gap:6px;align-items:center">${shield} In vault · PQ-signed account</span><span style="display:flex;gap:14px"><span style="display:flex;gap:4px;align-items:center">${heart} 24</span>${share}${ext}</span></div>
+        <img class="big" src="assets/item-417.png" alt="Genesis #417">
+      </div>
+      <details class="card acc" open><summary>Details ${chev}</summary>
+        <div class="kvl">
+          <div>Contract <b class="mono"><a href="#">0x7Ae1…44d0</a> ${copy}</b></div>
+          <div>Token ID <b>417</b></div>
+          <div>Token standard <b>ERC-721</b></div>
+          <div>Chain <b>Robinhood Chain (testnet)</b></div>
+          <div>Metadata <b>On-chain SVG · frozen</b></div>
+          <div>Creator royalty <b>5%</b></div>
+          <div>Market fee <b>1%</b></div>
+        </div>
+      </details>
+    </div>
+
+    <div>
+      <div style="display:flex;align-items:center;gap:10px"><a class="coll-link" href="collection.html"><img src="assets/g/14.png" alt="">Qwaddle Genesis</a><span id="ofc"></span></div>
+      <h1 class="name">Genesis #417</h1>
+      <div class="meta-row">
+        <span class="owner"><img src="assets/g/14.png" alt="">Owned by <b class="mono vis">0x91c0…2b7e</b><b class="own">you</b></span>
+        <span style="display:flex;gap:6px;align-items:center">${users} 1 owner</span>
+        <span class="badge px" style="background:var(--violet-wash);color:var(--violet-ink)">Rarity #18 / 2,048</span>
+      </div>
+
+      <div class="card pricecard">
+        <div class="top"><span class="vis">Current price</span><span class="own">Your listing</span><span style="display:flex;gap:6px;align-items:center">${clock} Listed 2 hours ago</span></div>
+        <div class="bigprice"><b>0.065 ETH</b><span class="muted">Floor 0.042 · 55% above</span></div>
+        <div class="pbtns vis"><button class="btn btn-aurora lg">Buy now</button><button class="btn btn-secondary lg">${cart} Add to cart</button></div>
+        <div class="pbtns own"><button class="btn btn-primary lg">${tag} Edit price</button><button class="btn btn-danger-ghost lg">Cancel listing</button></div>
+        <div class="ownnote vis">${shield}<span>Buying delivers the item to your vault account. You can withdraw it to any address later.</span></div>
+        <div class="ownnote own">${info}<span>Want to move it instead? <a class="link" style="font-size:13px" href="#">Withdraw from vault</a></span></div>
+      </div>
+
+      <div class="blk">
+        <div class="blk-h"><h2 class="h3">Traits <span class="muted" style="font:500 14px var(--font-body)">10</span></h2><span class="muted" style="font-size:13px">Rarity = share of all Genesis with this trait</span></div>
+        <div class="traits" id="traits"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="blk" style="margin-top:48px">
+    <div class="blk-h"><h2 class="h3">Activity</h2><div class="seg"><button class="on">All</button><button>Sales</button><button>Listings</button><button>Transfers</button></div></div>
+    <div class="card" style="padding:6px 12px">
+      <table class="table"><thead><tr><th>Event</th><th>Price</th><th style="text-align:left">From</th><th style="text-align:left">To</th><th>Date</th><th></th></tr></thead><tbody id="act"></tbody></table>
+    </div>
+  </section>
+
+  <section class="blk" style="margin-top:48px">
+    <div class="blk-h"><h2 class="h3">More from Genesis</h2><a class="link" href="collection.html">View collection ${right}</a></div>
+    <div class="more-row reveal" id="more"></div>
+  </section>
+</main>
+
+<!-- List for sale modal -->
+<div class="scrim list"><div class="modal" role="dialog" aria-labelledby="lt">
+  <div class="modal-h"><h2 class="h2" id="lt" style="font-size:24px">List for sale</h2><button class="icon-btn" title="Close">${x}</button></div>
+  <div class="modal-b">
+    <div class="m-item"><img src="assets/item-417.png" alt=""><div><div class="n">Genesis #417</div><div class="s">Qwaddle Genesis · Rarity #18</div></div><div style="text-align:right;font-size:13px" class="muted">Floor<br><b style="color:var(--ink);font-size:15px">0.042 ETH</b></div></div>
+    <div class="field">
+      <div style="display:flex;justify-content:space-between;align-items:end"><span class="label">Price</span><div class="refs"><span class="chip">Floor</span><span class="chip">Last sale</span><span class="chip on">Trait floor</span></div></div>
+      <div class="input-group focus"><input value="0.065" aria-label="Price in ETH"><span class="unit">ETH</span></div>
+      <span class="hint">55% above the collection floor. Trait floor for Knit Beanie + Starlit is 0.061 ETH.</span>
+    </div>
+    <div class="fees">
+      <div><span>Listing price</span><span>0.065 ETH</span></div>
+      <div><span>Market fee (1%)</span><span>−0.00065 ETH</span></div>
+      <div><span>Creator royalty (5%)</span><span>−0.00325 ETH</span></div>
+      <div class="total"><span>You receive</span><span>0.0611 ETH</span></div>
+    </div>
+    <div class="sig">${key}<span>You'll approve this listing with a one-time LMS signature from your vault key. <b>988 of 1,024</b> signatures left on this key.</span></div>
+  </div>
+  <div class="modal-f"><button class="btn btn-secondary lg" style="flex:0 0 120px">Cancel</button><button class="btn btn-primary lg" style="flex:1">Review &amp; sign</button></div>
+</div></div>
+
+<!-- Buy modal -->
+<div class="scrim buy"><div class="modal" role="dialog" aria-labelledby="bt">
+  <div class="modal-h"><h2 class="h2" id="bt" style="font-size:24px">Complete purchase</h2><button class="icon-btn" title="Close">${x}</button></div>
+  <div class="modal-b">
+    <div class="m-item"><img src="assets/item-417.png" alt=""><div><div class="n">Genesis #417</div><div class="s">Qwaddle Genesis · Seller 0x91c0…2b7e</div></div><div style="text-align:right"><b style="font:800 18px var(--font-display)">0.065 ETH</b></div></div>
+    <div class="fees">
+      <div><span>Item price</span><span>0.065 ETH</span></div>
+      <div><span>Market fee &amp; royalty</span><span>Paid by seller</span></div>
+      <div><span>Network fee (est.)</span><span>~0.00002 ETH</span></div>
+      <div class="total"><span>Total</span><span>0.06502 ETH</span></div>
+    </div>
+    <div class="fees" style="gap:8px">
+      <div><span>Delivered to</span><span style="color:var(--ink);font-weight:600">Vault account #1042</span></div>
+      <div><span>Paying from</span><span class="mono" style="color:var(--ink)">0x3f2a…9c41 · 0.84 ETH</span></div>
+    </div>
+    <label class="check on"><span class="box"></span>I understand on-chain purchases are final.</label>
+  </div>
+  <div class="modal-f"><button class="btn btn-secondary lg" style="flex:0 0 120px">Cancel</button><button class="btn btn-aurora lg" style="flex:1">Confirm in wallet</button></div>
+</div></div>
+
+<footer class="footer"><div class="container"><a class="logo" style="font-size:18px"><img src="../../../../app/public/qwaddle-mark.png" alt="" style="width:28px;height:28px">Qwaddle</a><span>Robinhood Chain testnet · Docs · Terms · Status</span></div></footer>
+<div class="mock-tag">Mockup · sample data</div>
+<script src="aurora.js"></script>
+<script>
+  document.body.innerHTML = document.body.innerHTML.replace(/\$\{(\w+)\}/g, (m, n) => icon(n, 'sm'));
+  document.getElementById('ofc').outerHTML = officialBadge();
+  const T = [['Background', 'Aurora Night', 15.0, '0.042'], ['Body', 'Starlit', 2.5, '0.071', 1], ['Belly', 'Snowflake', 10.0, '0.044'], ['Feet', 'Orange', 42.0, '0.042'], ['Neck', 'Quantum Scarf', 15.0, '0.043'], ['Charm', 'Qubit Amulet', 12.0, '0.045'], ['Eyes', 'Happy', 13.0, '0.043'], ['Beak', 'Classic', 42.0, '0.042'], ['Headwear', 'Knit Beanie', 14.0, '0.046'], ['Held item', 'Lantern', 7.9, '0.048']];
+  document.getElementById('traits').innerHTML = T.map(([c, t, p, f, r]) => `<div class="tr ${r ? 'rare' : ''}"><span class="c">${c}</span><span class="t">${t}</span><span class="p"><span>${p}% have this</span><span>Floor ${f}</span></span></div>`).join('');
+  const A = [['tag', 'List', '0.065 ETH', '0x91c0…2b7e', '—', '2h ago'], ['swap', 'Sale', '0.05 ETH', '0x5d18…a0f3', '0x91c0…2b7e', '3d ago'], ['tag', 'List', '0.05 ETH', '0x5d18…a0f3', '—', '4d ago'], ['arrow', 'Transfer', '—', 'Vault #87', 'Vault #312', '6d ago'], ['spark', 'Mint', '0.01 ETH', 'Genesis', '0x5d18…a0f3', 'Dec 2']];
+  document.getElementById('act').innerHTML = A.map(([i, e, p, f, t, d]) => `<tr><td><span class="ev">${icon(i, 'sm')}${e}</span></td><td>${p}</td><td class="l mono" style="color:var(--violet-ink)">${f}</td><td class="l mono" style="color:var(--violet-ink)">${t}</td><td class="muted">${d}</td><td>${icon('ext', 'sm')}</td></tr>`).join('');
+  document.getElementById('more').innerHTML = [8, 16, 29, 42, 53].map((id, i) => `<div class="nft"><div class="art"><img src="assets/g/${id}.png" alt=""></div><div class="meta"><div class="name">#${[118, 1650, 274, 1902, 733][i]}<span class="rank">RANK ${[640, 211, 1502, 96, 880][i]}</span></div><div class="price">0.0${44 + i * 3} ETH</div></div></div>`).join('');
+</script>
+</body>
+</html>

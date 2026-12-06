@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qwaddle - Admin (Frost Glass mockup)</title>
+<link rel="stylesheet" href="frost.css">
+<style>
+  .shell { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 32px; margin-top: 28px; }
+  .snav { position: sticky; top: calc(var(--header-h) + 28px); align-self: start; display: flex; flex-direction: column; gap: 2px; }
+  .snav .kicker { margin: 0 0 14px 12px; }
+  .snav a { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; border-radius: var(--r-sm); color: var(--text-2); font-weight: 600; transition: background var(--dur-2), color var(--dur-2); }
+  .snav a:hover { background: rgba(255,255,255,0.04); color: var(--text); }
+  .snav a.on { background: var(--bg-3); color: var(--text); box-shadow: inset 2px 0 0 var(--ice); }
+  .snav a .badge { margin-left: auto; }
+
+  .ph { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; }
+  .ph .who { display: flex; align-items: center; gap: 10px; padding: 8px 14px 8px 10px; border-radius: var(--r-pill); background: var(--scarf-wash); border: 1px solid rgba(165,123,255,0.3); font-size: var(--fs-13); font-weight: 600; }
+  .ph .who svg { color: var(--scarf); }
+
+  .kpis { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr; gap: 16px; margin-top: 24px; }
+  .kpi { padding: 18px 20px; }
+  .kpi .k { font-size: var(--fs-13); color: var(--text-3); font-weight: 500; display: flex; align-items: center; gap: 8px; }
+  .kpi .v { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; margin-top: 8px; font-variant-numeric: tabular-nums; font-family: var(--font-display); }
+  .kpi .v small { font-size: var(--fs-14); color: var(--text-2); font-weight: 600; font-family: var(--font-sans); }
+  .kpi .s { font-size: var(--fs-12); color: var(--text-3); margin-top: 6px; }
+
+  .cols { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 20px; margin-top: 20px; align-items: start; }
+  .stack { display: flex; flex-direction: column; gap: 20px; }
+  .panel-h b { font-size: var(--fs-15); }
+  .panel-h .sub { color: var(--text-3); font-size: var(--fs-13); }
+
+  .gate-steps { display: grid; grid-template-columns: 1fr 28px 1fr 28px 1fr; align-items: stretch; gap: 8px; }
+  .gs { padding: 14px; border-radius: 14px; border: 1px solid var(--line); background: rgba(6,9,20,0.35); }
+  .gs .t { font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .gs .d { font-size: var(--fs-12); color: var(--text-3); margin-top: 4px; }
+  .gs.done { opacity: 0.6; }
+  .gs.cur { border-color: rgba(140,207,255,0.45); background: var(--ice-wash); box-shadow: var(--glow-ice); }
+  .gate-steps .arr { color: var(--text-3); display: grid; place-items: center; }
+
+  .addrow { display: grid; grid-template-columns: 1fr 200px auto; gap: 10px; }
+  .addr { font-family: var(--font-mono); font-size: 13px; color: var(--text); font-weight: 500; }
+  .tbl.al td { font-weight: 500; padding-top: 12px; padding-bottom: 12px; }
+
+  .danger { border-color: rgba(255,95,126,0.28); background: linear-gradient(180deg, rgba(255,95,126,0.07), rgba(16,23,46,0.5)); }
+  .danger .panel-h { border-bottom-color: rgba(255,95,126,0.18); }
+  .danger .panel-h svg { color: var(--danger); }
+  .checks { display: flex; flex-direction: column; gap: 10px; margin: 4px 0 16px; }
+  .ck { display: flex; gap: 10px; align-items: center; font-size: var(--fs-14); color: var(--text-2); }
+  .ck .m { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; flex: none; }
+  .ck.ok .m { background: var(--aurora-wash); color: var(--aurora); }
+  .ck.no .m { background: var(--feet-wash); color: var(--feet); }
+  .ck b { color: var(--text); font-weight: 600; }
+  .confirm-in .input { margin-top: 8px; }
+  .warn { display: flex; gap: 10px; padding: 12px 14px; border-radius: var(--r-md); background: var(--danger-wash); color: #ffc2cf; font-size: var(--fs-13); margin-bottom: 16px; }
+  .warn svg { color: var(--danger); margin-top: 1px; }
+
+  .hand { display: flex; flex-direction: column; gap: 14px; }
+  .hstep { display: grid; grid-template-columns: 28px 1fr; gap: 12px; }
+  .hstep .n { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 13px; border: 1px solid var(--line-3); color: var(--text-2); }
+  .hstep.done .n { background: var(--ice); color: var(--text-inv); border-color: var(--ice); }
+  .hstep.wait .n { border-color: var(--feet); color: var(--feet); }
+  .hstep .t { font-weight: 600; }
+  .hstep .d { font-size: var(--fs-13); color: var(--text-3); margin-top: 2px; }
+  .pending { margin-top: 10px; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--r-md); background: var(--feet-wash); border: 1px solid rgba(255,154,60,0.25); font-size: var(--fs-13); }
+
+  @media (max-width: 1100px) { .shell { grid-template-columns: 1fr; } .snav { display: none; } .kpis { grid-template-columns: 1fr 1fr; } .cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="shell">
+    <nav class="snav">
+      <span class="kicker plain" style="color:var(--text-3)">Console</span>
+      <a href="#" class="on"><svg class="i"><use href="#i-gauge"/></svg>Launch control</a>
+      <a href="#"><svg class="i"><use href="#i-sparkle"/></svg>Genesis mint</a>
+      <a href="#"><svg class="i"><use href="#i-users"/></svg>Creators<span class="badge">4</span></a>
+      <a href="#"><svg class="i"><use href="#i-wallet"/></svg>Fees &amp; treasury</a>
+      <a href="#"><svg class="i"><use href="#i-key"/></svg>Admin role<span class="badge soon">1</span></a>
+    </nav>
+
+    <section>
+      <div class="ph rise">
+        <div><span class="kicker violet">Admin</span><h1 class="h-lg" style="margin-top:10px">Launch control</h1><p class="muted" style="margin:6px 0 0">Every action here is an on-chain transaction from the admin wallet.</p></div>
+        <span class="who"><svg class="i sm"><use href="#i-shield"/></svg>Admin &middot; <span class="mono">0x51f0...a2c3</span></span>
+      </div>
+
+      <div class="kpis">
+        <div class="panel kpi rise" style="--i:1">
+          <div class="k">Genesis minted <span class="badge live" style="margin-left:auto">Live</span></div>
+          <div class="v"><span data-count="1284">0</span> <small>/ 2,048</small></div>
+          <div class="progress" style="margin-top:12px"><i style="width:62.7%"></i></div>
+          <div class="s">62.7% &middot; about 41 mints in the last hour</div>
+        </div>
+        <div class="panel kpi rise" style="--i:2"><div class="k">Mint revenue</div><div class="v"><span data-count="12.84" data-dec="2">0</span> <small>ETH</small></div><div class="s">Withdrawable to treasury</div></div>
+        <div class="panel kpi rise" style="--i:3"><div class="k">Market fees (1%)</div><div class="v"><span data-count="0.146" data-dec="3">0</span> <small>ETH</small></div><div class="s">From 211 sales</div></div>
+        <div class="panel kpi rise" style="--i:4"><div class="k">Launch gate</div><div class="v" style="display:flex;align-items:center;gap:10px"><svg class="i lg" style="color:var(--ice)"><use href="#i-lock"/></svg>Allowlist</div><div class="s">4 creators can deploy</div></div>
+      </div>
+
+      <div class="cols">
+        <div class="stack">
+          <div class="panel rise" style="--i:5">
+            <div class="panel-h"><svg class="i faint"><use href="#i-flag"/></svg><b>Launch gate</b><span class="grow"></span><span class="badge ice">Allowlist only</span></div>
+            <div class="panel-b">
+              <div class="gate-steps">
+                <div class="gs done"><div class="t"><svg class="i sm"><use href="#i-check"/></svg>Closed</div><div class="d">Only the admin can create</div></div>
+                <span class="arr"><svg class="i"><use href="#i-right"/></svg></span>
+                <div class="gs cur"><div class="t"><svg class="i sm" style="color:var(--ice)"><use href="#i-users"/></svg>Allowlist only</div><div class="d">Admin + allowlisted creators</div></div>
+                <span class="arr"><svg class="i"><use href="#i-right"/></svg></span>
+                <div class="gs"><div class="t"><svg class="i sm faint"><use href="#i-unlock"/></svg>Open</div><div class="d">Anyone can create. Final.</div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel rise" style="--i:6">
+            <div class="panel-h"><svg class="i faint"><use href="#i-users"/></svg><b>Allowlisted creators</b><span class="sub">4 wallets</span></div>
+            <div class="panel-b">
+              <div class="addrow">
+                <div class="input sm focus" style="height:40px"><input value="0x3c7d9e21b04f6a8855e2c0d1f7a9b3e4d5c6a710"></div>
+                <div class="input sm" style="height:40px"><input placeholder="Label (optional)" value="glacier.lab"></div>
+                <button class="btn primary">Add creator</button>
+              </div>
+              <div class="hint" style="margin-top:8px">Checksummed address detected. Adding sends one transaction.</div>
+              <table class="tbl al lined" style="margin-top:16px">
+                <thead><tr><th>Wallet</th><th style="text-align:left">Label</th><th>Collections</th><th>Added</th><th></th></tr></thead>
+                <tbody id="al"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="stack">
+          <div class="panel danger rise" style="--i:7">
+            <div class="panel-h"><svg class="i"><use href="#i-alert"/></svg><b>Open launchpad to everyone</b></div>
+            <div class="panel-b">
+              <div class="warn"><svg class="i sm"><use href="#i-alert"/></svg><span>This cannot be undone. Once open, any wallet can deploy a collection and the gate cannot be closed again.</span></div>
+              <div class="checks">
+                <div class="ck no"><span class="m"><svg class="i sm"><use href="#i-clock"/></svg></span><span>Genesis mint complete &middot; <b>1,284 / 2,048</b></span></div>
+                <div class="ck ok"><span class="m"><svg class="i sm"><use href="#i-check"/></svg></span><span>Marketplace live with <b>211 sales</b></span></div>
+                <div class="ck ok"><span class="m"><svg class="i sm"><use href="#i-check"/></svg></span><span>Partner drops launched: <b>2</b></span></div>
+              </div>
+              <div class="field confirm-in">
+                <label>Type <span class="mono" style="color:var(--text)">OPEN LAUNCHPAD</span> to confirm</label>
+                <div class="input"><input placeholder="OPEN LAUNCHPAD"></div>
+              </div>
+              <button class="btn danger lg block is-disabled" style="margin-top:14px" disabled><svg class="i"><use href="#i-unlock"/></svg>Open launchpad</button>
+              <div class="hint" style="margin-top:8px;text-align:center">Enabled once the phrase matches. Recommended after Genesis sells out.</div>
+            </div>
+          </div>
+
+          <div class="panel rise" style="--i:8">
+            <div class="panel-h"><svg class="i faint"><use href="#i-key"/></svg><b>Admin handover</b><span class="grow"></span><span class="badge soon">Pending</span></div>
+            <div class="panel-b hand">
+              <div class="hstep done"><span class="n"><svg class="i sm"><use href="#i-check"/></svg></span><div><div class="t">Propose new admin</div><div class="d">Proposed <span class="mono" style="color:var(--text)">0xa9e4...07c1</span> &middot; 2h ago</div></div></div>
+              <div class="hstep wait"><span class="n">2</span><div><div class="t">New admin accepts</div><div class="d">The proposed wallet must connect and accept. Until then you stay admin.</div>
+                <div class="pending"><span class="spinner" style="border-top-color:var(--feet);border-color:rgba(255,154,60,0.25);border-top-color:var(--feet)"></span><span class="grow">Waiting for <span class="mono">0xa9e4...07c1</span></span><button class="btn ghost sm">Cancel</button></div>
+              </div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+<script src="frost.js"></script>
+<script>
+  QW.header('admin', { admin: true, avatar: 'qelvin' });
+  QW.footer();
+  const rows = [['0x8f21...c3d4', 'frostbyte.studio', 1, 'Nov 28'], ['0x2b9e...71a0', 'nunatak', 1, 'Nov 30'], ['0xd04c...9e55', 'krill.works', 0, 'Today'], ['0x6a13...0bf2', 'icecap', 0, 'Dec 2']];
+  document.getElementById('al').innerHTML = rows.map(r => `<tr><td><span class="addr">${r[0]}</span></td><td style="text-align:left">${r[1]}</td><td>${r[2] ? r[2] : '<span class="faint">0</span>'}</td><td class="faint">${r[3]}</td><td><button class="btn ghost sm" style="color:var(--danger)">Remove</button></td></tr>`).join('');
+  QW.tick();
+</script>
+</body>
+</html>

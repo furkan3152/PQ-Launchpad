@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Genesis #1203 - Item (Frost Glass mockup)</title>
+<link rel="stylesheet" href="frost.css">
+<style>
+  .crumbs { display: flex; gap: 8px; align-items: center; color: var(--text-3); font-size: var(--fs-13); margin: 24px 0 20px; }
+  .crumbs a:hover { color: var(--text); }
+  .layout { display: grid; grid-template-columns: minmax(0, 560px) minmax(0, 1fr); gap: 40px; align-items: start; }
+  .art { position: sticky; top: calc(var(--header-h) + 24px); }
+  .frame { position: relative; border-radius: 24px; overflow: hidden; border: 1px solid var(--line-2); box-shadow: var(--e-3); aspect-ratio: 1; background: var(--bg-2); }
+  .frame img { width: 100%; height: 100%; display: block; image-rendering: pixelated; transition: transform 1.2s var(--ease-out); }
+  .frame:hover img { transform: scale(1.03); }
+  .frame .tl { position: absolute; top: 14px; left: 14px; display: flex; gap: 8px; }
+  .frame .tr { position: absolute; top: 14px; right: 14px; display: flex; gap: 8px; }
+  .frame .icon-btn { background: rgba(6,9,20,0.65); backdrop-filter: blur(8px); border-color: var(--line-2); }
+  .frame .rank { font-size: 9px; padding: 7px 8px 6px; }
+  .frame .glint { position: absolute; inset: 0; background: linear-gradient(115deg, transparent 35%, rgba(255,255,255,0.10) 48%, transparent 60%); transform: translateX(-100%); animation: glint 5s var(--ease-in-out) infinite 1s; pointer-events: none; }
+  @keyframes glint { 0% { transform: translateX(-100%); } 30%, 100% { transform: translateX(100%); } }
+  .dets { margin-top: 16px; }
+  .dets .r { display: flex; justify-content: space-between; padding: 9px 0; font-size: var(--fs-14); color: var(--text-2); border-top: 1px solid var(--line); }
+  .dets .r:first-child { border-top: 0; }
+  .dets .r b { color: var(--text); font-weight: 600; display: flex; gap: 6px; align-items: center; }
+  .dets .r b a { color: var(--ice); }
+
+  .info { display: flex; flex-direction: column; gap: 20px; }
+  .coll { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--ice); }
+  .coll img { width: 24px; height: 24px; border-radius: 6px; image-rendering: pixelated; }
+  .ttl { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .owner { display: flex; gap: 20px; align-items: center; color: var(--text-2); font-size: var(--fs-14); flex-wrap: wrap; }
+  .owner .who { display: flex; align-items: center; gap: 8px; }
+  .owner .who img { width: 24px; height: 24px; border-radius: 50%; image-rendering: pixelated; background: var(--bg-3); }
+  .owner b { color: var(--text); font-weight: 600; }
+
+  .buy .panel-b { display: flex; flex-direction: column; gap: 16px; }
+  .buy .now { display: flex; align-items: baseline; gap: 10px; }
+  .buy .now b { font-size: 34px; font-weight: 700; letter-spacing: -0.02em; font-family: var(--font-display); }
+  .buy .now span { font-size: var(--fs-16); color: var(--text-2); font-weight: 600; }
+  .buy .acts { display: flex; gap: 10px; }
+  .buy .acts .btn { flex: 1; }
+  .buy .sub { display: flex; gap: 20px; font-size: var(--fs-13); color: var(--text-3); }
+  .buy .sub b { color: var(--text-2); font-weight: 600; }
+  .buy .vault { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: var(--r-md); background: var(--aurora-wash); border: 1px solid rgba(56,242,192,0.18); font-size: var(--fs-13); color: var(--text-2); }
+  .buy .vault svg { color: var(--aurora); }
+
+  .traits { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+  @media (max-width: 1300px) { .traits { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  .trait { padding: 12px 14px; border-radius: var(--r-md); background: rgba(255,255,255,0.03); border: 1px solid var(--line); transition: border-color var(--dur-2), background var(--dur-2), transform var(--dur-2) var(--ease-out); cursor: pointer; }
+  .trait:hover { border-color: rgba(140,207,255,0.35); background: var(--ice-wash); transform: translateY(-2px); }
+  .trait .k { font-size: var(--fs-12); color: var(--text-3); font-weight: 500; }
+  .trait .v { font-weight: 600; margin-top: 2px; }
+  .trait .p { display: flex; justify-content: space-between; gap: 4px; margin-top: 8px; font-size: 11.5px; white-space: nowrap; color: var(--text-2); }
+  .trait .p .rare { color: var(--scarf); font-weight: 600; }
+  .trait .meter { height: 3px; border-radius: 3px; background: rgba(255,255,255,0.07); margin-top: 6px; overflow: hidden; }
+  .trait .meter i { display: block; height: 100%; background: var(--ice-2); border-radius: 3px; }
+  .trait.rare .meter i { background: var(--scarf); }
+
+  .evt { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+  .evt .e { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; background: rgba(255,255,255,0.05); color: var(--text-2); }
+  .addr { font-family: var(--font-mono); font-size: 12.5px; color: var(--ice); font-weight: 500; }
+  .tbl.act td { padding-top: 12px; padding-bottom: 12px; font-weight: 500; }
+
+  .more { display: grid; grid-template-columns: repeat(6, 1fr); gap: 14px; }
+  .preview-as { position: fixed; top: 76px; right: 24px; z-index: 40; }
+
+  /* buy modal */
+  .bm-item { display: flex; gap: 14px; align-items: center; padding: 12px; border-radius: var(--r-md); background: rgba(6,9,20,0.45); border: 1px solid var(--line); }
+  .bm-item img { width: 64px; height: 64px; border-radius: 10px; image-rendering: pixelated; }
+  .bm-item .n { font-weight: 700; }
+  .bm-item .c { font-size: var(--fs-13); color: var(--text-2); display: flex; gap: 6px; align-items: center; }
+  .bm-item .pr { margin-left: auto; text-align: right; font-weight: 700; }
+  .bm-item .pr span { display: block; font-size: var(--fs-12); color: var(--text-3); font-weight: 500; }
+  .steps { display: flex; flex-direction: column; gap: 10px; }
+  .step { display: flex; gap: 12px; align-items: center; font-size: var(--fs-14); color: var(--text-2); }
+  .step .n { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; border: 1px solid var(--line-3); color: var(--text-2); flex: none; }
+  .step.on { color: var(--text); }
+  .step.on .n { background: var(--ice); border-color: var(--ice); color: var(--text-inv); }
+  .quick { display: flex; gap: 8px; }
+  .quick button { height: 30px; padding: 0 10px; border-radius: var(--r-sm); border: 1px solid var(--line-2); background: rgba(255,255,255,0.04); color: var(--text-2); font-size: var(--fs-12); font-weight: 600; cursor: pointer; }
+  .quick button.on { color: var(--text); border-color: rgba(140,207,255,0.5); background: var(--ice-wash); }
+  .note { font-size: var(--fs-12); color: var(--text-3); display: flex; gap: 8px; align-items: flex-start; }
+  .note svg { color: var(--aurora); margin-top: 1px; }
+
+  @media (max-width: 1100px) { .layout { grid-template-columns: 1fr; } .art { position: static; } .more { grid-template-columns: repeat(3, 1fr); } }
+  @media (max-width: 640px) { .traits { grid-template-columns: repeat(2, 1fr); } .more { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body data-modal="" data-as="visitor">
+<main class="wrap">
+  <div class="crumbs"><a href="home.html">Explore</a><svg class="i sm"><use href="#i-right"/></svg><a href="collection.html">Qwaddle Genesis</a><svg class="i sm"><use href="#i-right"/></svg><span style="color:var(--text-2)">#1203</span></div>
+  <div class="layout">
+    <div class="art rise">
+      <div class="frame">
+        <img id="art" src="assets/g/f4.png" alt="Genesis #1203">
+        <div class="glint"></div>
+        <div class="tl"><span class="rank top">Rank #77</span></div>
+        <div class="tr"><button class="icon-btn" aria-label="Favorite"><svg class="i"><use href="#i-heart"/></svg></button><button class="icon-btn" aria-label="Open full size"><svg class="i"><use href="#i-ext"/></svg></button></div>
+      </div>
+      <div class="panel dets">
+        <div class="panel-h"><svg class="i faint"><use href="#i-layers"/></svg><b>Details</b></div>
+        <div class="panel-b" style="padding-top:8px;padding-bottom:8px">
+          <div class="r"><span>Contract</span><b><a class="mono" href="#">0x7a3e...c91f</a><svg class="i sm faint"><use href="#i-copy"/></svg></b></div>
+          <div class="r"><span>Token ID</span><b>1203</b></div>
+          <div class="r"><span>Token standard</span><b>ERC-721</b></div>
+          <div class="r"><span>Chain</span><b>Robinhood Chain testnet</b></div>
+          <div class="r"><span>Metadata</span><b><span class="badge ice">On-chain</span> 32&times;32, 10 layers</b></div>
+          <div class="r"><span>Custody</span><b><svg class="i sm" style="color:var(--aurora)"><use href="#i-vault"/></svg>Qwaddle vault (LMS)</b></div>
+          <div class="r"><span>Creator earnings</span><b>5%</b></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="info">
+      <div class="rise" style="--i:1">
+        <div class="row" style="justify-content:space-between">
+          <a class="coll" href="collection.html"><img src="assets/g/qelvin.png" alt="">Qwaddle Genesis<svg class="verified"><use href="#seal-official"/></svg></a>
+          <div class="row" style="gap:8px"><button class="icon-btn" aria-label="Refresh"><svg class="i"><use href="#i-refresh"/></svg></button><button class="icon-btn" aria-label="Share"><svg class="i"><use href="#i-share"/></svg></button><button class="icon-btn" aria-label="More"><svg class="i"><use href="#i-more"/></svg></button></div>
+        </div>
+        <h1 class="h-lg" style="margin-top:10px">Genesis #1203</h1>
+        <div class="owner" style="margin-top:12px">
+          <span class="who"><img id="ownerAv" src="assets/g/23.png" alt="">Owned by <b id="ownerName">0x9b1d...44a0</b></span>
+          <span class="row" style="gap:6px"><svg class="i sm"><use href="#i-eye"/></svg>214 views</span>
+          <span class="row" style="gap:6px"><svg class="i sm"><use href="#i-heart"/></svg>18 favorites</span>
+        </div>
+      </div>
+
+      <div class="panel buy rise" style="--i:2" id="buyPanel"></div>
+
+      <div class="panel rise" style="--i:3">
+        <div class="panel-h"><svg class="i faint"><use href="#i-tag"/></svg><b>Traits</b><span class="faint" style="font-size:13px">10</span><span class="grow"></span><span class="badge" style="font-variant-numeric:tabular-nums">Rarity rank <b style="color:var(--gold);margin-left:4px">#77</b>&nbsp;of 2,048</span></div>
+        <div class="panel-b"><div class="traits" id="traits"></div></div>
+      </div>
+
+      <div class="panel rise" style="--i:4">
+        <div class="panel-h"><svg class="i faint"><use href="#i-activity"/></svg><b>Activity</b><span class="grow"></span><div class="seg"><button class="on">All</button><button>Sales</button><button>Listings</button><button>Transfers</button></div></div>
+        <div class="panel-b" style="padding-top:12px">
+          <table class="tbl act lined">
+            <thead><tr><th>Event</th><th>Price</th><th style="text-align:left">From</th><th style="text-align:left">To</th><th>Time</th></tr></thead>
+            <tbody id="act"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <section class="sec">
+    <div class="sec-h"><div class="ttl"><span class="kicker violet">Qwaddle Genesis</span><h2 class="h-md">More from this collection</h2></div><a class="btn secondary sm" href="collection.html">View collection <svg class="i sm"><use href="#i-arrow"/></svg></a></div>
+    <div class="more" id="more"></div>
+  </section>
+</main>
+
+<div class="preview-as seg" id="pv"><span class="faint" style="font-size:12px;padding:0 8px 0 6px;align-self:center">Preview as</span><button data-as="visitor">Visitor view</button><button data-as="owner">Owner view</button></div>
+<div id="modalRoot"></div>
+
+<script src="assets/genesis-filtered.js"></script>
+<script src="frost.js"></script>
+<script>
+  const q = new URLSearchParams(location.search);
+  const B = document.body;
+  if (q.get('modal')) B.dataset.modal = q.get('modal');
+  if (q.get('as')) B.dataset.as = q.get('as');
+  if (B.dataset.modal === 'list') B.dataset.as = 'owner';
+  const owner = B.dataset.as === 'owner';
+  const listed = !(owner && B.dataset.modal === 'list');
+  QW.header('explore', { avatar: '7' });
+  QW.footer();
+  const tok = window.FILTERED[3];
+  const pct = { 'Aurora Night': 9.4, 'Under the Ice': 5.0 };
+
+  if (owner) { document.getElementById('ownerName').textContent = 'you'; document.getElementById('ownerAv').src = QW.G + '7.png'; }
+  document.querySelectorAll('#pv button').forEach(b => { if (b.dataset.as === B.dataset.as) b.classList.add('on'); b.onclick = () => { location.search = '?as=' + b.dataset.as; }; });
+
+  const vaultNote = `<div class="vault"><svg class="i"><use href="#i-shield"/></svg><span>${owner ? 'Held in your vault. Listing and transfers need your vault signature and your wallet.' : 'Bought items go straight into your vault. Only your wallet plus your vault key can move them.'}</span></div>`;
+  document.getElementById('buyPanel').innerHTML = `
+    <div class="panel-h"><svg class="i faint"><use href="#i-clock"/></svg><span class="muted" style="font-size:14px">${!listed ? 'Not listed' : owner ? 'Your listing' : 'Listed'}${listed ? ' &middot; no expiry' : ''}</span><span class="grow"></span><span class="badge ${listed ? 'ice' : ''}">${listed ? 'Fixed price' : 'In your vault'}</span></div>
+    <div class="panel-b">
+      ${listed ? `<div><div class="label">Current price</div><div class="now"><b class="num" data-count="0.014" data-dec="3">0.014</b><span>ETH</span></div></div>` : `<div><div class="label">Collection floor</div><div class="now"><b class="num">0.011</b><span>ETH</span></div></div>`}
+      <div class="acts">${!listed
+        ? `<button class="btn primary lg" id="openList">${QW.i('tag')} List for sale</button><button class="btn secondary lg">${QW.i('swap')} Transfer</button>`
+        : owner
+        ? `<button class="btn primary lg" id="openList">${QW.i('tag')} Edit price</button><button class="btn danger-ghost lg">Cancel listing</button>`
+        : `<button class="btn primary lg" id="openBuy">Buy now</button><button class="btn secondary lg">${QW.i('cart')} Add to cart</button>`}</div>
+      <div class="sub"><span>Floor <b>0.011 ETH</b></span><span>Last sale <b>0.011 ETH</b></span><span>Top trait <b>Under the Ice</b></span></div>
+      ${vaultNote}
+    </div>`;
+
+  const order = ['Background', 'Body', 'Headwear', 'Eyes', 'Beak', 'Neck', 'Belly', 'Charm', 'Held Item', 'Feet'];
+  const pcts = [9.4, 16.0, 8.0, 28.1, 42.0, 13.0, 40.0, 9.9, 7.9, 42.0];
+  document.getElementById('traits').innerHTML = order.map((k, i) => {
+    const v = tok.traits[k]; const p = (k === 'Background' ? pct[v] : pcts[i]); const rare = p < 9;
+    return `<div class="trait ${rare ? 'rare' : ''}"><div class="k">${k}</div><div class="v">${v}</div><div class="p"><span>${p.toFixed(1)}% have this</span>${rare ? '<span class="rare">Rare</span>' : ''}</div><div class="meter"><i style="width:${Math.min(100, p * 2)}%"></i></div></div>`;
+  }).join('');
+
+  const ev = [
+    listed ? ['tag', 'Listed', '0.014 ETH', '0x9b1d...44a0', '', '2h ago'] : ['x', 'Cancelled', '0.014 ETH', '0x9b1d...44a0', '', '1h ago'],
+    ['cart', 'Sale', '0.011 ETH', '0x41ce...07b2', '0x9b1d...44a0', '3d ago'],
+    ['tag', 'Listed', '0.011 ETH', '0x41ce...07b2', '', '4d ago'],
+    ['swap', 'Transfer', '', '0x41ce...07b2', '0x41ce...9d10', '6d ago'],
+    ['sparkle', 'Minted', '0.010 ETH', 'Genesis mint', '0x41ce...07b2', '9d ago'],
+  ];
+  document.getElementById('act').innerHTML = ev.map(e => `<tr><td><span class="evt"><span class="e">${QW.i(e[0], 'sm')}</span>${e[1]}</span></td><td>${e[2] || '<span class="faint">-</span>'}</td><td style="text-align:left"><span class="addr">${e[3]}</span></td><td style="text-align:left">${e[4] ? `<span class="addr">${e[4]}</span>` : '<span class="faint">-</span>'}</td><td class="faint">${e[5]}<a href="#" style="margin-left:8px;vertical-align:-3px">${QW.i('ext', 'sm')}</a></td></tr>`).join('');
+
+  document.getElementById('more').innerHTML = [5, 9, 11, 2, 13, 7].map((f, i) => `
+    <a class="card rise" style="--i:${i}" href="item.html"><div class="media"><img src="${QW.G}f${f}.png" alt=""><span class="rank">#${[160, 122, 7, 12, 34, 9][i]}</span><div class="qb"><button>Buy now</button><button class="cart">${QW.i('cart', 'sm')}</button></div></div>
+    <div class="meta"><div class="nm">Genesis #${[66, 955, 18, 87, 1046, 731][i]}</div><div class="pr">${(0.012 + i * 0.002).toFixed(3)} ETH</div></div></a>`).join('');
+
+  /* ---------- modals ---------- */
+  const thumb = `<div class="bm-item"><img src="assets/g/f4.png" alt=""><div><div class="n">Genesis #1203</div><div class="c">Qwaddle Genesis <svg class="verified" style="width:14px;height:14px"><use href="#seal-official"/></svg></div></div>`;
+  const modals = {
+    buy: `<div class="scrim"><div class="modal" role="dialog" aria-labelledby="mt">
+      <div class="modal-h"><h3 class="h-sm" id="mt">Complete purchase</h3><button class="icon-btn" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+      <div class="modal-b">
+        ${thumb}<div class="pr">0.014 ETH<span>Rank #77</span></div></div>
+        <div class="feelist">
+          <div class="r"><span>Item price</span><b>0.014 ETH</b></div>
+          <div class="r"><span>Network fee (est.)</span><b>&lt; 0.0001 ETH</b></div>
+          <div class="r"><span>Delivered to</span><b class="row" style="gap:6px"><svg class="i sm" style="color:var(--aurora)"><use href="#i-vault"/></svg>Your vault &middot; account 12</b></div>
+          <div class="r total"><span>You pay</span><b>0.0141 ETH</b></div>
+        </div>
+        <div class="steps">
+          <div class="step on"><span class="n">1</span>Confirm the payment in your wallet</div>
+          <div class="step"><span class="n">2</span>Item lands in your vault after 1 confirmation</div>
+        </div>
+      </div>
+      <div class="modal-f"><button class="btn secondary lg" data-close>Cancel</button><button class="btn primary lg">Confirm purchase</button></div>
+    </div></div>`,
+    list: `<div class="scrim"><div class="modal" role="dialog" aria-labelledby="mt">
+      <div class="modal-h"><h3 class="h-sm" id="mt">List for sale</h3><button class="icon-btn" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+      <div class="modal-b">
+        ${thumb}<div class="pr">Floor 0.011 ETH<span>Last sale 0.011 ETH</span></div></div>
+        <div class="field">
+          <label for="lp">Price</label>
+          <div class="input focus" style="height:52px"><input id="lp" value="0.0150"><span class="suffix">ETH</span></div>
+          <div class="row" style="justify-content:space-between;margin-top:4px">
+            <div class="quick"><button>Floor</button><button class="on">+ 35%</button><button>Last sale</button></div>
+            <span class="hint"><span class="up">36% above floor</span></span>
+          </div>
+        </div>
+        <div class="feelist">
+          <div class="r"><span>Listing price</span><b>0.0150 ETH</b></div>
+          <div class="r"><span>Marketplace fee (1%)</span><b>- 0.00015 ETH</b></div>
+          <div class="r"><span>Creator earnings (5%)</span><b>- 0.00075 ETH</b></div>
+          <div class="r total"><span>You receive</span><b>0.0141 ETH</b></div>
+        </div>
+        <div class="note"><svg class="i sm"><use href="#i-shield"/></svg><span>Your penguin stays in your vault until it sells. You sign the listing with your vault key and your wallet; you can cancel any time.</span></div>
+      </div>
+      <div class="modal-f"><button class="btn secondary lg" data-close>Cancel</button><button class="btn primary lg">Review and sign</button></div>
+    </div></div>`
+  };
+  const root = document.getElementById('modalRoot');
+  function open(k) { root.innerHTML = modals[k]; root.querySelectorAll('[data-close]').forEach(b => b.onclick = () => root.innerHTML = ''); }
+  if (B.dataset.modal) open(B.dataset.modal);
+  const ob = document.getElementById('openBuy'); if (ob) ob.onclick = () => open('buy');
+  const ol = document.getElementById('openList'); if (ol) ol.onclick = () => open('list');
+  QW.tick();
+</script>
+</body>
+</html>

@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qwaddle Genesis — Qwaddle</title>
+<link rel="stylesheet" href="pixel-pro.css">
+<script src="assets/data.js"></script>
+<script src="mock.js"></script>
+<style>
+  .banner { height: 240px; background: url(../../../../app/public/hero.png) center 36% / cover no-repeat; image-rendering: pixelated; position: relative; }
+  .banner::after { content: ""; position: absolute; inset: 0; background: linear-gradient(0deg, var(--c-bg) 0%, rgba(10,15,31,0) 60%); }
+  .chead { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 40px; margin-top: -72px; position: relative; z-index: 2; }
+  .avatar { width: 128px; height: 128px; padding: 6px; background: var(--c-surface-1); box-shadow: var(--pixel-border), var(--elev-1); --pb: var(--c-scarf); margin: 2px; }
+  .avatar img { width: 100%; height: 100%; image-rendering: pixelated; display: block; }
+  .title-row { display: flex; align-items: center; gap: 14px; margin-top: 20px; }
+  .title-row h1 { font: 700 44px/1 var(--f-display); }
+  .title-row .verified { width: 24px; height: 24px; }
+  .by { margin-top: 10px; color: var(--c-text-2); display: flex; gap: 18px; font: var(--t-body); }
+  .by b { color: var(--c-text); font-weight: 600; }
+  .desc { margin: 14px 0 0; max-width: 620px; color: var(--c-text-2); font: var(--t-body); }
+  .desc a { color: var(--c-ice); font-weight: 600; }
+  .stats { display: flex; gap: 40px; margin-top: 24px; }
+  .stats .stat .v small { font: 500 13px var(--f-data); color: var(--c-text-3); margin-left: 2px; }
+
+  .mintpanel { align-self: end; padding: 20px; }
+  .mintpanel .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+  .mintpanel .price { font: 600 28px/1 var(--f-data); }
+  .mintpanel .price small { font: 500 14px var(--f-data); color: var(--c-text-3); }
+  .mintpanel .row { display: flex; justify-content: space-between; font: var(--t-body-s); color: var(--c-text-2); margin-top: 4px; }
+  .mintpanel .row b { font: 600 13px var(--f-data); color: var(--c-text); }
+  .mintpanel .progress { margin: 10px 2px 16px; }
+  .mintpanel .act { display: flex; gap: 10px; }
+  .mintpanel .act .btn.primary { flex: 1; }
+  .phases { display: flex; gap: 4px; margin-top: 12px; }
+  .phases span { flex: 1; padding: 8px 10px; background: var(--c-surface-2); font: 500 12px/1.3 var(--f-body); color: var(--c-text-3); }
+  .phases span b { display: block; color: var(--c-text-2); font-weight: 600; }
+  .phases span.on { background: rgba(63,240,180,.1); box-shadow: inset 0 -4px 0 var(--c-aurora); }
+  .phases span.on b { color: var(--c-aurora); }
+
+  .ctabs { margin-top: 36px; }
+  .toolbar { display: flex; gap: 12px; align-items: center; padding: 16px 0; position: sticky; top: var(--header-h); z-index: 10; background: var(--c-bg); }
+  .toolbar .input { flex: 1; height: 40px; margin: 2px; }
+  .toolbar .live-count { font: 500 13px var(--f-body); color: var(--c-text-2); display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .toolbar .live-count::before { content: ""; width: 8px; height: 8px; background: var(--c-aurora); animation: px-blink 1.2s var(--e-step-2) infinite; }
+  .density { display: flex; margin: 2px; background: var(--c-surface-1); box-shadow: var(--pixel-border); }
+  .density button { width: 40px; height: 40px; display: grid; place-items: center; color: var(--c-text-3); }
+  .density button.on { background: var(--c-surface-3); color: var(--c-text); }
+  .btn.filter-on { --pb: var(--c-ice); color: var(--c-ice); }
+
+  .body { display: grid; grid-template-columns: 272px minmax(0, 1fr); gap: 28px; align-items: start; }
+  .side { position: sticky; top: calc(var(--header-h) + 76px); }
+  .fsec { border-bottom: 2px solid var(--c-line); }
+  .fsec > summary { list-style: none; display: flex; justify-content: space-between; align-items: center; padding: 16px 2px; font: 600 15px var(--f-body); cursor: pointer; }
+  .fsec > summary::-webkit-details-marker { display: none; }
+  .fsec > summary .r { display: flex; gap: 10px; align-items: center; color: var(--c-text-3); font: 500 12px var(--f-data); }
+  .fsec[open] > summary .chev { transform: rotate(180deg); }
+  .fsec .inner { padding: 0 2px 16px; display: flex; flex-direction: column; gap: 6px; }
+  .opt { display: flex; align-items: center; gap: 10px; padding: 6px 6px; font: 500 14px var(--f-body); color: var(--c-text-2); }
+  .opt:hover { background: var(--c-surface-1); color: var(--c-text); }
+  .opt.on { color: var(--c-text); }
+  .opt .c { margin-left: auto; font: 500 12px var(--f-data); color: var(--c-text-3); }
+  .opt .pct { font: 500 11px var(--f-data); color: var(--c-text-3); width: 40px; text-align: right; }
+  .pill-row { display: flex; gap: 8px; }
+  .pill { flex: 1; height: 36px; display: grid; place-items: center; font: 600 13px var(--f-body); background: var(--c-surface-1); box-shadow: var(--pixel-border); margin: 2px; color: var(--c-text-2); }
+  .pill.on { background: var(--c-ice); color: var(--c-on-ice); --pb: var(--c-ice); }
+  .range { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); gap: 8px; align-items: center; }
+  .range .input { height: 38px; min-width: 0; }
+  .trait-search { height: 36px !important; margin-bottom: 4px !important; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 16px; }
+  .chip { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 6px 0 10px; background: var(--c-surface-2); box-shadow: var(--pixel-border); margin: 2px; font: 500 13px var(--f-body); }
+  .chip em { font-style: normal; color: var(--c-text-3); }
+  .chip .x { width: 22px; height: 22px; }
+  .chip .x::before { width: 8px; height: 8px; }
+  .clear { font: 600 13px var(--f-body); color: var(--c-ice); margin-left: 4px; }
+
+  .grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; }
+  .grid .skel-card { margin: 2px; }
+  .grid .skel-card .a { aspect-ratio: 1; }
+  .grid .skel-card .l1 { height: 14px; width: 60%; margin: 12px 12px 0; }
+  .grid .skel-card .l2 { height: 14px; width: 40%; margin: 10px 12px 14px; }
+
+  @media (max-width: 1180px) { .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } .chead { grid-template-columns: 1fr; } }
+  @media (max-width: 900px) {
+    .banner { height: 140px; }
+    .chead { margin-top: -48px; }
+    .avatar { width: 88px; height: 88px; }
+    .title-row h1 { font-size: 30px; }
+    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    .body { grid-template-columns: 1fr; }
+    .side { display: none; }  /* opens as a bottom sheet */
+    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .toolbar .live-count, .density { display: none; }
+  }
+</style>
+</head>
+<body>
+<div data-header="Explore"></div>
+<div class="banner"></div>
+
+<main class="container">
+  <div class="chead">
+    <div>
+      <div class="avatar"><img src="../../../../app/public/qwaddle-mark.png" alt=""></div>
+      <div class="title-row"><h1>Qwaddle Genesis</h1><span class="verified" title="Official"></span><span class="badge official">Official</span></div>
+      <div class="by"><span>By <b>Qwaddle Treasury</b></span><span>Chain <b>Robinhood Chain</b></span><span>Royalty <b class="num">5%</b></span><span>Created <b>Dec 2026</b></span></div>
+      <p class="desc">Qelvin's extended family. 32×32 Antarctic penguins whose pixels and traits live in the contract itself, rendered on-chain, held in an LMS-signed vault. <a href="#">More</a></p>
+      <div class="stats">
+        <div class="stat"><div class="v">0.048 <small>ETH</small></div><div class="l">Floor price</div></div>
+        <div class="stat"><div class="v">18.62 <small>ETH</small></div><div class="l">Total volume</div></div>
+        <div class="stat"><div class="v">0.051 <small>ETH</small></div><div class="l">Top offer</div></div>
+        <div class="stat"><div class="v">7.2%</div><div class="l">Listed</div></div>
+        <div class="stat"><div class="v">1,021</div><div class="l">Owners (79.5%)</div></div>
+        <div class="stat"><div class="v">1,284</div><div class="l">Items</div></div>
+      </div>
+    </div>
+
+    <aside class="panel raised mintpanel">
+      <div class="top"><span class="badge live">Public mint live</span><span class="faint num" style="font-size:12px">Ends in 2d 14h 06m</span></div>
+      <div class="price">0.020 <small>ETH</small></div>
+      <div class="progress"><i style="width:42.8%"></i></div>
+      <div class="row"><span>Minted</span><b>1,284 / 3,000 · 42.8%</b></div>
+      <div class="row" style="margin-bottom:14px"><span>Your mints</span><b>1 / 5</b></div>
+      <div class="act"><div class="qty" style="display:flex;align-items:center;height:40px;margin:2px 2px 6px;background:var(--c-surface-2);box-shadow:var(--pixel-border)"><button style="width:36px;height:100%">−</button><span class="num" style="width:24px;text-align:center">1</span><button style="width:36px;height:100%">+</button></div><button class="btn primary">Mint · 0.020 ETH</button></div>
+      <div class="phases"><span><b>Allowlist</b>Ended</span><span class="on"><b>Public</b>Live now</span><span><b>Launchpad</b>Opens after</span></div>
+    </aside>
+  </div>
+
+  <div class="tabs ctabs"><a class="on" href="#">Items<span class="count">1,284</span></a><a href="#">Activity</a><a href="#">Traits</a><a href="#">About</a></div>
+
+  <div class="toolbar">
+    <button class="btn filter-on" style="margin:2px"><i data-i="filter" data-s="12"></i>Filters<span class="kbd">3</span></button>
+    <span class="live-count">Live · 92 listed</span>
+    <label class="input"><i data-i="search" data-s="14" data-c="var(--c-text-3)"></i><input placeholder="Search by token id, e.g. 1042"></label>
+    <span class="select" style="width:220px">Price: low to high <span class="chev"></span></span>
+    <div class="density"><button class="on" title="Large grid"><i data-i="grid" data-s="14"></i></button><button title="Dense grid"><i data-i="dense" data-s="14"></i></button></div>
+  </div>
+
+  <div class="body">
+    <aside class="side">
+      <details class="fsec" open><summary>Status <span class="r"><span class="chev"></span></span></summary>
+        <div class="inner"><div class="pill-row"><span class="pill">All</span><span class="pill on">Buy now</span></div></div></details>
+      <details class="fsec" open><summary>Price <span class="r">ETH <span class="chev"></span></span></summary>
+        <div class="inner"><div class="range"><label class="input"><input class="num" value="0.04"></label><span class="faint">to</span><label class="input"><input class="num" placeholder="Max"></label></div>
+        <button class="btn sm block" style="margin-top:8px">Apply</button></div></details>
+      <div id="traits"></div>
+    </aside>
+
+    <section>
+      <div class="chips"><span class="chip"><em>Status:</em> Buy now <button class="x"></button></span><span class="chip"><em>Price:</em> ≥ 0.04 <button class="x"></button></span><span class="chip"><em>Background:</em> Aurora Night <button class="x"></button></span><a class="clear" href="#">Clear all</a></div>
+      <div class="grid" id="grid"></div>
+    </section>
+  </div>
+</main>
+<div data-footer></div>
+<span class="mock-note">Mockup · sample data</span>
+
+<script>
+  const minted = 1284, slug = s => s;
+  const open = "Background";
+  document.getElementById("traits").innerHTML = Object.entries(TRAITS).map(([cat, ts]) => {
+    const tot = ts.reduce((a, t) => a + t[1], 0);
+    const inner = cat === open ? `<div class="inner"><label class="input trait-search"><i data-i="search" data-s="12" data-c="var(--c-text-3)"></i><input placeholder="Search ${cat.toLowerCase()}"></label>` +
+      ts.slice(0, 7).map(([n, w], i) => `<label class="opt ${n === "Aurora Night" ? "on" : ""}"><span class="checkbox ${n === "Aurora Night" ? "on" : ""}"></span>${n}<span class="c">${Math.round(w / tot * minted)}</span><span class="pct">${(w / tot * 100).toFixed(1)}%</span></label>`).join("") +
+      `<a class="clear" href="#" style="margin:4px 0 0 6px">Show ${ts.length - 7} more</a></div>` : "";
+    return `<details class="fsec" ${cat === open ? "open" : ""}><summary>${cat} <span class="r">${ts.length} <span class="chev"></span></span></summary>${inner}</details>`;
+  }).join("");
+  const list = GEN.filter(t => t.listed).sort((a, b) => a.price - b.price).filter(t => t.price >= .04);
+  document.getElementById("grid").innerHTML = list.slice(0, 20).map((t, i) => card(t, { hover: i === 6 })).join("") +
+    Array.from({ length: 5 }, () => `<div class="skel-card panel"><div class="a skel"></div><div class="l1 skel"></div><div class="l2 skel"></div></div>`).join("");
+</script>
+</body>
+</html>

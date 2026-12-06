@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qwaddle - Create (Studio closed) (Frost Glass mockup)</title>
+<link rel="stylesheet" href="frost.css">
+<style>
+  .stage { position: relative; min-height: 760px; margin-top: 28px; border-radius: 28px; overflow: hidden; border: 1px solid var(--line); }
+  /* ghost of the real Studio behind the gate */
+  .ghost { position: absolute; inset: 0; display: grid; grid-template-columns: 260px 1fr 300px; gap: 16px; padding: 20px; filter: blur(3px) saturate(0.85); opacity: 0.8; pointer-events: none; }
+  .ghost .col { border-radius: 16px; background: var(--bg-2); border: 1px solid var(--line); padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+  .ghost .ln { height: 12px; border-radius: 6px; background: rgba(255,255,255,0.08); }
+  .ghost .lyr { height: 40px; border-radius: 10px; background: rgba(255,255,255,0.05); display: flex; align-items: center; gap: 10px; padding: 0 10px; }
+  .ghost .lyr img { width: 26px; height: 26px; image-rendering: pixelated; border-radius: 5px; }
+  .ghost .canvas { border-radius: 16px; display: grid; place-items: center; background: repeating-conic-gradient(#121a33 0 25%, #0e152b 0 50%) 0 0 / 28px 28px; border: 1px solid var(--line); }
+  .ghost .canvas img { width: 70%; max-width: 420px; image-rendering: pixelated; }
+  .stage::after { content: ""; position: absolute; inset: 0; background: radial-gradient(55% 75% at 50% 50%, rgba(6,9,20,0.78), rgba(6,9,20,0.35) 100%), linear-gradient(180deg, rgba(124,77,255,0.10), transparent 40%); }
+
+  .gate { position: relative; z-index: 2; width: 680px; margin: 64px auto; padding: 40px 44px 36px; border-radius: 24px; text-align: center; }
+  .gate .q { width: 132px; height: 132px; margin: -8px auto 8px; image-rendering: pixelated; display: block; animation: bob 3.2s var(--ease-in-out) infinite; filter: drop-shadow(0 12px 24px rgba(41,199,255,0.25)); }
+  .gate h1 { margin: 16px auto 0; max-width: 540px; }
+  .gate .lead { margin: 14px auto 0; max-width: 520px; color: var(--text-2); font-size: var(--fs-15); }
+  .gprog { margin: 28px 0 8px; text-align: left; }
+  .gprog .row { justify-content: space-between; font-size: var(--fs-13); color: var(--text-2); margin-bottom: 10px; }
+  .gprog .row b { color: var(--text); font-size: var(--fs-16); }
+  .timeline { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 26px 0 28px; text-align: left; }
+  .tl { padding: 14px; border-radius: 14px; border: 1px solid var(--line); background: rgba(6,9,20,0.35); position: relative; }
+  .tl .n { font-family: var(--font-pixel); font-size: 8px; color: var(--text-3); letter-spacing: 0.06em; }
+  .tl .t { font-weight: 600; margin-top: 8px; font-size: var(--fs-14); }
+  .tl .d { font-size: var(--fs-12); color: var(--text-3); margin-top: 4px; }
+  .tl.now { border-color: rgba(56,242,192,0.35); background: var(--aurora-wash); }
+  .tl.now .n { color: var(--aurora); }
+  .tl .st { position: absolute; top: 12px; right: 12px; }
+  .gate .ctas { display: flex; gap: 10px; justify-content: center; }
+  .gate .foot { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 10px; justify-content: center; font-size: var(--fs-13); color: var(--text-2); text-align: left; }
+  .gate .foot .ki { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: var(--scarf-wash); color: var(--scarf); flex: none; }
+  .gate .foot a { color: var(--ice); font-weight: 600; }
+
+  .feats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+  .feat { padding: 22px; }
+  .feat .ic { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--ice-wash); color: var(--ice); margin-bottom: 14px; }
+  .feat:nth-child(2) .ic { background: var(--scarf-wash); color: var(--scarf); }
+  .feat:nth-child(3) .ic { background: var(--aurora-wash); color: var(--aurora); }
+  .feat p { margin: 6px 0 0; color: var(--text-2); font-size: var(--fs-14); }
+
+  @media (max-width: 760px) {
+    .gate { width: auto; margin: 24px 12px; padding: 28px 20px; }
+    .timeline, .feats { grid-template-columns: 1fr; }
+    .ghost { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <section class="stage">
+    <div class="ghost" aria-hidden="true">
+      <div class="col"><div class="ln" style="width:50%"></div><div id="lyrs" style="display:flex;flex-direction:column;gap:8px"></div></div>
+      <div class="canvas"><img src="assets/g/qelvin-char.png" alt=""></div>
+      <div class="col"><div class="ln" style="width:40%"></div><div class="ln"></div><div class="ln" style="width:80%"></div><div class="lyr"></div><div class="lyr"></div><div class="ln" style="width:60%;margin-top:16px"></div><div class="lyr"></div><div class="lyr"></div><div class="lyr" style="margin-top:auto;background:rgba(140,207,255,0.25)"></div></div>
+    </div>
+
+    <div class="gate panel glass rise">
+      <img class="q" src="../../../mascot/poses/qelvin-shield-512.png" alt="Qelvin">
+      <span class="kicker violet">Creator Studio</span>
+      <h1 class="h-lg">The launchpad opens after the Genesis mint</h1>
+      <p class="lead">We are minting our own collection first, so the marketplace, the vault and the fees are proven with real use before other projects launch here.</p>
+
+      <div class="gprog">
+        <div class="row"><span>Qwaddle Genesis progress</span><span><b data-count="1284">0</b> / 2,048 minted</span></div>
+        <div class="progress pixel"><i style="width:62.7%"></i></div>
+      </div>
+
+      <div class="timeline">
+        <div class="tl now"><span class="n">STEP 1</span><span class="badge live st">Now</span><div class="t">Genesis mint</div><div class="d">Official collection is minting</div></div>
+        <div class="tl"><span class="n">STEP 2</span><div class="t">Partner drops</div><div class="d">Allowlisted creators launch first</div></div>
+        <div class="tl"><span class="n">STEP 3</span><div class="t">Open to everyone</div><div class="d">Anyone can create a collection</div></div>
+      </div>
+
+      <div class="ctas">
+        <a class="btn primary lg" href="collection.html">Mint Genesis</a>
+        <a class="btn secondary lg" href="home.html">Browse the marketplace</a>
+      </div>
+      <div class="foot"><span class="ki"><svg class="i sm"><use href="#i-key"/></svg></span><span>On the creator allowlist? Connect the wallet you registered and the Studio unlocks. <a href="#">Apply for a partner drop</a></span></div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="sec-h"><div class="ttl"><span class="kicker">Coming to Studio</span><h2 class="h-md">What creators will be able to do</h2></div></div>
+    <div class="feats">
+      <div class="panel feat rise" style="--i:1"><div class="ic"><svg class="i"><use href="#i-pen"/></svg></div><div class="h-sm">Draw or upload layers</div><p>Build 32&times;32 trait layers in the pixel editor or import PNGs. Rarity weights preview live.</p></div>
+      <div class="panel feat rise" style="--i:2"><div class="ic"><svg class="i"><use href="#i-sliders"/></svg></div><div class="h-sm">Set supply, price, earnings</div><p>Choose max supply, mint price, per-wallet limit and creator earnings before you deploy.</p></div>
+      <div class="panel feat rise" style="--i:3"><div class="ic"><svg class="i"><use href="#i-vault"/></svg></div><div class="h-sm">Mint into vaults</div><p>Every token is minted into the holder's vault and trades on the Qwaddle marketplace from day one.</p></div>
+    </div>
+  </section>
+</main>
+<script src="frost.js"></script>
+<script>
+  QW.header('create');
+  QW.footer();
+  document.getElementById('lyrs').innerHTML = ['background/aurora-night', 'body/emperor', 'neck/quantum-scarf', 'eyes/bright', 'headwear/crystal-crest', 'charm/qubit-amulet', 'feet/orange'].map(l => `<div class="lyr"><img src="${QW.BR}genesis/layers/${l}.png" alt=""><div class="ln" style="flex:1"></div></div>`).join('');
+  QW.tick();
+</script>
+</body>
+</html>

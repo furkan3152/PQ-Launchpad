@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin (Aurora Light)</title>
+<link rel="stylesheet" href="aurora.css">
+<style>
+  .ph { display: flex; align-items: flex-end; justify-content: space-between; margin-top: 36px; }
+  .ph .sub { color: var(--ink-3); margin-top: 8px; font-size: 14px; display: flex; gap: 10px; align-items: center; }
+  .agrid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 24px; margin-top: 28px; align-items: start; }
+  .col { display: grid; gap: 24px; }
+  .panel { padding: 24px; }
+  .panel-h { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
+  .panel-h .h3 { display: flex; gap: 10px; align-items: center; }
+  .panel-h .ic { width: 36px; height: 36px; border-radius: 10px; background: var(--surface-2); display: grid; place-items: center; color: var(--ink-2); }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 20px; }
+  .kpi { padding: 14px; border-radius: var(--r-md); background: var(--surface-2); }
+  .kpi .v { font: 750 20px/1.1 var(--font-display); }
+  .kpi .k { font-size: 12px; color: var(--ink-3); margin-top: 4px; }
+  .gate-state { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .gs { padding: 14px; border-radius: var(--r-md); border: 1px solid var(--line); font-size: 13px; color: var(--ink-3); }
+  .gs b { display: block; font: 700 15px var(--font-display); color: var(--ink); margin: 6px 0 2px; }
+  .gs.on { border-color: var(--violet); background: var(--violet-wash); box-shadow: 0 0 0 3px var(--violet-wash); }
+  .gs.on .eyebrow { color: var(--violet-ink); }
+  .danger { margin-top: 20px; border-radius: var(--r-lg); border: 1.5px solid color-mix(in srgb, var(--neg) 40%, transparent); background: color-mix(in srgb, var(--neg) 4%, var(--surface)); padding: 20px; display: grid; gap: 14px; }
+  .danger h3 { margin: 0; display: flex; gap: 8px; align-items: center; color: var(--neg); font: 700 16px var(--font-display); }
+  .danger p { margin: 0; font-size: 14px; color: var(--ink-2); }
+  .danger ul { margin: 0; padding-left: 18px; font-size: 14px; color: var(--ink-2); display: grid; gap: 4px; }
+  .addrow { display: flex; gap: 10px; }
+  .addrow .input { font-family: var(--font-mono); font-size: 14px; }
+  .al { margin-top: 16px; }
+  .al .table td { text-align: left; }
+  .al .table td:last-child, .al .table th:last-child { text-align: right; }
+  .al .table th { text-align: left; }
+  .who { display: flex; gap: 10px; align-items: center; }
+  .who img { width: 32px; height: 32px; border-radius: 9px; image-rendering: pixelated; }
+  .steps2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 18px; }
+  .st { padding: 14px; border-radius: var(--r-md); background: var(--surface-2); font-size: 13px; color: var(--ink-3); }
+  .st b { display: block; color: var(--ink); font: 700 14px var(--font-display); margin-bottom: 4px; }
+  .st.done { background: var(--green-wash); }
+  .st.done b { color: var(--pos); }
+  .st.wait { box-shadow: inset 0 0 0 1.5px var(--feet); background: var(--feet-wash); }
+  .pending { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px; border-radius: var(--r-md); border: 1px dashed var(--line-strong); font-size: 14px; }
+  @media (max-width: 1100px) { .agrid { grid-template-columns: 1fr; } .kpis { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+<header data-hdr="admin" data-admin="1"></header>
+<main class="container page">
+  <div class="ph">
+    <div><div class="eyebrow">Admin · only visible to the admin wallet</div><h1 class="h1" style="font-size:40px;margin-top:10px">Launch control</h1><div class="sub"><span class="pq-dot">Admin</span>Signed in as <span class="addr" style="color:var(--ink)">0x3f2a…9c41</span></div></div>
+    <a class="btn btn-secondary" href="collection.html">${ext} View Genesis</a>
+  </div>
+
+  <section class="agrid">
+    <div class="col">
+      <div class="card panel">
+        <div class="panel-h"><h2 class="h3"><span class="ic">${bolt}</span>Genesis mint</h2><span class="badge badge-live">Public phase live</span></div>
+        <div class="progress"><i style="width:68%"></i></div>
+        <div class="progress-meta"><span><b>1,393</b> / 2,048 minted</span><b>68%</b></div>
+        <div class="kpis">
+          <div class="kpi"><div class="v">13.93 ETH</div><div class="k">Mint proceeds</div></div>
+          <div class="kpi"><div class="v">812</div><div class="k">Holders</div></div>
+          <div class="kpi"><div class="v">655</div><div class="k">Left to mint</div></div>
+          <div class="kpi"><div class="v">1d 04h</div><div class="k">Public phase ends</div></div>
+        </div>
+        <div style="display:flex;gap:10px;margin-top:20px"><button class="btn btn-secondary">Pause mint</button><button class="btn btn-primary">Withdraw proceeds</button></div>
+      </div>
+
+      <div class="card panel">
+        <div class="panel-h"><h2 class="h3"><span class="ic">${lock}</span>Launchpad gate</h2><span class="badge badge-soon">Creator list only</span></div>
+        <div class="gate-state">
+          <div class="gs"><span class="eyebrow">Stage 1</span><b>Closed</b>Only the house collection</div>
+          <div class="gs on"><span class="eyebrow">Stage 2 · current</span><b>Creator list</b>3 approved creators</div>
+          <div class="gs"><span class="eyebrow">Stage 3</span><b>Open</b>Anyone can launch</div>
+        </div>
+        <div class="danger">
+          <h3>${alert} Open launchpad to everyone</h3>
+          <p>This is a one-way switch on the launchpad factory. It cannot be undone:</p>
+          <ul><li>Any wallet will be able to create and launch collections.</li><li>The creator list stops being checked.</li><li>There is no function to close the launchpad again.</li></ul>
+          <div class="field"><span class="label">Type <span class="mono" style="color:var(--neg)">OPEN LAUNCHPAD</span> to confirm</span><input class="input focus" value="OPEN LAUNCH" aria-label="Confirmation text"></div>
+          <label class="check on" style="padding-left:0"><span class="box"></span>The Genesis mint is finished and I have reviewed the factory settings.</label>
+          <button class="btn btn-danger lg is-disabled" disabled>Open launchpad permanently</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="col">
+      <div class="card panel">
+        <div class="panel-h"><h2 class="h3"><span class="ic">${users}</span>Creator list</h2><span class="muted" style="font-size:13px">3 addresses</span></div>
+        <div class="addrow"><input class="input" placeholder="0x… creator address"><button class="btn btn-primary">${plus} Add</button></div>
+        <div class="hint" style="margin-top:8px">Listed creators can use Studio before the launchpad opens to everyone.</div>
+        <div class="al"><table class="table">
+          <thead><tr><th>Creator</th><th>Added</th><th></th></tr></thead>
+          <tbody>
+            <tr><td><div class="who"><img src="assets/p/snowglobe.png" alt=""><div><b style="font-weight:650">frostbyte</b><div class="addr muted">0x51b9…0e22</div></div></div></td><td class="muted">Dec 4</td><td><button class="icon-btn" style="width:34px;height:34px" title="Remove">${trash}</button></td></tr>
+            <tr><td><div class="who"><img src="assets/p/lantern.png" alt=""><div><b style="font-weight:650">polar.studio</b><div class="addr muted">0xa7c3…91f0</div></div></div></td><td class="muted">Dec 4</td><td><button class="icon-btn" style="width:34px;height:34px" title="Remove">${trash}</button></td></tr>
+            <tr><td><div class="who"><img src="assets/p/kite.png" alt=""><div><b style="font-weight:650">hashwind</b><div class="addr muted">0x0d44…7ab3</div></div></div></td><td class="muted">Today</td><td><button class="icon-btn" style="width:34px;height:34px" title="Remove">${trash}</button></td></tr>
+          </tbody></table></div>
+      </div>
+
+      <div class="card panel">
+        <div class="panel-h"><h2 class="h3"><span class="ic">${key}</span>Admin handover</h2><span class="badge badge-hot">Pending</span></div>
+        <div class="steps2">
+          <div class="st done"><b>1 · Proposed ✓</b>You nominated a new admin on Dec 5.</div>
+          <div class="st wait"><b>2 · Waiting to accept</b>The new admin must call accept from their own wallet.</div>
+        </div>
+        <div class="pending"><span>Pending admin <span class="addr" style="color:var(--ink)">0x8b2e…44c1</span></span><button class="btn btn-danger-ghost sm">Cancel handover</button></div>
+        <div class="hint" style="margin-top:10px">You stay admin until the new address accepts. Nothing changes if they never do.</div>
+      </div>
+    </div>
+  </section>
+
+  <div class="toasts"><div class="toast ok"><div class="ti">${check}</div><div><b>Creator added</b><span>hashwind (0x0d44…7ab3) can now use Studio.</span></div><button class="icon-btn" style="width:28px;height:28px;background:transparent;border:0;color:#B9C3DA">${x}</button></div></div>
+</main>
+<footer class="footer"><div class="container"><a class="logo" style="font-size:18px"><img src="../../../../app/public/qwaddle-mark.png" alt="" style="width:28px;height:28px">Qwaddle</a><span>Robinhood Chain testnet · Docs · Terms · Status</span></div></footer>
+<div class="mock-tag">Mockup · sample data</div>
+<script src="aurora.js"></script>
+<script>document.body.innerHTML = document.body.innerHTML.replace(/\$\{(\w+)\}/g, (m, n) => icon(n, 'sm'));</script>
+</body>
+</html>

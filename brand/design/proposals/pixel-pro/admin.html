@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin — Qwaddle</title>
+<link rel="stylesheet" href="pixel-pro.css">
+<script src="assets/data.js"></script>
+<script src="mock.js"></script>
+<style>
+  .ahead { display: flex; justify-content: space-between; align-items: end; margin: 36px 0 28px; }
+  .ahead h1 { font: 700 40px/1 var(--f-display); margin-top: 10px; }
+  .ahead .who { display: flex; gap: 10px; align-items: center; font: var(--t-body-s); color: var(--c-text-2); }
+  .agrid { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 28px; align-items: start; }
+  .col { display: flex; flex-direction: column; gap: 28px; }
+  .card-h { display: flex; justify-content: space-between; align-items: center; padding: 18px 22px; border-bottom: 2px solid var(--c-line); }
+  .card-h h2 { font: 600 20px/1 var(--f-display); display: flex; gap: 10px; align-items: center; }
+  .card-b { padding: 22px; }
+
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin-top: 18px; }
+  .kpis .stat { padding-right: 16px; }
+  .kpis .stat + .stat { padding-left: 18px; border-left: 2px solid var(--c-line); }
+  .mintbar .row { display: flex; justify-content: space-between; font: var(--t-body-s); color: var(--c-text-2); }
+  .mintbar .row b { font: 600 14px var(--f-data); color: var(--c-text); }
+  .mintbar .progress { height: 16px; margin: 10px 2px 0; }
+  .ctrls { display: flex; flex-direction: column; margin-top: 20px; border-top: 2px solid var(--c-line); }
+  .ctrl { display: flex; justify-content: space-between; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--c-line); }
+  .ctrl .t { font: 600 14px var(--f-body); }
+  .ctrl .d { font: var(--t-body-s); color: var(--c-text-3); margin-top: 2px; }
+
+  .addrow { display: flex; gap: 10px; margin-bottom: 16px; }
+  .addrow .input { flex: 1; height: 40px; }
+  .addr { font: 500 13px var(--f-data); color: var(--c-text); }
+  .rm { font: 600 13px var(--f-body); color: var(--c-danger); }
+  .tbl td.l { font: 500 14px var(--f-body); text-align: left; }
+  .tbl th.l { text-align: left; }
+
+  .gate-status { display: flex; gap: 16px; align-items: center; padding: 16px; background: var(--c-bg); box-shadow: inset 0 0 0 2px var(--c-line); }
+  .gate-status .big { width: 56px; height: 56px; display: grid; place-items: center; background: rgba(155,92,255,.14); }
+  .gate-status .t { font: 600 16px var(--f-body); }
+  .gate-status .d { font: var(--t-body-s); color: var(--c-text-2); margin-top: 2px; }
+  .checks { margin: 18px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+  .checks li { display: flex; gap: 10px; align-items: center; font: var(--t-body-s); color: var(--c-text-2); }
+  .checks li .ok { width: 18px; height: 18px; display: grid; place-items: center; background: var(--c-aurora); }
+  .checks li .no { width: 18px; height: 18px; background: var(--c-surface-3); box-shadow: inset 0 0 0 2px var(--c-line-2); }
+
+  .danger { --pb: var(--c-danger-lo); }
+  .danger .card-h { border-bottom-color: rgba(255,92,122,.25); }
+  .danger .card-h h2 { color: var(--c-danger); }
+  .danger p { margin: 0 0 16px; font: var(--t-body-s); color: var(--c-text-2); }
+  .danger p b { color: var(--c-text); }
+  .confirm-line { display: flex; gap: 10px; align-items: flex-start; font: var(--t-body-s); color: var(--c-text-2); margin: 14px 0 18px; }
+
+  .handover .stepper { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-bottom: 18px; }
+  .handover .stepper span { padding: 10px 12px; background: var(--c-surface-2); font: 500 12px/1.3 var(--f-body); color: var(--c-text-3); }
+  .handover .stepper span b { display: block; color: var(--c-text-2); font-weight: 600; font-size: 13px; }
+  .handover .stepper span.on { box-shadow: inset 0 -4px 0 var(--c-ice); }
+  .handover .stepper span.on b { color: var(--c-ice); }
+  .handover .kv div { display: flex; justify-content: space-between; padding: 8px 0; font: var(--t-body-s); color: var(--c-text-2); border-bottom: 1px solid var(--c-line); }
+  .handover .kv b { font: 500 13px var(--f-data); color: var(--c-text); }
+  .handover .kv b.pending { color: var(--c-feet); }
+  @media (max-width: 1100px) { .agrid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div data-header="Admin" data-admin="1"></div>
+<main class="container">
+  <div class="ahead">
+    <div><span class="badge official">Admin wallet</span><h1>Launch control</h1>
+    <div class="who" style="margin-top:12px"><span class="pq-dot"></span>Signed in as <span class="num" style="color:var(--c-text)">0x7a3…c91e</span> · current admin</div></div>
+  </div>
+
+  <div class="agrid">
+    <div class="col">
+      <section class="panel">
+        <div class="card-h"><h2>Genesis mint</h2><span class="badge live">Public mint live</span></div>
+        <div class="card-b">
+          <div class="mintbar"><div class="row"><span>Minted</span><b>1,284 / 3,000 · 42.8%</b></div><div class="progress"><i style="width:42.8%"></i></div></div>
+          <div class="kpis">
+            <div class="stat"><div class="v">25.68</div><div class="l">Mint revenue (ETH)</div></div>
+            <div class="stat"><div class="v">1,021</div><div class="l">Unique minters</div></div>
+            <div class="stat"><div class="v">2d 14h</div><div class="l">Until public ends</div></div>
+            <div class="stat"><div class="v">0.020</div><div class="l">Price (ETH)</div></div>
+          </div>
+          <div class="ctrls">
+            <div class="ctrl"><div><div class="t">Minting enabled</div><div class="d">Pause stops new mints. Existing tokens are not affected.</div></div><span class="toggle on"></span></div>
+            <div class="ctrl"><div><div class="t">Treasury balance</div><div class="d">Withdraws to the treasury address set at deploy.</div></div><button class="btn sm">Withdraw 25.68 ETH</button></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="card-h"><h2>Creator allowlist <span class="faint num" style="font-size:14px">4</span></h2><span class="faint" style="font-size:13px">Can use the studio while it is closed</span></div>
+        <div class="card-b">
+          <div class="addrow"><label class="input"><i data-i="plus" data-s="12" data-c="var(--c-text-3)"></i><input class="num" placeholder="0x… creator address"></label><label class="input" style="flex:.6"><input placeholder="Label (optional)"></label><button class="btn primary" style="margin-top:2px">Add creator</button></div>
+          <table class="tbl"><thead><tr><th class="l">Address</th><th class="l">Label</th><th>Added</th><th>Collections</th><th></th></tr></thead><tbody>
+            <tr><td><span class="addr">0x9e1c…44d0</span></td><td class="l">Krill Club</td><td class="muted">Dec 2</td><td>1</td><td><a class="rm" href="#">Remove</a></td></tr>
+            <tr><td><span class="addr">0x2b77…f31a</span></td><td class="l">frostlab.eth</td><td class="muted">Dec 2</td><td>2</td><td><a class="rm" href="#">Remove</a></td></tr>
+            <tr><td><span class="addr">0x6d0a…0c19</span></td><td class="l">mitehouse</td><td class="muted">Dec 4</td><td>1</td><td><a class="rm" href="#">Remove</a></td></tr>
+            <tr><td><span class="addr">0xc410…8e2b</span></td><td class="l faint">—</td><td class="muted">Dec 5</td><td>0</td><td><a class="rm" href="#">Remove</a></td></tr>
+          </tbody></table>
+        </div>
+      </section>
+    </div>
+
+    <div class="col">
+      <section class="panel">
+        <div class="card-h"><h2>Launch gate</h2></div>
+        <div class="card-b">
+          <div class="gate-status"><div class="big"><i data-i="lock" data-s="28" data-c="#b98cff"></i></div>
+            <div><div class="t">Closed · allowlist only</div><div class="d">Studio is hidden from everyone except the admin and allowlisted creators.</div></div></div>
+          <ul class="checks">
+            <li><span class="no"></span>Genesis minted out <span class="faint num" style="margin-left:auto">1,284 / 3,000</span></li>
+            <li><span class="ok"><i data-i="check" data-s="10" data-c="#06142a"></i></span>Genesis traits sealed on-chain</li>
+            <li><span class="ok"><i data-i="check" data-s="10" data-c="#06142a"></i></span>Marketplace fee set to 1%</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="panel danger">
+        <div class="card-h"><h2>Open to everyone</h2><span class="badge" style="background:rgba(255,92,122,.14);color:var(--c-danger)">Irreversible</span></div>
+        <div class="card-b">
+          <p>Any wallet will be able to create and launch collections. <b>This cannot be turned off again</b>, by you or by a future admin.</p>
+          <div class="field"><label>Type <span class="num" style="color:var(--c-text)">OPEN LAUNCHPAD</span> to confirm</label>
+            <label class="input" style="--pb: var(--c-danger-lo)"><input class="num" value="OPEN LAUNCH" ></label></div>
+          <div class="confirm-line"><span class="checkbox"></span>I understand the studio stays open permanently after this transaction.</div>
+          <button class="btn danger block is-disabled" disabled>Open launchpad</button>
+        </div>
+      </section>
+
+      <section class="panel handover">
+        <div class="card-h"><h2>Admin handover</h2><span class="badge rare">Step 1 done</span></div>
+        <div class="card-b">
+          <div class="stepper"><span><b>1 · Propose</b>Current admin nominates</span><span class="on"><b>2 · Accept</b>New admin signs to accept</span></div>
+          <div class="kv">
+            <div>Current admin <b>0x7a3…c91e</b></div>
+            <div>Pending admin <b class="pending">0x3f90…b7d2</b></div>
+            <div>Proposed <b>Dec 6, 09:41</b></div>
+          </div>
+          <p class="hint" style="margin:14px 0">Nothing changes until 0x3f90…b7d2 connects and accepts. You can cancel until then.</p>
+          <div style="display:flex;gap:10px"><button class="btn" style="flex:1">Cancel proposal</button><button class="btn is-disabled" style="flex:1" disabled>Accept (pending wallet)</button></div>
+        </div>
+      </section>
+    </div>
+  </div>
+</main>
+<div data-footer></div>
+<span class="mock-note">Mockup · sample data</span>
+<div class="toasts" style="position:absolute;top:84px;bottom:auto">
+  <div class="toast ok"><div class="ico"><i data-i="check" data-s="14" data-c="#06142a"></i></div><div><div class="t">Creator added</div><div class="d">0xc410…8e2b can now use the studio. <a href="#">View tx</a></div></div><button class="x"></button></div>
+</div>
+</body>
+</html>
