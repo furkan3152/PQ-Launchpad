@@ -225,7 +225,7 @@ function UnlockCard({ file, importButton, importNote }: { file: KeyFile; importB
         Unlock your vault
       </h1>
       <p className="muted">
-        Account #{file.accountId} · key file stored in this browser (encrypted). Your password decrypts it here; it never leaves
+        PQ #{file.accountId} · key file stored in this browser (encrypted). Your password decrypts it here; it never leaves
         this device.
       </p>
       {wrongWallet && (
@@ -455,7 +455,7 @@ function CreateAccount({ importButton, importNote, onAdopt }: { importButton: Re
         )}
         {existing && existing.length > 0 && stage === 0 && (
           <Callout tone="feet" icon="vault">
-            This wallet already controls PQ account {existing.map((id) => `#${id}`).join(", ")}. If that is yours, import its key file
+            This wallet already controls PQ {existing.map((id) => `#${id}`).join(", ")}. If that is yours, import its key file
             to unlock it, or recover it with the recovery code. Opening a new account starts an empty vault.
           </Callout>
         )}
@@ -721,7 +721,7 @@ export function KeyFileHistory({ onRestore }: { onRestore?: (f: KeyFile) => void
               {hist.map((f) => (
                 <li key={f.ct} className="row">
                   <span className="grow">
-                    <b>{f.accountId ? `Account #${f.accountId}` : "No account (unfinished setup)"}</b>
+                    <b>{f.accountId ? `PQ #${f.accountId}` : "No account (unfinished setup)"}</b>
                     <span className="small muted"> · saved {when(f.createdAt)}</span>
                   </span>
                   <Button

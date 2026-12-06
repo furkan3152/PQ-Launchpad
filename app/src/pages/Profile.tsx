@@ -11,12 +11,24 @@ import { vaultAbi } from "../abi.generated";
 import { useApp, useGate } from "../state";
 import { OpType } from "../lib/digest";
 import { blockTime } from "../lib/home";
-import { activeListings, activity, listCollections, mintState, pool, vaultLogs, type Activity, type Collection, type Listing } from "../lib/market";
+import {
+  activeListings,
+  activity,
+  listCollections,
+  mintState,
+  pool,
+  vaultLogs,
+  walletItems,
+  type Activity,
+  type Collection,
+  type Listing,
+  type WalletItem,
+} from "../lib/market";
 import { depositETH, execute, holdings } from "../lib/session";
 import { AccountCard, VaultOnboarding, keyUsage, useOnchainAccount } from "../components/KeyPanel";
 import { RecoverAccount, Security } from "../components/Security";
 import { ActivityTable } from "../components/ActivityTable";
-import { CancelListingModal, ListModal, parseEthInput, type MarketContext } from "../components/TradeModals";
+import { CancelListingModal, DepositNftModal, ListModal, parseEthInput, type MarketContext } from "../components/TradeModals";
 import {
   Badge,
   Button,
@@ -59,7 +71,7 @@ import {
 } from "../components/ui";
 import { loadDraft } from "../lib/studio";
 
-const TABS = ["collected", "created", "listings", "activity", "wallet", "security"] as const;
+const TABS = ["collected", "in-wallet", "created", "listings", "activity", "wallet", "security"] as const;
 type Tab = (typeof TABS)[number];
 const lc = (a: string) => a.toLowerCase();
 const ethNum = (wei: bigint) => Number(formatEther(wei));
@@ -81,7 +93,14 @@ function useVaultData() {
   ).data;
   const held = useLoad(() => (chain && session ? holdings(chain, session.accountId) : null), [chain, session?.accountId, version]).data;
   const byAddr = useMemo(() => new Map((cols ?? []).map((c) => [lc(c.address), c])), [cols]);
-  return { cols, byAddr, market, held };
+  const inWallet = useWalletItems(cols);
+  return { cols, byAddr, market, held, inWallet };
+}
+
+/** Qwaddle items the connected wallet itself holds, outside the vault (needs no PQ key). */
+function useWalletItems(cols: Collection[] | undefined) {
+  const { chain, version } = useApp();
+  return useLoad(() => (chain && cols ? walletItems(chain, chain.account, cols) : null), [chain, cols, version]).data;
 }
 type VaultData = ReturnType<typeof useVaultData>;
 
@@ -113,6 +132,7 @@ export function Profile({ tab }: { tab: string }) {
     return (
       <div className="page vault-page">
         <VaultOnboarding recover={<RecoverAccount />} />
+        <WalletShelf />
       </div>
     );
   }
@@ -161,12 +181,13 @@ function Vault({ tab }: { tab: Tab }) {
   const { session } = useApp();
   const s = session!;
   const data = useVaultData();
-  const { held, market, cols } = data;
+  const { held, market, cols, inWallet } = data;
   const mineListed = market?.listings.filter((l) => l.seller === s.accountId);
   const created = cols?.filter((c) => c.creatorAccountId === s.accountId);
   const count = (n: number | undefined) => (n === undefined ? undefined : fmtInt(n));
   const items = [
     { id: "collected" as const, label: "Collected", count: count(held?.length) },
+    { id: "in-wallet" as const, label: "In your wallet", count: count(inWallet?.length) },
     { id: "created" as const, label: "Created", count: count(created?.length) },
     { id: "listings" as const, label: "Listings", count: count(mineListed?.length) },
     { id: "activity" as const, label: "Activity" },
@@ -182,6 +203,7 @@ function Vault({ tab }: { tab: Tab }) {
       </div>
       <div className="vt-panel" key={tab}>
         {tab === "collected" && <Collected data={data} />}
+        {tab === "in-wallet" && <InWallet items={inWallet} byAddr={data.byAddr} />}
         {tab === "created" && <Created cols={created} />}
         {tab === "listings" && <Listings data={data} />}
         {tab === "activity" && <MyActivity data={data} />}
@@ -210,8 +232,8 @@ function VaultHeader({ data, listed, created }: { data: VaultData; listed?: numb
           </span>
           <div className="vh-ttl">
             <Kicker tone="aurora">Vault</Kicker>
-            <h1 className="h-lg">
-              PQ account <span className="vh-no">#{s.accountId.toString()}</span>
+            <h1 className="h-lg" aria-label={`PQ account ${s.accountId}`}>
+              PQ <span className="vh-no">#{s.accountId.toString()}</span>
             </h1>
             <div className="vh-meta">
               <span className="vh-meta-k">
@@ -242,7 +264,7 @@ function VaultHeader({ data, listed, created }: { data: VaultData; listed?: numb
 // --------------------------------------------------------------- collected
 
 function Collected({ data }: { data: VaultData }) {
-  const { held, byAddr, market } = data;
+  const { held, byAddr, market, inWallet } = data;
   const [filter, setFilter] = useState("all");
   const [listing, setListing] = useState<{ col: Collection; tokenId: bigint; listing: Listing | null } | null>(null);
   const listingOf = useMemo(() => {
@@ -279,6 +301,15 @@ function Collected({ data }: { data: VaultData }) {
         }
       >
         Mint or buy an item and it lands here, guarded by your PQ key and your wallet.
+        {!!inWallet?.length && (
+          <>
+            {" "}
+            <a className="link" href="#/me/in-wallet">
+              {fmtInt(inWallet.length)} item{inWallet.length === 1 ? " is" : "s are"} in your wallet
+            </a>
+            .
+          </>
+        )}
       </EmptyState>
     );
   }
@@ -299,6 +330,11 @@ function Collected({ data }: { data: VaultData }) {
         <span className="small muted" aria-live="polite">
           {fmtInt(shown.length)} item{shown.length === 1 ? "" : "s"} · {fmtInt(listedCount)} listed
         </span>
+        {!!inWallet?.length && (
+          <a className="link small" href="#/me/in-wallet">
+            {fmtInt(inWallet.length)} more in your wallet
+          </a>
+        )}
       </div>
       <div className="grid-cards">
         {shown.map((h, i) => {
@@ -334,6 +370,85 @@ function Collected({ data }: { data: VaultData }) {
         />
       )}
     </>
+  );
+}
+
+// --------------------------------------------------------------- in your wallet
+
+/**
+ * Items the connected wallet holds outside the vault (withdrawn earlier, or received
+ * wallet to wallet). Never part of the vault list; each can be deposited back.
+ */
+function InWallet({ items, byAddr, heading }: { items: WalletItem[] | undefined; byAddr: Map<string, Collection>; heading?: boolean }) {
+  const [deposit, setDeposit] = useState<{ col: Collection; tokenId: bigint } | null>(null);
+  if (!items) {
+    return (
+      <div className="grid-cards" aria-busy="true" aria-label="Loading wallet items">
+        {Array.from({ length: 5 }, (_, i) => (
+          <NftCardSkeleton key={i} index={i} />
+        ))}
+      </div>
+    );
+  }
+  if (!items.length) {
+    return (
+      <EmptyState
+        title="Nothing in your wallet"
+        pose="happy"
+        action={
+          <ButtonLink to="/me/collected" variant="secondary" icon="vault">
+            Vault items
+          </ButtonLink>
+        }
+      >
+        Items you withdraw from the vault show up here. You can deposit them back any time.
+      </EmptyState>
+    );
+  }
+  return (
+    <>
+      <div className="vt-toolbar">
+        {heading && <h2 className="h-sm">In your wallet</h2>}
+        <span className="small muted" aria-live="polite">
+          {fmtInt(items.length)} item{items.length === 1 ? "" : "s"} in this wallet, outside the vault. Deposit one to list or sell it here.
+        </span>
+      </div>
+      <div className="grid-cards">
+        {items.map((h, i) => {
+          const col = byAddr.get(lc(h.collection));
+          if (!col) return <NftCardSkeleton key={`${h.collection}-${h.tokenId}`} />;
+          return (
+            <NftCard
+              key={`${h.collection}-${h.tokenId}`}
+              col={col}
+              tokenId={h.tokenId}
+              index={i}
+              corner={<Badge tone="ice" icon="wallet">In wallet</Badge>}
+              action={
+                <button type="button" onClick={() => setDeposit({ col, tokenId: h.tokenId })} aria-label={`Deposit ${col.name} #${h.tokenId} to vault`}>
+                  Deposit to vault
+                </button>
+              }
+            />
+          );
+        })}
+      </div>
+      {deposit && <DepositNftModal col={deposit.col} tokenId={deposit.tokenId} onDone={() => setDeposit(null)} />}
+    </>
+  );
+}
+
+/** Wallet-held items under the onboarding, when no vault key is unlocked; hidden when there are none. */
+function WalletShelf() {
+  const { reader, version } = useApp();
+  const cols = useLoad(() => (reader ? listCollections(reader) : null), [reader, version]).data;
+  const items = useWalletItems(cols);
+  const byAddr = useMemo(() => new Map((cols ?? []).map((c) => [lc(c.address), c])), [cols]);
+  if (!items?.length) return null;
+  return (
+    <section className="vt-panel vt-shelf" aria-label="In your wallet">
+      <InWallet items={items} byAddr={byAddr} heading />
+    </section>
   );
 }
 
@@ -679,7 +794,7 @@ function Wallet() {
                 <Skeleton w={160} h={34} />
               )}
             </div>
-            <p className="small muted">Held by the vault for PQ account #{s.accountId.toString()}. Sale proceeds, royalties and mint revenue land here.</p>
+            <p className="small muted">Held by the vault for PQ #{s.accountId.toString()}. Sale proceeds, royalties and mint revenue land here.</p>
           </div>
           <div className="panel-b vw-totals">
             {flows ? (

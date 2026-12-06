@@ -457,6 +457,21 @@ export async function mint(c: Chain, collection: Address, quantity: bigint, toAc
   }));
 }
 
+/**
+ * Stores the trait seeds of pending mint batches whose block has passed. Normally the
+ * next mint does this; it is only needed when nobody minted for 256 blocks.
+ */
+export async function finishReveal(c: Chain, collection: Address) {
+  return wait(c, await c.walletClient.writeContract({
+    address: collection,
+    abi: collectionAbi,
+    functionName: "reveal",
+    args: [5n],
+    account: c.account,
+    chain: c.walletClient.chain,
+  }));
+}
+
 export interface CollectionConfig {
   name: string;
   symbol: string;

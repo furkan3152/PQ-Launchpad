@@ -366,7 +366,7 @@ export function RecoverAccount() {
         </ol>
         <div className="vs-rgrid">
           <Field
-            label="Account #"
+            label="PQ account number"
             error={known && !status.exists ? "No account with this number." : undefined}
             hint={
               known && status.exists && status.readyAt > 0n
@@ -423,8 +423,8 @@ export function RecoverAccount() {
         {done && (
           <Callout tone="aurora" icon="check">
             {done.already
-              ? `A recovery of account #${done.accountId} to this wallet and key is already pending, so nothing was sent again.`
-              : `Recovery of account #${done.accountId} started.`}{" "}
+              ? `A recovery of PQ #${done.accountId} to this wallet and key is already pending, so nothing was sent again.`
+              : `Recovery of PQ #${done.accountId} started.`}{" "}
             The new key file is saved in this browser and was downloaded. Finalize from this wallet once the waiting period is over.
           </Callout>
         )}

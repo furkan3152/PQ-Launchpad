@@ -241,7 +241,7 @@ function AccountSummary() {
     <div className="stack tight">
       <div className="row tight">
         <span className={`pq-dot ${session ? "" : "setup"}`} aria-hidden />
-        <span className="small">{session ? `PQ account #${session.accountId}` : "PQ key locked"}</span>
+        <span className="small">{session ? `PQ #${session.accountId}` : "PQ key locked"}</span>
       </div>
       <CopyAddress address={chain.account} />
     </div>

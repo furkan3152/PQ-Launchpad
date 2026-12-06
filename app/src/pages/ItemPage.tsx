@@ -16,6 +16,7 @@ import {
   readCollection,
   tokenState,
   tokenTraits,
+  isNotRevealed,
   traitSchema,
   type Activity,
   type CategoryDef,
@@ -23,7 +24,7 @@ import {
   type Listing,
   type TokenState,
 } from "../lib/market";
-import { readAccount } from "../lib/session";
+import { finishReveal, readAccount } from "../lib/session";
 import {
   ActivityTable,
 } from "../components/ActivityTable";
@@ -56,6 +57,7 @@ import {
   rarityReady,
   riseStyle,
   useLoad,
+  revealRetryMs,
   type IconName,
 } from "../components/ui";
 import {
@@ -64,6 +66,7 @@ import {
   ListModal,
   TransferModal,
   UnvaultModal,
+  DepositNftModal,
   bpsPct,
   marketFeeBps,
   type MarketContext,
@@ -76,6 +79,8 @@ interface ItemData {
   col: Collection;
   schema: CategoryDef[];
   traits: number[];
+  /** Traits not revealed yet (they come from the block after the mint). */
+  revealing: boolean;
   state: TokenState;
   acts: Activity[];
   listings: Listing[];
@@ -89,7 +94,9 @@ async function loadItem(r: Reader, address: Address, tokenId: bigint): Promise<I
   if (tokenId < 1n || tokenId > col.totalMinted) throw new Error("not minted");
   const [schema, traits, state, all, feeBps] = await Promise.all([
     traitSchema(r, col),
-    col.onchainTraits ? tokenTraits(r, address, tokenId) : Promise.resolve([] as number[]),
+    col.onchainTraits
+      ? tokenTraits(r, address, tokenId).catch((e) => (isNotRevealed(e) ? null : Promise.reject(e)))
+      : Promise.resolve([] as number[]),
     tokenState(r, address, tokenId),
     activity(r),
     marketFeeBps(r).catch(() => null),
@@ -101,7 +108,7 @@ async function loadItem(r: Reader, address: Address, tokenId: bigint): Promise<I
   const acts = all.filter(
     (a) => lc(a.collection) === lc(address) && (a.kind === "mint" ? tokenId >= a.first && tokenId < a.first + a.quantity : a.tokenId === tokenId),
   );
-  return { key: `${lc(address)}:${tokenId}`, col, schema, traits, state, acts, listings, feeBps, ownerCosigner };
+  return { key: `${lc(address)}:${tokenId}`, col, schema, traits: traits ?? [], revealing: traits === null, state, acts, listings, feeBps, ownerCosigner };
 }
 
 /** Every minted token's trait indices (cached for good by the lib), filled in progressively. */
@@ -196,6 +203,7 @@ type ModalState =
   | { kind: "cancel"; listing: Listing }
   | { kind: "send" }
   | { kind: "unvault" }
+  | { kind: "deposit" }
   | { kind: "art" };
 
 // ------------------------------------------------------------------ page
@@ -208,6 +216,17 @@ export function ItemPage({ address, tokenId }: { address: Address; tokenId: bigi
   const { map: all, done } = useAllTraits(data?.col);
   const rarity = useRarity(data, all, done);
   const [modal, setModal] = useState<ModalState | null>(null);
+  // While the traits are revealing, read the item again every few seconds.
+  const [revealTries, setRevealTries] = useState(0);
+  const revealing = !!data?.revealing;
+  useEffect(() => {
+    if (!revealing) return;
+    const t = window.setTimeout(() => {
+      setRevealTries((n) => n + 1);
+      setTick((n) => n + 1);
+    }, revealRetryMs(revealTries));
+    return () => window.clearTimeout(t);
+  }, [revealing, revealTries, data]);
 
   if (error && !data)
     return (
@@ -263,6 +282,7 @@ export function ItemPage({ address, tokenId }: { address: Address; tokenId: bigi
       {modal?.kind === "cancel" && <CancelListingModal col={data.col} tokenId={tokenId} listing={modal.listing} onDone={close} />}
       {modal?.kind === "send" && <TransferModal col={data.col} tokenId={tokenId} listed={!!data.state.listing} onDone={close} />}
       {modal?.kind === "unvault" && <UnvaultModal col={data.col} tokenId={tokenId} listed={!!data.state.listing} onDone={close} />}
+      {modal?.kind === "deposit" && <DepositNftModal col={data.col} tokenId={tokenId} onDone={close} />}
       {modal?.kind === "art" && (
         <Modal open size="lg" onClose={() => setModal(null)} title={`${data.col.name} #${tokenId}`}>
           <div className="ip-full">
@@ -293,10 +313,15 @@ const lastSale = (acts: Activity[]) => {
 
 const collectionFloor = (ls: Listing[]) => (ls.length ? ls.reduce((m, l) => (l.price < m ? l.price : m), ls[0]!.price) : null);
 
-/** Who is looking: the owner (vault unlocked), the owner's wallet with the vault locked, or anyone else. */
-function useRole(data: ItemData): "owner" | "owner-locked" | "visitor" | "outside" {
+/**
+ * Who is looking: the owner (vault unlocked), the owner's wallet with the vault locked, or anyone
+ * else. Outside the vault: "wallet" when the connected wallet itself holds it, else "outside".
+ */
+function useRole(data: ItemData): "owner" | "owner-locked" | "visitor" | "outside" | "wallet" {
   const { chain, session } = useApp();
-  if (data.state.ownerAccount === 0n) return "outside";
+  if (data.state.ownerAccount === 0n) {
+    return chain && data.state.ownerAddress && lc(data.state.ownerAddress) === lc(chain.account) ? "wallet" : "outside";
+  }
   if (session && session.accountId === data.state.ownerAccount) return "owner";
   if (chain && data.ownerCosigner && lc(data.ownerCosigner) === lc(chain.account)) return "owner-locked";
   return "visitor";
@@ -326,7 +351,7 @@ function ArtFrame({ data, tokenId, rank, onFull }: { data: ItemData; tokenId: bi
           <div className="glint" aria-hidden />
           <div className="ip-frame-tl">
             {rank !== null && <RankChip rank={rank} />}
-            {data.state.ownerAccount !== 0n && <Badge tone="pq">In vault</Badge>}
+            {data.state.ownerAccount !== 0n ? <Badge tone="pq">In vault</Badge> : <Badge tone="ice" icon="wallet">In wallet</Badge>}
           </div>
           <div className="ip-frame-tr">
             <IconButton icon="ext" label="View full size" size="sm" onClick={onFull} />
@@ -440,15 +465,16 @@ function Heading({ data, tokenId, onRefresh }: { data: ItemData; tokenId: bigint
             <Icon name="vault" size="sm" className="ip-aurora" />
             Owned by
             <b>
-              {role === "owner" || role === "owner-locked" ? "you · PQ account" : "PQ account"} <span className="mono">#{state.ownerAccount.toString()}</span>
+              {role === "owner" || role === "owner-locked" ? "you · PQ" : "PQ"} <span className="mono">#{state.ownerAccount.toString()}</span>
             </b>
           </span>
         ) : (
           <span className="row tight">
             <Icon name="wallet" size="sm" />
             Held by
+            {role === "wallet" && <b>you</b>}
             <b>{state.ownerAddress ? <CopyAddress address={state.ownerAddress} label="Copy owner address" /> : "—"}</b>
-            <span className="faint">outside the vault</span>
+            <span className="faint">{role === "wallet" ? "in your wallet, outside the vault" : "outside the vault"}</span>
           </span>
         )}
       </div>
@@ -467,10 +493,11 @@ function PricePanel({ data, tokenId, rarity, open }: { data: ItemData; tokenId: 
   const pending = !!busy && busy.includes(`${col.name} #${tokenId}`);
   const top = rarity?.top ?? null;
 
-  const status = role === "outside" ? "Outside the vault" : l ? (mine ? "Your listing · no expiry" : "Listed · no expiry") : "Not listed";
+  const out = role === "outside" || role === "wallet";
+  const status = role === "wallet" ? "In your wallet" : role === "outside" ? "Outside the vault" : l ? (mine ? "Your listing · no expiry" : "Listed · no expiry") : "Not listed";
   // Qelvin keeps the price company: waddling while a transaction runs, guarding what you own,
   // waving at a listing, dozing when nothing is for sale, puzzled when it left the vault.
-  const pose: QelvinPose = pending ? "walk" : mine ? "shield" : role === "outside" ? "think" : l ? "wave" : "sleep";
+  const pose: QelvinPose = pending ? "walk" : mine ? "shield" : role === "wallet" ? "wave" : role === "outside" ? "think" : l ? "wave" : "sleep";
 
   let actions: ReactNode = null;
   if (role === "owner") {
@@ -511,6 +538,14 @@ function PricePanel({ data, tokenId, rarity, open }: { data: ItemData; tokenId: 
         </ButtonLink>
       </div>
     );
+  } else if (role === "wallet") {
+    actions = (
+      <div className="ip-acts">
+        <Button size="lg" variant="primary" icon="vault" onClick={() => open({ kind: "deposit" })} loading={pending}>
+          Deposit to vault
+        </Button>
+      </div>
+    );
   } else if (role === "visitor" && l) {
     actions = (
       <div className="ip-acts">
@@ -531,10 +566,10 @@ function PricePanel({ data, tokenId, rarity, open }: { data: ItemData; tokenId: 
         </div>
       )}
       <div className="panel-h ip-buy-h">
-        <Icon name={role === "outside" ? "wallet" : "clock"} className="faint" />
+        <Icon name={out ? "wallet" : "clock"} className="faint" />
         <span className="muted">{status}</span>
         <span className="grow" />
-        {l ? <Badge tone="ice">Fixed price</Badge> : mine ? <Badge tone="pq">In your vault</Badge> : null}
+        {l ? <Badge tone="ice">Fixed price</Badge> : mine ? <Badge tone="pq">In your vault</Badge> : role === "wallet" ? <Badge tone="ice" icon="wallet">In your wallet</Badge> : null}
       </div>
       <div className="panel-b ip-buy-b">
         {l || floor !== null ? (
@@ -576,7 +611,11 @@ function PricePanel({ data, tokenId, rarity, open }: { data: ItemData; tokenId: 
             </span>
           )}
         </div>
-        {role === "outside" ? (
+        {role === "wallet" ? (
+          <Callout tone="ice" icon="wallet">
+            This item is in your wallet, outside the vault. Deposit it to list or sell it here. Putting it in needs only your wallet; taking it out again needs your PQ key too.
+          </Callout>
+        ) : role === "outside" ? (
           <Callout tone="feet" icon="wallet">
             This item was withdrawn to a wallet, so it can't be listed or bought here until its owner puts it back in a vault.
           </Callout>
@@ -608,8 +647,46 @@ function OwnerExtras({ open, disabled }: { open: (m: ModalState) => void; disabl
   );
 }
 
+/** Traits panel while the token's traits wait for the next block. */
+function RevealPanel({ col }: { col: ItemData["col"] }) {
+  const { chain, run, busy } = useApp();
+  const [since] = useState(() => Date.now());
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 5000);
+    return () => window.clearInterval(t);
+  }, []);
+  const slow = now - since > 60_000;
+  return (
+    <section className="panel rise" style={riseStyle(3)} aria-labelledby="ip-traits-h">
+      <div className="panel-h">
+        <Icon name="tag" className="faint" />
+        <h2 id="ip-traits-h">Traits</h2>
+        <span className="grow" />
+        <span className="faint small">Revealing</span>
+      </div>
+      <div className="panel-b reveal-note" role="status">
+        <Qelvin pose="think" size={80} />
+        <div className="stack tight">
+          <p>Revealing traits. They are drawn from the hash of the block after the mint, so they show up a moment after minting.</p>
+          <p className="small muted">This page checks again by itself.</p>
+          {slow && chain && (
+            <p className="small muted">
+              Still waiting? If no one has minted for a while, the reveal needs one more transaction.{" "}
+              <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => void run("Finish reveal", () => finishReveal(chain, col.address))}>
+                Finish reveal
+              </Button>
+            </p>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function Traits({ data, rarity, done }: { data: ItemData; rarity: Rarity | null; done: boolean }) {
   const { schema, traits, col } = data;
+  if (data.revealing) return <RevealPanel col={col} />;
   // early in a mint the shares cover only a handful of items: show counts, no ranks or "rare" tags
   const ready = rarityReady(col.totalMinted, col.maxSupply);
   return (
@@ -755,6 +832,7 @@ function MobileBar({ data, open }: { data: ItemData; open: (m: ModalState) => vo
   const l = data.state.listing;
   let action: { label: string; icon: IconName; run: () => void; primary: boolean } | null = null;
   if (role === "visitor" && l) action = { label: "Buy now", icon: "cart", run: () => open({ kind: "buy", listing: l, tokenId: l.tokenId }), primary: true };
+  else if (role === "wallet") action = { label: "Deposit to vault", icon: "vault", run: () => open({ kind: "deposit" }), primary: true };
   else if (role === "owner" && !l) action = { label: "List for sale", icon: "tag", run: () => open({ kind: "list" }), primary: true };
   else if (role === "owner" && l) action = { label: "Edit price", icon: "tag", run: () => open({ kind: "edit", listing: l }), primary: false };
   if (!action) return null;

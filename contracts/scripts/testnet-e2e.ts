@@ -24,6 +24,7 @@
  * factory admin role.
  */
 import { spawnSync } from "node:child_process";
+import { register } from "node:module";
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import {
@@ -36,6 +37,7 @@ import {
   defineChain,
   encodeAbiParameters,
   http,
+  nonceManager,
   parseAbi,
   parseEther,
   parseEventLogs,
@@ -93,7 +95,7 @@ const FUND: Record<Name, bigint> = {
   D: parseEther("0.0017"), // 1 mint + gas
   E: parseEther("0.0015"), // 1 buy + the reverting buy of the dead listing + gas
   F: parseEther("0.0003"), // gas only
-  G: parseEther("0.0005"), // app flow: deposit 0.0001 + gas
+  G: parseEther("0.0005"), // app flow: deposit 0.0002 + gas
   H: parseEther("0.0019"), // reverting mint into A's account + gas
 };
 const MIN_DEPLOYER_RESERVE = parseEther("0.003");
@@ -924,17 +926,23 @@ async function s8Rotate() {
   });
 }
 
-/** Rotation with a proof of possession signed for another account: eth_call only, using a burn leaf. */
-async function rotateWrongPop(D: bigint, newKey: LmsPrivateKey) {
+/**
+ * Rotation to a key whose proof was made for another purpose (RotateRecovery instead of
+ * RotateKey). eth_call only, with a burn leaf: the signature verifies, so execute returns
+ * false (the op body fails with BadSignature) and nothing changes. The throwaway key is
+ * never registered, so its leaf 0 signs only this one wrong-purpose message.
+ */
+async function rotateWrongPop(D: bigint, _newKey: LmsPrivateKey) {
   const { k, a } = await currentMainKey("D");
-  // The new key's leaf 0 already signed keyPopDigest(D, RotateKey); a different leaf-0 message is refused by the guard,
-  // so the wrong-purpose proof is shown with a proof signed by an unrelated key: G's recovery key is not used here.
-  // Instead use the right key and right message but claim it for account A: the vault recomputes keyPopDigest(D, ...).
-  const popForD = keyPop(newKey, D, OpType.RotateKey);
-  const data = enc.keyPair(pubOf(newKey), popForD);
+  W.D!.extra.throwaway ??= toHex(randomBytes(32));
+  saveWallets();
+  const tk = extraKey("D", "throwaway", KeyPurpose.Main, 1n);
+  const wrongPop = keyPop(tk, D, OpType.RotateRecovery);
+  const data = enc.keyPair(pubOf(tk), wrongPop);
   const dl = (await latestTs()) + 3600n;
-  const s = burnSign("D", k, idOf("A"), BigInt(a.keyEpoch), OpType.RotateKey, data, dl, "rotate-other-account");
-  await expectRevert("8-rotate-crossacct", "8", `D'nin rotasyon op'u (kanıt D için) A'nın hesap id'siyle imzalanmış (leaf ${s.leaf})`, "NotCosigner", { from: addr("D"), address: VAULT, fn: "execute", args: [idOf("A"), OpType.RotateKey, data, s.deadline, s.sig] });
+  const s = burnSign("D", k, D, BigInt(a.keyEpoch), OpType.RotateKey, data, dl, "rotate-wrong-purpose");
+  const sim = await simulate({ from: addr("D"), address: VAULT, fn: "execute", args: [D, OpType.RotateKey, data, s.deadline, s.sig] });
+  result("8-rotate-wrong-pop", "8", `RotateKey, yeni anahtarın kanıtı başka amaç (RotateRecovery) için imzalanmış (eth_call, leaf ${s.leaf})`, "execute false döner (op gövdesi BadSignature), anahtar değişmez", `error=${sim.error ?? "yok"}, sonuç=${String(sim.result)}`, sim.error === null && sim.result === false);
 }
 
 async function s9Cosigner() {
@@ -985,7 +993,7 @@ async function s10Recovery() {
     const dl = (await latestTs()) + 3600n;
     // Old recovery key (replaced above).
     const old = burnSign("F", recKey("F"), F, BigInt(a.keyEpoch), OpType.StartRecovery, data, dl, "old-recovery");
-    await revertOnchain("10-old-recovery", "10", `Değiştirilen eski kurtarma anahtarıyla startRecovery (leaf ${old.leaf})`, "BadLeaf", acc("B"), { address: VAULT, fn: "startRecovery", args: [F, addr("F"), newPub, newPop, old.deadline, old.sig] }, 1_500_000n);
+    await revertOnchain("10-old-recovery", "10", `Değiştirilen eski kurtarma anahtarıyla startRecovery (leaf ${old.leaf})`, "BadSignature", acc("B"), { address: VAULT, fn: "startRecovery", args: [F, addr("F"), newPub, newPop, old.deadline, old.sig] }, 1_500_000n);
     const newRec = extraKey("F", "newRec", KeyPurpose.Recovery);
     const exp = burnSign("F", newRec, F, BigInt(a.keyEpoch), OpType.StartRecovery, data, (await latestTs()) - 60n, "expired");
     await expectRevert("10-expired", "10", `Yeni kurtarma anahtarı, süresi geçmiş deadline (leaf ${exp.leaf})`, "Expired", { from: addr("B"), address: VAULT, fn: "startRecovery", args: [F, addr("F"), newPub, newPop, exp.deadline, exp.sig] });
@@ -1022,12 +1030,40 @@ type AppMods = {
   home: typeof import("../../app/src/lib/home.js");
   keystore: typeof import("../../app/src/lib/keystore.js");
   pq: typeof import("../../app/src/lib/pq.js");
+  chain: typeof import("../../app/src/lib/chain.js");
 };
 let appMods: AppMods | null = null;
-let appLabel = "";
-/** Loads the app's modules with stand-ins for the browser APIs they use (Worker, localStorage). */
+/** Labels for the next transactions the app sends, in order. */
+const appLabels: string[] = [];
+/**
+ * Loads the app's modules unchanged, with stand-ins for what the browser and Vite give
+ * them: import.meta.env (rewritten by a loader hook in app/src/lib only), the signing
+ * Web Worker (run in-process), localStorage (kept in the state file) and the relative
+ * fetch of /deployments/<chainId>.json.
+ */
 async function app(): Promise<AppMods> {
   if (appMods) return appMods;
+  (globalThis as Record<string, unknown>).__QWADDLE_ENV__ = {
+    VITE_CHAIN_ID: String(CHAIN_ID),
+    VITE_RPC_URL: RPC,
+    VITE_EXPLORER_URL: EXPLORER,
+    VITE_CHAIN_NAME: "Robinhood Chain Testnet",
+  };
+  const hook = `export async function load(url, ctx, next) {
+    const r = await next(url, ctx);
+    if (url.includes("/app/src/lib/") && r.source != null) {
+      return { ...r, source: String(r.source).replaceAll("import.meta.env", "globalThis.__QWADDLE_ENV__") };
+    }
+    return r;
+  }`;
+  register(`data:text/javascript,${encodeURIComponent(hook)}`);
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (typeof input === "string" && input.startsWith("/deployments/")) {
+      return new Response(readFileSync(new URL(`../../app/public${input}`, import.meta.url), "utf8"), { status: 200 });
+    }
+    return realFetch(input, init);
+  }) as typeof fetch;
   const store = new Map<string, string>(Object.entries((st.vals["app.localStorage"] as Record<string, string>) ?? {}));
   const persist = () => {
     st.vals["app.localStorage"] = Object.fromEntries(store);
@@ -1057,8 +1093,7 @@ async function app(): Promise<AppMods> {
   (globalThis as Record<string, unknown>).Worker = class {
     onmessage: ((e: { data: unknown }) => void) | null = null;
     constructor() {
-      // eslint-disable-next-line @typescript-eslint/no-this-alias
-      page = this;
+      page = this as never;
     }
     postMessage(data: unknown) {
       setImmediate(() => scope.onmessage?.({ data }));
@@ -1071,116 +1106,147 @@ async function app(): Promise<AppMods> {
     home: await import("../../app/src/lib/home.js"),
     keystore: await import("../../app/src/lib/keystore.js"),
     pq: await import("../../app/src/lib/pq.js"),
+    chain: await import("../../app/src/lib/chain.js"),
   };
   return appMods;
 }
-/** Same read client as app/src/lib/chain.ts (which reads import.meta.env and cannot load here). */
-function appReader() {
-  const publicClient = createPublicClient({
-    chain,
-    transport: http(RPC, { batch: { batchSize: 50, wait: 8 }, retryCount: 3 }),
-    batch: { multicall: { batchSize: 4096, wait: 8 } },
-  }) as PublicClient;
-  return { chainId: Number(CHAIN_ID), deployment: { ...DEPLOYMENT, vault: VAULT, factory: FACTORY }, publicClient };
+/** The app's own read client (chain.publicReader). */
+async function appReader() {
+  const m = await app();
+  const r = await m.chain.publicReader();
+  if (!sameAddr(r.deployment.vault, VAULT) || r.chainId !== Number(CHAIN_ID)) throw new Error("app reader points elsewhere");
+  return r;
 }
-function appChain(n: Name, scenario: string) {
-  const r = appReader();
-  const wc = wallet(acc(n));
+/** A connected-wallet Chain for the app, backed by a local key; every tx it sends is recorded. */
+async function appChain(n: Name, scenario: string) {
+  const r = await appReader();
+  const account = privateKeyToAccount(pkOf(n), { nonceManager });
+  const wc = wallet(account);
   const orig = wc.writeContract.bind(wc);
-  // Record every transaction the app sends, under the label of the current step.
   (wc as unknown as { writeContract: unknown }).writeContract = async (args: Record<string, unknown>) => {
     guardAddr(String(args.address));
-    const hash = await orig(args as never);
-    st.txs[appLabel] = { label: appLabel, scenario, kind: `app: ${String(args.functionName)}`, hash, value: String(args.value ?? 0n) };
+    const label = appLabels.shift() ?? `app-${n}-${Date.now()}`;
+    // The app passes its address as `account` (a browser wallet signs); sign locally instead.
+    const hash = await orig({ ...args, account } as never);
+    st.txs[label] = { label, scenario, kind: `app: ${String(args.functionName)}`, hash, value: String(args.value ?? 0n) };
     save();
-    console.log(`  tx ${appLabel} (app): ${hash}`);
+    console.log(`  tx ${label} (app): ${hash}`);
     return hash;
   };
-  return { ...r, account: addr(n), walletClient: wc };
+  return { ...r, account: account.address, walletClient: wc };
 }
+const appLog = (s: string) => console.log(`  app: ${s}`);
 
 async function s11App() {
   await step("11-app-open", async () => {
     const m = await app();
-    const c = appChain("G", "11");
-    appLabel = "app-open-G";
-    const { accountId } = await m.session.openAccount(c as never, unhex(W.G!.mainMaster), unhex(W.G!.recMaster), (s) => console.log(`  app: ${s}`));
-    await waitRec(st.txs[appLabel]!);
-    st.acct.G = { id: accountId.toString() };
+    const c = await appChain("G", "11");
+    if (!st.txs["app-open-G"]) appLabels.push("app-open-G");
+    const out = await m.session.openAccount(c as never, unhex(W.G!.mainMaster), unhex(W.G!.recMaster), appLog);
+    appLabels.length = 0;
+    await waitRec(st.txs["app-open-G"]!);
+    st.acct.G = { id: out.accountId.toString() };
     save();
-    const a = await getAccount(accountId);
-    result("11-open", "11", `G hesabını uygulamanın kendi koduyla açar (session.openAccount, hesap ${accountId})`, "cosigner=G, nextLeaf=1, main.I = betiğin bağımsız türettiği anahtar", `cosigner=${sameAddr(a.cosigner, addr("G"))}, nextLeaf=${a.nextLeaf}, main.I eşleşir=${sameAddr(a.main.I, keyId(mainKey("G")))}`, sameAddr(a.cosigner, addr("G")) && a.nextLeaf === 1 && sameAddr(a.main.I, keyId(mainKey("G"))), [appLabel]);
+    const a = await getAccount(out.accountId);
+    result("11-open", "11", `G hesabını uygulamanın kendi koduyla açar (session.openAccount, hesap ${out.accountId})`, "cosigner=G, nextLeaf=1, main.I = betiğin bağımsız türettiği anahtar", `cosigner=${sameAddr(a.cosigner, addr("G"))}, nextLeaf=${a.nextLeaf}, main.I eşleşir=${sameAddr(a.main.I, keyId(mainKey("G")))}`, sameAddr(a.cosigner, addr("G")) && a.nextLeaf === 1 && sameAddr(a.main.I, keyId(mainKey("G"))), ["app-open-G"]);
   });
   await step("11-app-deposit", async () => {
     const m = await app();
-    const c = appChain("G", "11");
-    appLabel = "app-deposit-G";
-    if (!st.txs[appLabel]) await m.session.depositETH(c as never, idOf("G"), parseEther("0.0001"));
-    await waitRec(st.txs[appLabel]!);
+    const c = await appChain("G", "11");
+    if (!st.txs["app-deposit-G"]) {
+      appLabels.push("app-deposit-G");
+      await m.session.depositETH(c as never, idOf("G"), parseEther("0.0002"));
+    }
+    await waitRec(st.txs["app-deposit-G"]!);
     const a = await getAccount(idOf("G"));
-    result("11-deposit", "11", "G, session.depositETH ile 0.0001 ETH yatırır", "balance=0.0001 ETH", `balance=${a.balance}`, a.balance === parseEther("0.0001"), [appLabel]);
+    result("11-deposit", "11", "G, session.depositETH ile 0.0002 ETH yatırır", "balance=0.0002 ETH", `balance=${a.balance}`, a.balance === parseEther("0.0002"), ["app-deposit-G"]);
   });
-  await step("11-app-opfailed", async () => {
+  await step("11-app-preflight", async () => {
     const m = await app();
-    const c = appChain("G", "11");
+    const c = await appChain("G", "11");
     const G = idOf("G");
     const key = await m.session.unlockMainKey(c as never, unhex(W.G!.mainMaster), G);
     const before = await getAccount(G);
-    appLabel = "app-withdraw-too-much-G";
-    let msg = "";
-    if (!st.txs[appLabel]) {
-      try {
-        await m.session.execute(c as never, key, G, OpType.WithdrawEth, enc.withdraw(addr("G"), parseEther("0.0002")), (s) => console.log(`  app: ${s}`));
-        msg = "no error";
-      } catch (e) {
-        msg = (e as Error).message;
-      }
-      st.vals["11.msg"] = msg;
+    const recBefore = localStorage.getItem(`qwaddle:leaf:${key.keyId.toLowerCase()}`);
+    let msg = "no error";
+    try {
+      await m.session.execute(c as never, key, G, OpType.WithdrawEth, enc.withdraw(addr("G"), parseEther("0.0003")), appLog);
+    } catch (e) {
+      msg = (e as Error).message;
+    }
+    const after = await getAccount(G);
+    const recAfter = localStorage.getItem(`qwaddle:leaf:${key.keyId.toLowerCase()}`);
+    result("11-preflight", "11", "session.execute: bakiyeden fazla çekim (0.0003, bakiye 0.0002)", "imzalamadan önce reddedilir, leaf harcanmaz", `"${msg}"; nextLeaf ${before.nextLeaf} -> ${after.nextLeaf}; yerel leaf kaydı ${recBefore} -> ${recAfter}`, /Nothing was signed/.test(msg) && after.nextLeaf === before.nextLeaf && recBefore === recAfter);
+  });
+  await step("11-app-race", async () => {
+    const m = await app();
+    const c = await appChain("G", "11");
+    const G = idOf("G");
+    const key = await m.session.unlockMainKey(c as never, unhex(W.G!.mainMaster), G);
+    const labels = ["app-withdraw-1-G", "app-withdraw-2-G"];
+    // Two withdrawals of 0.00015 started together (two tabs, a double click). Both pass the
+    // preflight against a 0.0002 balance; the second to land fails inside the vault.
+    let outcomes: string[] = (st.vals["11.outcomes"] as string[]) ?? [];
+    if (!labels.every((l) => st.txs[l])) {
+      appLabels.push(...labels);
+      const settled = await Promise.allSettled(
+        [0, 1].map(() => m.session.execute(c as never, key, G, OpType.WithdrawEth, enc.withdraw(addr("G"), parseEther("0.00015")), appLog)),
+      );
+      appLabels.length = 0;
+      outcomes = settled.map((s) => (s.status === "fulfilled" ? "ok" : `${(s.reason as Error).constructor.name}: ${(s.reason as Error).message}`));
+      st.vals["11.outcomes"] = outcomes;
       save();
     }
-    msg = st.vals["11.msg"] as string;
-    const rc = await waitRec(st.txs[appLabel]!);
-    const used = logsOf(rc, "LeafUsed")[0];
-    const failed = logsOf(rc, "OpFailed")[0];
-    const leaf = Number(used?.args.leaf);
-    st.vals["11.burnedLeaf"] = leaf;
-    const after = await getAccount(G);
-    result("11-opfailed", "11", "session.execute: bakiyeden fazla çekim (0.0002 ETH, bakiye 0.0001)", `tx başarılı, OpFailed(InsufficientBalance), leaf harcanır, uygulama hata verir`, `tx ${rc.status}, OpFailed(${failed ? opErr(failed.args.reason as Hex) : "yok"}), leaf ${leaf}, nextLeaf ${before.nextLeaf} -> ${after.nextLeaf}, bakiye ${after.balance}; uygulama: "${msg}"`, rc.status === "success" && !!failed && opErr(failed.args.reason as Hex) === "InsufficientBalance" && after.nextLeaf === leaf + 1 && after.balance === parseEther("0.0001") && /InsufficientBalance/.test(msg), [appLabel]);
-    st.vals["11.gap"] = `${before.nextLeaf} -> ${leaf}`;
+    const rcs = await Promise.all(labels.map((l) => waitRec(st.txs[l]!)));
+    const info = rcs.map((rc, i) => {
+      const leaf = Number(logsOf(rc, "LeafUsed")[0]?.args.leaf);
+      const f = logsOf(rc, "OpFailed")[0];
+      return { label: labels[i]!, rc, leaf, failed: f ? opErr(f.args.reason as Hex) : null };
+    });
+    const bad = info.find((x) => x.failed);
+    const good = info.find((x) => !x.failed);
+    const a = await getAccount(G);
+    result("11-race", "11", "İki eşzamanlı session.execute (her biri 0.00015 çeker, bakiye 0.0002)", "biri başarılı; diğeri tx başarılı + OpFailed(InsufficientBalance), uygulama OpFailedError atar; bakiye 0.00005", `${info.map((x) => `${x.label}: leaf ${x.leaf}, tx ${x.rc.status}, OpFailed=${x.failed ?? "yok"}`).join("; ")}; uygulama: ${outcomes.join(" / ")}; bakiye ${a.balance}`, !!bad && !!good && bad.failed === "InsufficientBalance" && bad.rc.status === "success" && outcomes.some((o) => o.startsWith("OpFailedError")) && outcomes.includes("ok") && a.balance === parseEther("0.00005"), labels);
+    if (!bad) return;
+    st.vals["11.burnedLeaf"] = bad.leaf;
+    save();
     // The client refuses the spent leaf.
     let claim = "kabul etti";
     try {
-      m.keystore.claimLeaf(key.keyId, leaf);
+      m.keystore.claimLeaf(key.keyId, bad.leaf);
     } catch (e) {
       claim = (e as Error).message;
     }
     let sign = "imzaladı";
     try {
-      await m.pq.signOp(key, { chainId: Number(CHAIN_ID), vault: VAULT, accountId: G, keyEpoch: after.keyEpoch, leaf, opType: OpType.WithdrawEth, deadline: BigInt(await latestTs()) + 600n, opData: unhex(enc.withdraw(addr("G"), 1n)) });
+      await m.pq.signOp(key, { chainId: Number(CHAIN_ID), vault: VAULT, accountId: G, keyEpoch: a.keyEpoch, leaf: bad.leaf, opType: OpType.WithdrawEth, deadline: (await latestTs()) + 600n, opData: unhex(enc.withdraw(addr("G"), 1n)) });
     } catch (e) {
       sign = (e as Error).message;
     }
-    const next = m.keystore.nextSafeLeaf(key.keyId, after.nextLeaf);
-    result("11-client-refuses", "11", `İstemci (keystore.claimLeaf, pq.signOp) harcanan leaf ${leaf}'i tekrar kullanmayı reddeder`, `ikisi de hata, nextSafeLeaf=${leaf + 1}`, `claimLeaf: "${claim}"; signOp: "${sign}"; nextSafeLeaf=${next}`, /already used/.test(claim) && /already used/.test(sign) && next === leaf + 1);
+    const next = m.keystore.nextSafeLeaf(key.keyId, a.nextLeaf);
+    result("11-client-refuses", "11", `İstemci (keystore.claimLeaf, pq.signOp) OpFailed ile harcanan leaf ${bad.leaf}'i tekrar kullanmayı reddeder`, `ikisi de hata, nextSafeLeaf > ${bad.leaf}`, `claimLeaf: "${claim}"; signOp: "${sign}"; nextSafeLeaf=${next}, zincir nextLeaf=${a.nextLeaf}`, /already used/.test(claim) && /already used/.test(sign) && next > bad.leaf);
     // The chain refuses it too: replay the exact burned signature.
-    const tx = await pub.getTransaction({ hash: rc.transactionHash });
+    const tx = await pub.getTransaction({ hash: bad.rc.transactionHash });
     const d = decodeFunctionData({ abi: VABI, data: tx.input });
-    await revertOnchain("11-chain-refuses", "11", `Harcanan leaf ${leaf}'in imzası (aynı tx girdisi) tekrar gönderilir`, "BadLeaf", acc("G"), { address: VAULT, fn: "execute", args: d.args as unknown[] }, 1_500_000n);
+    await revertOnchain("11-chain-refuses", "11", `Harcanan leaf ${bad.leaf}'in imzası (aynı tx girdisi) tekrar gönderilir`, "BadLeaf", acc("G"), { address: VAULT, fn: "execute", args: d.args as unknown[] }, 1_500_000n);
   });
   await step("11-app-withdraw", async () => {
     const m = await app();
-    const c = appChain("G", "11");
+    const c = await appChain("G", "11");
     const G = idOf("G");
     const key = await m.session.unlockMainKey(c as never, unhex(W.G!.mainMaster), G);
-    appLabel = "app-withdraw-G";
     const wBefore = await memo("11.gWallet", () => ethBal(addr("G")));
-    if (!st.txs[appLabel]) await m.session.execute(c as never, key, G, OpType.WithdrawEth, enc.withdraw(addr("G"), parseEther("0.0001")), (s) => console.log(`  app: ${s}`));
-    const rc = await waitRec(st.txs[appLabel]!);
+    if (!st.txs["app-withdraw-G"]) {
+      appLabels.push("app-withdraw-G");
+      await m.session.execute(c as never, key, G, OpType.WithdrawEth, enc.withdraw(addr("G"), parseEther("0.00005")), appLog);
+      appLabels.length = 0;
+    }
+    const rc = await waitRec(st.txs["app-withdraw-G"]!);
     const leaf = Number(logsOf(rc, "LeafUsed")[0]!.args.leaf);
     const a = await getAccount(G);
     const wAfter = await ethBal(addr("G"));
     const fee = rc.gasUsed * rc.effectiveGasPrice;
-    result("11-withdraw", "11", "session.execute ile 0.0001 ETH çekim (sonraki leaf)", `leaf ${Number(st.vals["11.burnedLeaf"]) + 1}, bakiye 0, cüzdan +0.0001 - gas`, `leaf ${leaf}, bakiye ${a.balance}, cüzdan ${wAfter - big(wBefore)} (gas ${fee})`, leaf === Number(st.vals["11.burnedLeaf"]) + 1 && a.balance === 0n && wAfter - big(wBefore) === parseEther("0.0001") - fee, [appLabel]);
+    result("11-withdraw", "11", "session.execute ile kalan 0.00005 ETH çekilir", `harcanan leaf'ten büyük leaf, bakiye 0, cüzdan +0.00005 - gas`, `leaf ${leaf}, bakiye ${a.balance}, cüzdan ${wAfter - big(wBefore)} (gas ${fee})`, leaf > Number(st.vals["11.burnedLeaf"] ?? -1) && a.balance === 0n && wAfter - big(wBefore) === parseEther("0.00005") - fee, ["app-withdraw-G"]);
     await checkAccounting("app");
   });
 }
@@ -1188,7 +1254,7 @@ async function s11App() {
 async function s12AppReads() {
   await step("12-app-reads", async () => {
     const m = await app();
-    const r = appReader();
+    const r = await appReader();
     const ids = NAMES.map((n) => idOf(n));
     const bad: string[] = [];
     for (const [i, id] of ids.entries()) {
@@ -1223,10 +1289,10 @@ async function s12AppReads() {
     const sold = (await pub.getContractEvents({ address: VAULT, abi: VABI, eventName: "Sold", fromBlock: BigInt(DEPLOYMENT.deployBlock) } as never)).length;
     const sales = acts.filter((a) => a.kind === "sale").length;
     result("12-activity", "12", "market.activity satış satırları = Sold olayları", `${sold}`, `${sales} (toplam ${acts.length} satır)`, sales === sold);
-    const ch = appChain("H", "12");
+    const ch = await appChain("H", "12");
     const ofH = await m.session.accountsOfWallet(ch as never);
     result("12-accounts-of", "12", "session.accountsOfWallet(H): H'nin cosigner olduğu hesaplar", `[${idOf("H")}, ${idOf("E")}]`, `[${ofH}]`, ofH.includes(idOf("H")) && ofH.includes(idOf("E")) && ofH.length === 2);
-    const chE = appChain("E", "12");
+    const chE = await appChain("E", "12");
     const ofE = await m.session.accountsOfWallet(chE as never);
     result("12-accounts-of-E", "12", "session.accountsOfWallet(E): cosigner devrinden sonra E cüzdanı", "[] (hesap H'ye geçti)", `[${ofE}]`, ofE.length === 0);
   });
@@ -1314,7 +1380,7 @@ async function finish() {
     vaultLeft += (await getAccount(1n)).balance;
     const startW = st.vals["start.wallets"] as Record<string, string>;
     const start = big(st.vals["start.deployer"]) + Object.values(startW).reduce((s, v) => s + BigInt(v), 0n);
-    const end = depEnd + Object.values(walletsEnd).reduce((s, v) => s + BigInt(v), 0n) + vaultLeft;
+    const end = depEnd + (Object.values(walletsEnd) as string[]).reduce((s, v) => s + BigInt(v), 0n) + vaultLeft;
     st.vals["end.deployer"] = depEnd.toString();
     st.vals["end.wallets"] = walletsEnd;
     st.vals["end.vaultLeft"] = vaultLeft.toString();

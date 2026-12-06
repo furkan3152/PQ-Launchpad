@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { formatEther, parseEther, type Address } from "viem";
+import { formatEther, parseEther, parseEventLogs, type Address } from "viem";
 import { collectionAbi, vaultAbi } from "../abi.generated";
 import { useApp } from "../state";
 import type { Reader } from "../lib/chain";
@@ -60,6 +60,7 @@ import {
   mintedPct,
   rarityReady,
   itemLink,
+  Link,
   useInView,
   useReducedMotion,
 } from "../components/ui";
@@ -83,7 +84,7 @@ async function holders(r: Reader, col: Collection, acts: Activity[]): Promise<Ma
     const a = acts[i]!; // oldest to newest
     if (a.kind === "mint") {
       for (let id = a.first; id < a.first + a.quantity; id++) own.set(id, `a:${a.account}`), outside.delete(id);
-    } else if (a.kind === "sale" || a.kind === "transfer") {
+    } else if (a.kind === "sale" || a.kind === "transfer" || a.kind === "deposit") {
       own.set(a.tokenId, `a:${a.account}`);
       outside.delete(a.tokenId);
     } else if (a.kind === "unvault") {
@@ -292,7 +293,7 @@ function Identity({ col, state }: { col: Collection; state: ReturnType<typeof mi
             <b>Qwaddle</b>
           ) : (
             <>
-              <b>PQ account #{col.creatorAccountId.toString()}</b> <CopyAddress address={col.creator} label="Copy creator address" />
+              <b aria-label={`PQ account ${col.creatorAccountId}`}>PQ #{col.creatorAccountId.toString()}</b> <CopyAddress address={col.creator} label="Copy creator address" />
             </>
           )}
         </span>
@@ -320,7 +321,7 @@ function Identity({ col, state }: { col: Collection; state: ReturnType<typeof mi
 // ------------------------------------------------------------------ mint
 
 function useMintInfo(col: Collection) {
-  const { reader, chain, version } = useApp();
+  const { reader, chain, session, version } = useApp();
   const [info, setInfo] = useState<{ batch: bigint; mine: bigint | null } | null>(null);
   useEffect(() => {
     if (!reader) return;
@@ -329,14 +330,16 @@ function useMintInfo(col: Collection) {
     Promise.all([
       r.readContract({ address: col.address, abi: collectionAbi, functionName: "MAX_BATCH" }),
       chain ? r.readContract({ address: col.address, abi: collectionAbi, functionName: "mintedBy", args: [chain.account] }) : Promise.resolve(null),
+      // The limit also applies per vault account (mintedTo), whichever wallet sends the mint.
+      chain && session ? r.readContract({ address: col.address, abi: collectionAbi, functionName: "mintedTo", args: [session.accountId] }) : Promise.resolve(null),
     ]).then(
-      ([batch, mine]) => live && setInfo({ batch, mine }),
+      ([batch, byWallet, toAccount]) => live && setInfo({ batch, mine: byWallet === null ? null : toAccount !== null && toAccount > byWallet ? toAccount : byWallet }),
       () => live && setInfo(null),
     );
     return () => {
       live = false;
     };
-  }, [reader, chain, col.address, version]);
+  }, [reader, chain, session?.accountId, col.address, version]);
   return info;
 }
 
@@ -348,7 +351,7 @@ function MintBody({ col, state, onDone }: { col: Collection; state: "live" | "so
   const info = useMintInfo(col);
   const [qty, setQty] = useState(1);
   const [pending, setPending] = useState(false);
-  const [minted, setMinted] = useState<{ n: number; at: number; capped: "wallet" | "supply" | null } | null>(null);
+  const [minted, setMinted] = useState<{ n: number; at: number; capped: "wallet" | "supply" | null; first: bigint | null } | null>(null);
   const left = col.maxSupply - col.totalMinted;
   const walletLeft = info?.mine != null ? col.maxPerWallet - info.mine : col.maxPerWallet;
   let cap = left < walletLeft ? left : walletLeft;
@@ -360,10 +363,15 @@ function MintBody({ col, state, onDone }: { col: Collection; state: "live" | "so
   const doMint = async () => {
     if (!chain || !session) return;
     setPending(true);
-    const ok = await run(`Mint ${q} × ${col.name}`, () => mint(chain, col.address, BigInt(q), session.accountId, total));
+    let first: bigint | null = null;
+    const ok = await run(`Mint ${q} × ${col.name}`, async () => {
+      const receipt = await mint(chain, col.address, BigInt(q), session.accountId, total);
+      const [ev] = parseEventLogs({ abi: vaultAbi, eventName: "NftMinted", logs: receipt.logs });
+      first = ev?.args.firstTokenId ?? null;
+    });
     setPending(false);
     // Caps as they stand after this mint (reads may refresh a block later).
-    if (ok) setMinted({ n: q, at: Date.now(), capped: walletLeft - BigInt(q) <= 0n ? "wallet" : left - BigInt(q) <= 0n ? "supply" : null });
+    if (ok) setMinted({ n: q, at: Date.now(), first, capped: walletLeft - BigInt(q) <= 0n ? "wallet" : left - BigInt(q) <= 0n ? "supply" : null });
   };
 
   return (
@@ -396,7 +404,19 @@ function MintBody({ col, state, onDone }: { col: Collection; state: "live" | "so
             <b>
               Minted {minted.n} {minted.n === 1 ? "item" : "items"}
             </b>
-            <span>Sealed into your vault. They join the grid as soon as the block is read.</span>
+            <span>
+              Sealed into your vault.
+              {col.onchainTraits ? " Traits are drawn from the next block, so the art shows as revealing for a moment." : " They join the grid as soon as the block is read."}
+            </span>
+            {minted.first !== null && (
+              <span className="cp-minted-art">
+                {Array.from({ length: Math.min(minted.n, 10) }, (_, i) => minted.first! + BigInt(i)).map((id) => (
+                  <Link key={String(id)} to={itemLink(col.address, id)} title={`${col.name} #${id}`}>
+                    <TokenImg col={col} id={id} />
+                  </Link>
+                ))}
+              </span>
+            )}
             {minted.capped && (
               <span>
                 {minted.capped === "supply"
@@ -640,7 +660,7 @@ function useTraits(col: Collection, ids: bigint[]) {
 
 function Items({ data }: { data: PageData }) {
   const { col, schema, acts, listings, owners } = data;
-  const { session } = useApp();
+  const { session, chain } = useApp();
   const ids = useMemo(() => Array.from({ length: Number(col.totalMinted) }, (_, i) => BigInt(i + 1)), [col.totalMinted]);
   const traits = useTraits(col, ids);
   const traitsDone = schema.length > 0 && traits.size >= ids.length;
@@ -782,6 +802,17 @@ function Items({ data }: { data: PageData }) {
 
   const myAccount = session?.accountId;
   const mine = (id: bigint) => myAccount !== undefined && owners?.get(id) === `a:${myAccount}`;
+  /** Badge for items held in a wallet outside the vault (not buyable here). */
+  const outsideBadge = (id: bigint) => {
+    const o = owners?.get(id);
+    if (!o?.startsWith("w:")) return undefined;
+    const yours = !!chain && o === `w:${lc(chain.account)}`;
+    return (
+      <Badge tone="ice" icon="wallet" title={yours ? "In your wallet, outside the vault" : "Held in a wallet, outside the vault"}>
+        {yours ? "In your wallet" : "In wallet"}
+      </Badge>
+    );
+  };
 
   return (
     <>
@@ -909,7 +940,7 @@ function Items({ data }: { data: PageData }) {
                         ) : undefined
                       }
                       onBuy={l && !own ? () => setBuying(l) : undefined}
-                      corner={own ? <Badge tone="pq">Yours</Badge> : undefined}
+                      corner={own ? <Badge tone="pq">Yours</Badge> : outsideBadge(id)}
                     />
                   );
                 })}

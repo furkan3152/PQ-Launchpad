@@ -2,7 +2,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { formatEther, type Address } from "viem";
 import { useApp } from "../state";
-import { collectionImage, tokenImage, type Collection } from "../lib/market";
+import { collectionImage, isNotRevealed, tokenImage, type Collection } from "../lib/market";
+import { Qelvin } from "./Qelvin";
 
 /** Wei to a short ETH string ("0.0125"). null/undefined -> "—". */
 export function eth(wei: bigint | null | undefined, digits = 4) {
@@ -62,10 +63,51 @@ export function Frost({ label }: { label?: string }) {
   return <span className="sk frost" role="img" aria-label={label ?? "Loading"} />;
 }
 
+/**
+ * Shown where a token's art would be while its traits are still being revealed: traits
+ * come from the hash of the block after the mint, so they appear a moment later.
+ */
+export function Revealing({ size = 40 }: { size?: number }) {
+  return (
+    <span className="reveal-wait" role="status" title="Traits appear after the next block">
+      <Qelvin pose="think" size={size} />
+      <span className="reveal-wait-t">Revealing…</span>
+    </span>
+  );
+}
+
+/** Retry delay while a token is revealing: quick at first, then slower. */
+export const revealRetryMs = (tries: number) => (tries < 20 ? 3000 : 15000);
+
 export function TokenImg({ col, id, className }: { col: Collection; id: bigint; className?: string }) {
   const { reader } = useApp();
-  const { data } = useLoad(() => (reader ? tokenImage(reader, col, id) : null), [reader, col.address, id]);
-  return data ? <img className={`art ${className ?? ""}`} src={data} alt={`${col.name} #${id}`} loading="lazy" /> : <Frost />;
+  const [state, setState] = useState<{ src?: string | null; revealing?: boolean }>({});
+  useEffect(() => {
+    if (!reader) return;
+    let live = true;
+    let tries = 0;
+    let timer: number | undefined;
+    setState({});
+    const load = () =>
+      tokenImage(reader, col, id).then(
+        (src) => live && setState({ src }),
+        (e) => {
+          if (!live) return;
+          if (isNotRevealed(e)) {
+            setState({ revealing: true });
+            timer = window.setTimeout(load, revealRetryMs(tries++));
+          } else setState({ src: null });
+        },
+      );
+    void load();
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reader, col.address, col.onchainTraits, id]);
+  if (state.revealing) return <Revealing />;
+  return state.src ? <img className={`art ${className ?? ""}`} src={state.src} alt={`${col.name} #${id}`} loading="lazy" /> : <Frost />;
 }
 
 export function CollectionImg({ col, className }: { col: Collection; className?: string }) {

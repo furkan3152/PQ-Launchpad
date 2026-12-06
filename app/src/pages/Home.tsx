@@ -5,7 +5,8 @@
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useApp } from "../state";
-import { collectionAbi } from "../abi.generated";
+import { parseEventLogs } from "viem";
+import { collectionAbi, vaultAbi } from "../abi.generated";
 import { fmtPct, mintState, type Collection } from "../lib/market";
 import { dailyVolume, loadHome, mintedBy, recentMints, windowVolume, type HomeData, type MarketRow } from "../lib/home";
 import { mint } from "../lib/session";
@@ -208,13 +209,14 @@ function Hero({ col, data }: { col: Collection; data: HomeData }) {
   const row = data.rows.find((r) => r.col.address === col.address);
   const state = mintState(col, BigInt(data.now));
   const recent = recentMints(data.acts, col.address, 4);
-  const [party, setParty] = useState<{ key: number; n: number } | null>(null);
+  const [party, setParty] = useState<{ key: number; n: number; first: bigint | null } | null>(null);
   useEffect(() => {
     if (!party) return;
-    const id = window.setTimeout(() => setParty(null), 7000);
+    // Long enough for the traits to be revealed (they come from the next block).
+    const id = window.setTimeout(() => setParty(null), 15000);
     return () => window.clearTimeout(id);
   }, [party]);
-  const onMinted = (n: number) => setParty((p) => ({ key: (p?.key ?? 0) + 1, n }));
+  const onMinted = (n: number, first: bigint | null) => setParty((p) => ({ key: (p?.key ?? 0) + 1, n, first }));
 
   return (
     <>
@@ -271,7 +273,7 @@ function Hero({ col, data }: { col: Collection; data: HomeData }) {
                 <MintControls col={col} state={state} showView onMinted={onMinted} />
               </>
             )}
-            {party && <MintParty key={party.key} n={party.n} name={col.name} onClose={() => setParty(null)} />}
+            {party && <MintParty key={party.key} n={party.n} first={party.first} col={col} onClose={() => setParty(null)} />}
           </div>
         </div>
         {recent.length > 0 && <JustMinted col={col} ids={recent} />}
@@ -336,7 +338,7 @@ function MintControls({
   state: ReturnType<typeof mintState>;
   showView?: boolean;
   onDone?: () => void;
-  onMinted?: (n: number) => void;
+  onMinted?: (n: number, first: bigint | null) => void;
 }) {
   const { chain, session, run, connectWallet, busy, version } = useApp();
   const [qty, setQty] = useState(1);
@@ -383,11 +385,15 @@ function MintControls({
         loading={busy !== null && busy.startsWith("Mint")}
         disabled={busy !== null}
         onClick={async () => {
-          const ok = await run(`Mint ${q} ${col.name}`, () => mint(chain, col.address, BigInt(q), session.accountId, total));
+          let first: bigint | null = null;
+          const ok = await run(`Mint ${q} ${col.name}`, async () => {
+            const receipt = await mint(chain, col.address, BigInt(q), session.accountId, total);
+            first = parseEventLogs({ abi: vaultAbi, eventName: "NftMinted", logs: receipt.logs })[0]?.args.firstTokenId ?? null;
+          });
           if (ok) {
             setQty(1);
             onDone?.();
-            onMinted?.(q);
+            onMinted?.(q, first);
           }
         }}
       >
@@ -494,15 +500,27 @@ function IcePeek({ paused }: { paused?: boolean }) {
 }
 
 /** Shown in the mint box right after a successful mint: a snow burst and a jumping Qelvin. */
-function MintParty({ n, name, onClose }: { n: number; name: string; onClose: () => void }) {
+function MintParty({ n, first, col, onClose }: { n: number; first: bigint | null; col: Collection; onClose: () => void }) {
   return (
     <div className="hm-party" role="status">
       <Celebrate qelvin size={80} />
       <div className="hm-party-txt">
         <b>
-          Minted {n} {name}
+          Minted {n} {col.name}
         </b>
-        <span>{n === 1 ? "It is" : "They are"} in your vault now.</span>
+        <span>
+          {n === 1 ? "It is" : "They are"} in your vault now.
+          {col.onchainTraits && " Traits are drawn from the next block, so the art shows as revealing for a moment."}
+        </span>
+        {first !== null && (
+          <span className="cp-minted-art">
+            {Array.from({ length: Math.min(n, 10) }, (_, i) => first + BigInt(i)).map((id) => (
+              <Link key={String(id)} to={itemLink(col.address, id)} title={`${col.name} #${id}`}>
+                <TokenImg col={col} id={id} />
+              </Link>
+            ))}
+          </span>
+        )}
         <div className="row tight">
           <ButtonLink to="/me" variant="primary" size="sm" iconRight="arrow">
             Open your vault

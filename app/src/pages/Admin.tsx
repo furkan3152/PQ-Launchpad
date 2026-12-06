@@ -400,7 +400,7 @@ function GenesisPanel({ data }: { data: AdminData | undefined }) {
               <div className="grow stack tight">
                 <CollectionName col={g} link />
                 <span className="faint small">
-                  by <span className="mono">{short(g.creator)}</span> · PQ account #{String(g.creatorAccountId)}
+                  by <span className="mono">{short(g.creator)}</span> · PQ #{String(g.creatorAccountId)}
                 </span>
               </div>
               <ButtonLink to={colLink(g.address)} size="sm" iconRight="right">
@@ -618,7 +618,7 @@ function TreasuryPanel({ data }: { data: AdminData | undefined }) {
           <>
             <KeyValues
               rows={[
-                { k: "Treasury", v: `PQ account #${String(TREASURY_ACCOUNT)}` },
+                { k: "Treasury", v: `PQ #${String(TREASURY_ACCOUNT)}` },
                 { k: "Fees credited, all time", v: `${eth(data.fees, 4)} ETH` },
                 { k: "Marketplace sales", v: fmtInt(data.sales) },
                 { k: "Sale volume", v: `${eth(data.volume, 4)} ETH` },

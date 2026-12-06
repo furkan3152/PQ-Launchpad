@@ -3,7 +3,7 @@
  * activity, all read straight from the chain. Immutable data (sealed trait sets,
  * token traits and images) is cached in memory; everything else is read fresh.
  */
-import { parseEventLogs, type Address, type Log } from "viem";
+import { BaseError, ContractFunctionRevertedError, parseEventLogs, toFunctionSelector, type Address, type Log } from "viem";
 import { collectionAbi, factoryAbi, vaultAbi } from "../abi.generated";
 import type { Reader } from "./chain";
 import { isOfficial } from "./gate";

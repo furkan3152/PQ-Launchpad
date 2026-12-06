@@ -430,7 +430,7 @@ export function BuyModal({ address, tokenId, listing, onDone }: BuyModalProps) {
             </span>
           </SuccessHero>
           <Callout tone="aurora" icon="vault">
-            It's in your vault (PQ account #{session?.accountId.toString()}). Moving it needs your vault key and your wallet.
+            It's in your vault (PQ #{session?.accountId.toString()}). Moving it needs your vault key and your wallet.
           </Callout>
         </div>
       </Modal>
@@ -476,7 +476,7 @@ export function BuyModal({ address, tokenId, listing, onDone }: BuyModalProps) {
             <span className="tm-price">
               {eth(price)} <small>ETH</small>
             </span>
-            <span className="tm-sub">Seller · PQ account #{(live ?? listing).seller.toString()}</span>
+            <span className="tm-sub">Seller · PQ #{(live ?? listing).seller.toString()}</span>
           </>
         }
       />
@@ -509,7 +509,7 @@ export function BuyModal({ address, tokenId, listing, onDone }: BuyModalProps) {
               v: (
                 <span className="row tight">
                   <Icon name="vault" size="sm" className="tm-aurora" />
-                  Your PQ account #{session.accountId.toString()}
+                  Your PQ #{session.accountId.toString()}
                 </span>
               ),
             },
@@ -912,7 +912,7 @@ export function TransferModal({ col, tokenId, listed, onDone }: { col: Collectio
           <Field
             label="PQ account number"
             error={err}
-            hint={ok ? `PQ account #${target.id} · cosigner ${short(target.cosigner)}` : "The item moves straight into that PQ account."}
+            hint={ok ? `PQ #${target.id} · cosigner ${short(target.cosigner)}` : "The item moves straight into that PQ account."}
           >
             {(fid, describedBy) => (
               <Input
@@ -990,7 +990,7 @@ export function UnvaultModal({ col, tokenId, listed, onDone }: { col: Collection
           {chain && (
             <KeyValues
               rows={[
-                { k: "From", v: session ? `Your PQ account #${session.accountId}` : "Your vault" },
+                { k: "From", v: session ? `Your PQ #${session.accountId}` : "Your vault" },
                 { k: "To wallet", v: <span className="mono">{short(chain.account)}</span> },
               ]}
             />
