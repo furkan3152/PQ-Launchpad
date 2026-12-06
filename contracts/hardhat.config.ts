@@ -14,6 +14,18 @@ export default defineConfig({
     sources: "./src",
     tests: { nodejs: "./test" },
   },
+  chainDescriptors: {
+    46630: {
+      name: "Robinhood Chain Testnet",
+      blockExplorers: {
+        blockscout: {
+          name: "Robinhood Testnet Explorer",
+          url: "https://explorer.testnet.chain.robinhood.com",
+          apiUrl: "https://explorer.testnet.chain.robinhood.com/api",
+        },
+      },
+    },
+  },
   networks: {
     hardhatMainnet: { type: "edr-simulated", chainType: "l1" },
     robinhoodTestnet: {
