@@ -136,12 +136,12 @@ function StudioGate({ gate }: { gate: GateState }) {
   const steps: { title: string; desc: string; state: MilestoneState }[] = [
     {
       title: "Genesis mint",
-      desc: soldOut ? "Minted out" : "Official collection is minting",
+      desc: soldOut ? "Minted out" : open ? "Still minting alongside new drops" : "Official collection is minting",
       state: soldOut || open ? "done" : "now",
     },
     {
       title: "Creator list goes first",
-      desc: creators > 0 ? `${fmtInt(creators)} allowlisted ${creators === 1 ? "creator" : "creators"} can launch` : "Allowlisted creators launch first",
+      desc: open ? "Allowlisted creators launched first" : creators > 0 ? `${fmtInt(creators)} allowlisted ${creators === 1 ? "creator" : "creators"} can launch` : "Allowlisted creators launch first",
       state: open ? "done" : creators > 0 ? "now" : "next",
     },
     { title: "Open to everyone", desc: "Any wallet can create a collection", state: open ? "now" : "later" },
@@ -152,7 +152,7 @@ function StudioGate({ gate }: { gate: GateState }) {
       <section className="sg-stage" aria-labelledby="sg-title">
         <GhostStudio />
         <div className="sg-card panel glass rise">
-          <GateArt />
+          <GateArt open={open} />
           <div className="sg-body">
             <div className="row tight wrap-row">
               {open ? (
@@ -347,15 +347,15 @@ function GhostStudio() {
 }
 
 /** Aurora sky, ice wall with a lock, Qelvin (idle + blink, bob) and snowfall. */
-function GateArt() {
+function GateArt({ open }: { open: boolean }) {
   return (
-    <div className="sg-art" role="img" aria-label="Qelvin waiting by a locked ice wall">
+    <div className="sg-art" role="img" aria-label={open ? "Qelvin by an unlocked ice wall" : "Qelvin waiting by a locked ice wall"}>
       <div className="sg-sky" />
       <Snowfall />
       <div className="sg-hills" />
       <div className="sg-wall">
         <span className="sg-lock">
-          <Icon name="lock" size="lg" />
+          <Icon name={open ? "unlock" : "lock"} size="lg" />
         </span>
       </div>
       <div className="sg-ground" />
