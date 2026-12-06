@@ -50,8 +50,12 @@ export function useFocusTrap(
     };
 
     // Content swaps remove the focused button; put focus back inside the dialog.
+    // Focus parked on the dialog itself moves on once a [data-autofocus] control
+    // (e.g. the success view's main action) appears.
     const mo = new MutationObserver(() => {
-      if (isTop() && lost()) (el.querySelector<HTMLElement>("[data-autofocus]") ?? el).focus({ preventScroll: true });
+      if (!isTop()) return;
+      const auto = el.querySelector<HTMLElement>("[data-autofocus]");
+      if (lost() || (document.activeElement === el && auto)) (auto ?? el).focus({ preventScroll: true });
     });
     mo.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled", "hidden"] });
 
