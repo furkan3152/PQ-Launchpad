@@ -1,0 +1,22 @@
+{
+  "name": "@qwaddle/pq-signer",
+  "version": "0.1.0",
+  "description": "LMS (RFC 8554 / NIST SP 800-208) hash-based signer and verifier for Qwaddle",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
+  "license": "MIT",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "node --import tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@noble/hashes": "2.4.0"
+  },
+  "devDependencies": {
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "@types/node": "^22"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "qwaddle",
+  "private": true,
+  "workspaces": ["packages/*", "contracts", "app"],
+  "scripts": {
+    "test": "npm run test -w packages/pq-signer && npm run test -w contracts"
+  }
+}

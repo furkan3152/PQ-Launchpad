@@ -1,0 +1,11 @@
+node_modules/
+dist/
+artifacts/
+cache/
+typechain-types/
+coverage/
+.env
+.env.*
+*.log
+.DS_Store
+contracts/ignition/deployments/chain-31337/
