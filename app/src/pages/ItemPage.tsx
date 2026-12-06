@@ -546,7 +546,7 @@ function PricePanel({ data, tokenId, rarity, open }: { data: ItemData; tokenId: 
             </div>
           </div>
         ) : (
-          <p className="ip-nofloor">No active listings in this collection yet.</p>
+          <p className="ip-nofloor">No active listings in this collection right now.</p>
         )}
         {/* Qelvin stands on a snow ledge left of the actions */}
         <div className="ip-act-row">

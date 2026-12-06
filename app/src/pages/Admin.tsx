@@ -763,7 +763,7 @@ function OpenPanel({ gate, data }: { gate: GateState; data: AdminData | undefine
           icon={ready ? "unlock" : "lock"}
           loading={sending}
           disabled={!ready || (!!busy && !sending)}
-          disabledReason={!ready ? "Tick the box and type the phrase first" : undefined}
+          disabledReason={!ready ? "Tick the box and type the phrase to continue" : undefined}
           onClick={() => void open()}
         >
           Open launchpad

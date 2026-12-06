@@ -491,7 +491,9 @@ a.ev-item:hover, .ev-item a:hover { color: var(--ice); }
 }
 
 /* long names: the rank chip drops under the name instead of truncating it */
-.cp .card .nm { flex-wrap: wrap; row-gap: 4px; }
+.cp .card .nm { flex-wrap: nowrap; }
+.cp .card .nm > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp .card .nm .rank { flex: none; }
 .cp .card .nm > span:first-child { flex: 1 1 auto; }
 
 @media (prefers-reduced-motion: reduce) {
