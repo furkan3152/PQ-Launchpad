@@ -143,7 +143,7 @@ function KeyDetails() {
             />
             <KeyValues
               rows={[
-                { k: "Account", v: <span className="mono">#{s.accountId.toString()}</span> },
+                { k: "Account", v: <span className="mono">PQ #{s.accountId.toString()}</span> },
                 { k: "Key ID", v: <KeyId id={s.key.keyId} /> },
                 { k: "Key epoch", v: <span className="num">{acct.keyEpoch}</span> },
                 { k: "Cosigner wallet", v: <CopyAddress address={acct.cosigner} label="Copy cosigner address" /> },

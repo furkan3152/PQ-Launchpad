@@ -866,7 +866,7 @@ export function TransferModal({ col, tokenId, listed, onDone }: { col: Collectio
   const ok = target !== null && target !== "missing" && !self;
   const submit = async () => {
     if (!ok || !checked) return;
-    const done = await ops.exec(`Send ${col.name} #${tokenId} to account ${target.id}`, [
+    const done = await ops.exec(`Send ${col.name} #${tokenId} to PQ #${target.id}`, [
       { label: "Send", op: OpType.TransferNft, data: enc(col.address, tokenId, "uint256", target.id) },
     ]);
     if (done) onDone(true);

@@ -800,18 +800,18 @@ function Wallet() {
             {flows ? (
               <KeyValues
                 rows={[
-                  { k: "Sale proceeds", v: `${eth(flows.totals.sales)} ETH` },
-                  { k: "Royalties", v: `${eth(flows.totals.royalties)} ETH` },
-                  { k: "Mint revenue", v: `${eth(flows.totals.mints)} ETH` },
-                  ...(flows.totals.fees > 0n ? [{ k: "Market fees", v: `${eth(flows.totals.fees)} ETH` }] : []),
-                  { k: "Deposited", v: `${eth(flows.totals.deposited)} ETH` },
-                  { k: "Withdrawn", v: `${flows.totals.withdrawn > 0n ? "−" : ""}${eth(flows.totals.withdrawn)} ETH` },
+                  { k: "Sale proceeds", v: `${eth(flows.totals.sales, 6)} ETH` },
+                  { k: "Royalties", v: `${eth(flows.totals.royalties, 6)} ETH` },
+                  { k: "Mint revenue", v: `${eth(flows.totals.mints, 6)} ETH` },
+                  ...(flows.totals.fees > 0n ? [{ k: "Market fees", v: `${eth(flows.totals.fees, 6)} ETH` }] : []),
+                  { k: "Deposited", v: `${eth(flows.totals.deposited, 6)} ETH` },
+                  { k: "Withdrawn", v: `${flows.totals.withdrawn > 0n ? "−" : ""}${eth(flows.totals.withdrawn, 6)} ETH` },
                   (() => {
                     const t = flows.totals;
                     const net = t.sales + t.royalties + t.mints + t.fees + t.deposited - t.withdrawn;
                     // "Balance" only when the event sum matches the on-chain balance
                     const k = acct && net === acct.balance ? "Balance" : "Net of these events";
-                    return { k, v: `${eth(net)} ETH`, total: true };
+                    return { k, v: `${eth(net, 6)} ETH`, total: true };
                   })(),
                 ]}
               />
@@ -849,7 +849,7 @@ function Wallet() {
             className="panel-b stack"
             onSubmit={(e) => {
               e.preventDefault();
-              if (dep && !depErr) void run("Deposit", () => depositETH(c, s.accountId, dep));
+              if (dep && !depErr) void run("Deposit", () => depositETH(c, s.accountId, dep)).then((ok) => ok && setDeposit(""));
             }}
           >
             <Field label="Amount" error={depErr ?? undefined} hint={walletBal !== undefined ? `Wallet balance: ${eth(walletBal)} ETH` : undefined}>
@@ -904,9 +904,13 @@ function Wallet() {
               loading={busy?.startsWith("Withdraw")}
               disabled={!wd || !!wdErr || !!toErr || !isAddress(dest) || !!busy}
               onClick={() =>
-                run("Withdraw", (step) =>
+                void run("Withdraw", (step) =>
                   execute(c, s.key, s.accountId, OpType.WithdrawEth, encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [getAddress(dest), wd!]), step),
-                )
+                ).then((ok) => {
+                  // The sent amount is gone from the vault: clear it so the form does not
+                  // turn red with "More than the vault balance" right after a success.
+                  if (ok) setWithdraw("");
+                })
               }
             >
               Withdraw (PQ signed)

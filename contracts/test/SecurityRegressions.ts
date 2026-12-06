@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { network } from "hardhat";
-import { encodeFunctionData, parseEther, toHex, type Hex } from "viem";
+import { encodeFunctionData, parseEther, toFunctionSelector, toHex, type Hex } from "viem";
 import { KeyPurpose, LmsPrivateKey, OpType, QWADDLE_LMOTS, QWADDLE_LMS, buildTree } from "@qwaddle/pq-signer";
 
 import {
@@ -150,6 +150,35 @@ describe("Security regressions", () => {
         }
       }
       assert.ok(ran > 0 && reverted > 0);
+    });
+
+    it("runOp, the body of execute, cannot be called by anyone but the vault, not even during a withdraw", async () => {
+      const env = await deploy();
+      const a = await open(env, 1, "reg-runop");
+      await env.vault.write.depositETH([a.id], { account: a.w.account, value: parseEther("1") });
+      const v = env.vault.address;
+      const steal = (to: Hex) => enc.withdraw(to, parseEther("1"));
+      // Directly, from the cosigner itself and from a stranger.
+      for (const w of [a.w, env.wallets[5]!]) {
+        await rejectsWith(
+          env.vault.write.runOp([a.id, OpType.WithdrawEth, steal(w.account.address)], { account: w.account }),
+          "OnlyVault",
+        );
+      }
+      // From a receiver that re-enters runOp while the vault is paying it out.
+      const hostile = await env.viem.deployContract("HostileReceiver");
+      const reenter = encodeFunctionData({
+        abi: env.vault.abi,
+        functionName: "runOp",
+        args: [a.id, OpType.WithdrawEth, steal(hostile.address)],
+      });
+      await hostile.write.arm([v, reenter]);
+      assert.equal(await exec(env, a, OpType.WithdrawEth, enc.withdraw(hostile.address, parseEther("0.1"))), null);
+      assert.equal(await hostile.read.reentered(), true);
+      assert.equal(await hostile.read.reentrySucceeded(), false);
+      assert.equal(await hostile.read.reentryResult(), toFunctionSelector("OnlyVault()"));
+      assert.equal((await env.vault.read.getAccount([a.id])).balance, parseEther("0.9"));
+      assert.equal(await env.publicClient.getBalance({ address: hostile.address }), parseEther("0.1"));
     });
 
     it("signed ops carry a deadline: a withheld op cannot be sent later", async () => {
@@ -527,6 +556,29 @@ describe("Security regressions", () => {
       assert.equal((await col.read.traitsOf([1n])).length, 1);
       await col.write.reveal([1n]);
       assert.equal(await col.read.revealedBatches(), 1n);
+    });
+
+    it("a seed stored by reveal() within 256 blocks stays fixed; an unstored one is drawn again after 256 blocks", async () => {
+      const env = await deploy();
+      const a = await open(env, 1, "reg-keeper");
+      const col = await collection(env, a, { baseURI: "" });
+      await sealTraits(col, { account: a.w.account });
+      await col.write.mint([1n, a.id], { account: a.w.account });
+      await env.networkHelpers.mine(2);
+      await col.write.mint([1n, a.id], { account: a.w.account });
+      await env.networkHelpers.mine(2);
+      // Both seeds are readable now; only batch 0 was stored (by the second mint).
+      assert.equal(await col.read.revealedBatches(), 1n);
+      const seen1 = await col.read.seedOf([1n]);
+      const seen2 = await col.read.seedOf([2n]);
+      await env.networkHelpers.mine(300);
+      assert.equal(await col.read.seedOf([1n]), seen1, "a stored seed never changes");
+      // Batch 1 was shown but never stored: once its block hash is gone it is redrawn.
+      // This is why a keeper must call reveal() within 256 blocks of every last mint.
+      await rejectsWith(col.read.seedOf([2n]), "NotRevealed");
+      await col.write.reveal([1n]);
+      await env.networkHelpers.mine(2);
+      assert.notEqual(await col.read.seedOf([2n]), seen2);
     });
 
     it("a third party filling an account's holdings does not stop it being read page by page", async () => {
