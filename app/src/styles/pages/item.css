@@ -230,3 +230,7 @@
   .ip-frame:hover > .art, .ip-trait:hover { transform: none; }
   .ip-trait .meter i, .tm-steps li.now .n { animation: none; }
 }
+
+/* Disabled buttons with a reason are wrapped in .tip-wrap; keep footer buttons equal width. */
+.modal-f > .tip-wrap { flex: 1; display: flex; }
+.modal-f > .tip-wrap > .btn { flex: 1; }

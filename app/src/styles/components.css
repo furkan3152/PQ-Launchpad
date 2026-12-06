@@ -728,6 +728,7 @@ button.chip:hover { border-color: var(--line-3); }
   .scrim.modal-scrim { place-items: end center; padding: 0; }
   .modal.sheet-m { width: 100%; max-height: 92vh; border-radius: var(--r-xl) var(--r-xl) 0 0; border-bottom: 0; padding-bottom: env(safe-area-inset-bottom, 0px); animation: sheet-up 320ms var(--ease-out) both; }
   .modal-f { flex-direction: column-reverse; }
+  .modal-f .btn, .modal-f > .tip-wrap { flex: none; }
 }
 
 /* ================================================================ toast */
