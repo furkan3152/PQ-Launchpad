@@ -1,0 +1,973 @@
+/**
+ * Trade dialogs shared by the collection, item and vault pages.
+ *
+ * - BuyModal: fixed-price purchase into the buyer's vault account (wallet pays).
+ * - ListModal: list, or edit the price (cancel + relist: two vault signatures).
+ * - CancelListingModal: cancel an active listing (one vault signature).
+ * - TransferModal: move the item to another vault account (one vault signature).
+ * - UnvaultModal: withdraw the item to the connected wallet (one vault signature).
+ *
+ * Every vault operation goes through lib/session.execute (LMS one-time signature +
+ * cosigner wallet) wrapped in run() for the toast and busy state.
+ */
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { encodeAbiParameters, formatEther, parseEther, type Address, type Hex } from "viem";
+import { vaultAbi } from "../abi.generated";
+import { useApp } from "../state";
+import { explain, onTx, type Reader } from "../lib/chain";
+import { OpType } from "../lib/digest";
+import { nextSafeLeaf } from "../lib/keystore";
+import { buy, execute, LEAVES, readAccount } from "../lib/session";
+import { readCollection, tokenState, type Collection, type Listing } from "../lib/market";
+import {
+  Button,
+  ButtonLink,
+  Callout,
+  Checkbox,
+  CollectionName,
+  Field,
+  Icon,
+  Input,
+  KeyValues,
+  Modal,
+  PriceInput,
+  Skeleton,
+  TokenImg,
+  eth,
+  short,
+  useLoad,
+} from "./ui";
+
+// ------------------------------------------------------------------ shared helpers
+
+const BPS = 10_000n;
+const feeMemo = new Map<string, Promise<number>>();
+
+/** Marketplace fee in basis points (immutable on the vault, so cached for the session). */
+export function marketFeeBps(r: Reader): Promise<number> {
+  const k = `${r.chainId}:${r.deployment.vault.toLowerCase()}`;
+  let p = feeMemo.get(k);
+  if (!p) {
+    p = r.publicClient.readContract({ address: r.deployment.vault, abi: vaultAbi, functionName: "MARKET_FEE_BPS" }).then(Number);
+    feeMemo.set(k, p);
+    p.catch(() => feeMemo.delete(k));
+  }
+  return p;
+}
+
+/** "1%", "2.5%" from basis points. */
+export const bpsPct = (bps: number) => `${(bps / 100).toLocaleString("en-US", { maximumFractionDigits: 2 })}%`;
+
+/** Exact payout split, mirroring QwaddleVault.buy() (integer division per part). */
+export function payout(price: bigint, feeBps: number, royaltyBps: number) {
+  const fee = (price * BigInt(feeBps)) / BPS;
+  const royalty = (price * BigInt(royaltyBps)) / BPS;
+  return { fee, royalty, receive: price - fee - royalty };
+}
+
+/** Parses a user-typed ETH amount; null when empty or invalid. */
+export function parseEthInput(s: string): bigint | null {
+  const t = s.trim();
+  if (!/^\d*\.?\d*$/.test(t) || t === "" || t === ".") return null;
+  const [, dec = ""] = t.split(".");
+  if (dec.length > 18) return null;
+  try {
+    return parseEther(t as `${number}`);
+  } catch {
+    return null;
+  }
+}
+
+/** Exact small amounts for fee rows: up to 8 decimals, trailing zeros trimmed. */
+export function ethExact(wei: bigint) {
+  const [i, d = ""] = formatEther(wei).split(".");
+  const dd = d.slice(0, 8).replace(/0+$/, "");
+  if (!dd && wei > 0n && i === "0") return "<0.00000001";
+  return `${Number(i).toLocaleString("en-US")}${dd ? `.${dd}` : ""}`;
+}
+
+/** Plain decimal string for an amount, suitable for an input value. */
+const ethInput = (wei: bigint) => {
+  const s = formatEther(wei);
+  // keep at most 6 decimals for chip fills; never round up past the source value
+  const [i, d = ""] = s.split(".");
+  const dd = d.slice(0, 6).replace(/0+$/, "");
+  return dd ? `${i}.${dd}` : i!;
+};
+
+const enc = (col: Address, id: bigint, t: "uint256" | "address", v: bigint | Address) =>
+  encodeAbiParameters([{ type: "address" }, { type: "uint256" }, { type: t }], [col, id, v as never]);
+
+/** One-time signatures left on the unlocked vault key; null while loading or locked. */
+export function useSignaturesLeft() {
+  const { chain, session, version } = useApp();
+  const { data } = useLoad(
+    () =>
+      chain && session
+        ? readAccount(chain, session.accountId).then((a) => LEAVES - Math.min(LEAVES, nextSafeLeaf(session.key.keyId, a.nextLeaf)))
+        : null,
+    [chain, session, version],
+  );
+  return chain && session ? (data ?? null) : null;
+}
+
+type Phase = "idle" | "sign" | "wallet" | "submitted" | "done";
+
+interface Op {
+  label: string;
+  op: OpType;
+  data: Hex;
+}
+
+/**
+ * Runs vault operations one after another through run(), tracking the current
+ * step for the in-dialog progress view and keeping the error text for inline display.
+ */
+function useVaultOps() {
+  const { chain, session, run } = useApp();
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [index, setIndex] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const exec = async (label: string, ops: Op[]) => {
+    if (!chain || !session) return false;
+    setError(null);
+    setIndex(0);
+    let failedAt = -1;
+    const ok = await run(label, async (step) => {
+      const off = onTx((e) => setPhase(e.phase === "wallet" ? "wallet" : "submitted"));
+      try {
+        for (let i = 0; i < ops.length; i++) {
+          failedAt = i;
+          setIndex(i);
+          setPhase("sign");
+          await execute(chain, session.key, session.accountId, ops[i]!.op, ops[i]!.data, (s) => {
+            step(ops.length > 1 ? `${ops[i]!.label}: ${s}` : s);
+            if (/^Signing/.test(s)) setPhase("sign");
+          });
+        }
+        failedAt = -1;
+      } catch (e) {
+        const text = explain(e);
+        setError(failedAt > 0 ? `${text} ${ops[0]!.label} went through, so check the item before you try again.` : text);
+        throw e;
+      } finally {
+        off();
+      }
+    });
+    setPhase(ok ? "done" : "idle");
+    return ok;
+  };
+  return { phase, index, error, exec, pending: phase !== "idle" && phase !== "done" };
+}
+
+/** Numbered step list ("1 Sign with vault key → 2 Confirm in wallet"). */
+function StepList({ steps, active, done }: { steps: ReactNode[]; active: number; done?: boolean }) {
+  return (
+    <ol className="tm-steps" aria-label="Progress">
+      {steps.map((s, i) => {
+        const state = done || i < active ? "done" : i === active ? "now" : "";
+        return (
+          <li key={i} className={state} aria-current={state === "now" ? "step" : undefined}>
+            <span className="n" aria-hidden>
+              {state === "done" ? <Icon name="check" size="sm" /> : i + 1}
+            </span>
+            <span>{s}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** Steps for a series of signed vault operations. */
+function opSteps(ops: string[], index: number, phase: Phase) {
+  const steps: string[] = [];
+  for (const l of ops) {
+    const pre = ops.length > 1 ? `${l}: ` : "";
+    steps.push(`${pre}Sign with your vault key`, `${pre}Confirm in your wallet`);
+  }
+  const within = phase === "sign" ? 0 : 1;
+  return { steps, active: phase === "done" ? steps.length : index * 2 + within };
+}
+
+/** Thumb + name + collection, with an optional right-hand column. */
+function ItemSummary({ col, tokenId, right, burst }: { col: Collection | undefined; tokenId: bigint; right?: ReactNode; burst?: boolean }) {
+  return (
+    <div className="tm-item">
+      <span className={`tm-thumb ${burst ? "burst" : ""}`}>{col ? <TokenImg col={col} id={tokenId} /> : <Skeleton h="100%" />}</span>
+      <div className="tm-item-t">
+        <div className="tm-item-n truncate">
+          {col?.name ?? <Skeleton w={120} />} #{tokenId.toString()}
+        </div>
+        {col && (
+          <div className="tm-item-c">
+            <CollectionName col={col} sealSize="sm" />
+          </div>
+        )}
+      </div>
+      {right && <div className="tm-item-r">{right}</div>}
+    </div>
+  );
+}
+
+/** Footer content when the wallet is not connected or the vault is locked; null when ready. */
+function vaultGate({ chain, session, connectWallet }: ReturnType<typeof useApp>, onClose: () => void, verb: string): ReactNode {
+  if (!chain)
+    return (
+      <>
+        <Button size="lg" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button size="lg" variant="primary" icon="wallet" data-autofocus onClick={() => void connectWallet()}>
+          Connect wallet
+        </Button>
+      </>
+    );
+  if (!session)
+    return (
+      <>
+        <Button size="lg" onClick={onClose}>
+          Cancel
+        </Button>
+        <ButtonLink size="lg" to="/vault" variant="primary" icon="key" data-autofocus onClick={onClose}>
+          Unlock vault to {verb}
+        </ButtonLink>
+      </>
+    );
+  return null;
+}
+
+/** Signature budget note shown before a signed action. */
+function SignatureNote({ uses, children }: { uses: number; children?: ReactNode }) {
+  const left = useSignaturesLeft();
+  const low = left !== null && left < LEAVES / 10;
+  const count = uses === 1 ? "a one-time signature" : `${uses} one-time signatures`;
+  return (
+    <div className={`tm-note ${low ? "low" : ""}`}>
+      <Icon name="shield" size="sm" />
+      <span>
+        {children} You approve this with {count} from your vault key and your wallet.{" "}
+        {left !== null && (
+          <>
+            <b className="num">{left.toLocaleString("en-US")}</b> of {LEAVES.toLocaleString("en-US")} signatures left.
+          </>
+        )}
+        {low && (
+          <>
+            {" "}
+            <a className="link" href="#/vault/security">
+              Rotate key
+            </a>
+          </>
+        )}
+      </span>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ buy
+
+export interface BuyModalProps {
+  address: Address;
+  tokenId: bigint;
+  listing: Listing;
+  /** Called when the dialog closes; `bought` is true after a confirmed purchase. */
+  onDone: (bought?: boolean) => void;
+}
+
+export function BuyModal({ address, tokenId, listing, onDone }: BuyModalProps) {
+  const app = useApp();
+  const { reader, chain, session, run, version } = app;
+  const [agree, setAgree] = useState(false);
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [error, setError] = useState<string | null>(null);
+  // The listing as last confirmed on-chain; starts with what the caller showed.
+  const [live, setLive] = useState<Listing | null>(listing);
+  const liveRef = useRef<Listing | null>(listing);
+  const [changed, setChanged] = useState(false);
+  const primary = useRef<HTMLButtonElement>(null);
+  const { data: col } = useLoad<Collection>(() => (reader ? readCollection(reader, address) : null), [reader, address]);
+
+  const [balance, setBalance] = useState<bigint | null>(null);
+  useEffect(() => {
+    if (!reader || !chain) return;
+    let on = true;
+    reader.publicClient.getBalance({ address: chain.account }).then((b) => on && setBalance(b), () => undefined);
+    return () => {
+      on = false;
+    };
+  }, [reader, chain, version]);
+
+  /** Reads the token's current listing; flags a change against what the buyer agreed to. */
+  const recheck = async (): Promise<Listing | null | undefined> => {
+    if (!reader) return undefined;
+    try {
+      const s = await tokenState(reader, address, tokenId);
+      const now = s.listing;
+      const prev = liveRef.current;
+      if (!now || !prev || now.id !== prev.id || now.price !== prev.price) {
+        setChanged(!!now || !!prev);
+        setAgree(false);
+      }
+      liveRef.current = now;
+      setLive(now);
+      return now;
+    } catch {
+      return undefined;
+    }
+  };
+  useEffect(() => {
+    if (phase === "idle") void recheck();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reader, address, tokenId]);
+
+  // Network fee estimate (gas × gas price); "—" when it cannot be estimated.
+  const { data: gasCost } = useLoad<bigint | null>(
+    () =>
+      chain && session && live
+        ? Promise.all([
+            chain.publicClient.estimateContractGas({
+              address: chain.deployment.vault,
+              abi: vaultAbi,
+              functionName: "buy",
+              args: [live.id, session.accountId],
+              value: live.price,
+              account: chain.account,
+            }),
+            chain.publicClient.getGasPrice(),
+          ]).then(
+            ([g, p]) => g * p,
+            () => null,
+          )
+        : null,
+    [chain, session, live?.id, live?.price],
+  );
+
+  const price = live?.price ?? listing.price;
+  const own = !!session && !!live && session.accountId === live.seller;
+  const need = price + (gasCost ?? 0n);
+  const short_ = balance !== null && balance < need;
+  const pending = phase !== "idle" && phase !== "done";
+
+  const confirm = async () => {
+    if (!chain || !session || !live) return;
+    setError(null);
+    // Re-read right before paying: never send a price the buyer did not see.
+    const now = await recheck();
+    if (!now || now.id !== live.id || now.price !== live.price) return;
+    setPhase("wallet");
+    const off = onTx((e) => setPhase(e.phase === "wallet" ? "wallet" : "submitted"));
+    const ok = await run(`Buy ${col?.name ?? "item"} #${tokenId}`, async () => {
+      try {
+        await buy(chain, now.id, session.accountId, now.price);
+      } catch (e) {
+        setError(explain(e));
+        throw e;
+      }
+    });
+    off();
+    setPhase(ok ? "done" : "idle");
+  };
+
+  if (phase === "done")
+    return (
+      <Modal
+        open
+        onClose={() => onDone(true)}
+        title="Purchase complete"
+        footer={
+          <>
+            <ButtonLink size="lg" to="/vault" onClick={() => onDone(true)}>
+              Open vault
+            </ButtonLink>
+            <Button size="lg" variant="primary" data-autofocus onClick={() => onDone(true)}>
+              Done
+            </Button>
+          </>
+        }
+      >
+        <div className="tm-success">
+          <ItemSummary col={col} tokenId={tokenId} burst right={<span className="tm-price">{eth(price)} <small>ETH</small></span>} />
+          <Callout tone="aurora" icon="vault">
+            It's in your vault (account {session?.accountId.toString()}). Moving it needs your vault key and your wallet.
+          </Callout>
+        </div>
+      </Modal>
+    );
+
+  const gate = vaultGate(app, () => onDone(false), "buy");
+
+  return (
+    <Modal
+      open
+      onClose={() => onDone(false)}
+      title="Complete purchase"
+      dismissible={!pending}
+      initialFocus={primary}
+      footer={
+        gate ?? (
+          <>
+            <Button size="lg" onClick={() => onDone(false)} disabled={pending}>
+              Cancel
+            </Button>
+            <Button
+              ref={primary}
+              size="lg"
+              variant="primary"
+              loading={pending}
+              disabled={!live || own || !agree || short_}
+              disabledReason={
+                !live ? "No longer listed" : own ? "This is your own listing" : short_ ? "Not enough ETH" : !agree ? "Tick the box to confirm" : undefined
+              }
+              onClick={() => void confirm()}
+            >
+              {!live ? "No longer available" : short_ ? "Not enough ETH" : "Confirm purchase"}
+            </Button>
+          </>
+        )
+      }
+    >
+      <ItemSummary
+        col={col}
+        tokenId={tokenId}
+        right={
+          <>
+            <span className="tm-price">
+              {eth(price)} <small>ETH</small>
+            </span>
+            <span className="tm-sub">Seller · vault #{(live ?? listing).seller.toString()}</span>
+          </>
+        }
+      />
+
+      {changed && live && (
+        <Callout tone="feet" icon="alert">
+          The listing changed while this window was open. The price is now <b>{eth(live.price)} ETH</b>. Check the total and confirm again.
+        </Callout>
+      )}
+      {!live && (
+        <Callout tone="danger" icon="alert">
+          This item is no longer listed. It may have sold or the seller cancelled.
+        </Callout>
+      )}
+
+      <KeyValues
+        rows={[
+          { k: "Item price", v: `${eth(price)} ETH` },
+          { k: "Market fee & creator earnings", v: <span className="muted">Paid by seller</span> },
+          { k: "Network fee (est.)", v: gasCost === undefined && chain && session ? <Skeleton w={70} /> : gasCost ? `${ethExact(gasCost)} ETH` : "—" },
+          { k: "You pay", v: `${eth(price)} ETH`, total: true },
+        ]}
+      />
+
+      {chain && session && (
+        <KeyValues
+          rows={[
+            {
+              k: "Delivered to",
+              v: (
+                <span className="row tight">
+                  <Icon name="vault" size="sm" className="tm-aurora" />
+                  Your vault · account {session.accountId.toString()}
+                </span>
+              ),
+            },
+            {
+              k: "Paying from",
+              v: (
+                <span className="mono">
+                  {short(chain.account)}
+                  {balance !== null ? ` · ${eth(balance)} ETH` : ""}
+                </span>
+              ),
+            },
+          ]}
+        />
+      )}
+
+      {short_ && balance !== null && (
+        <Callout tone="feet" icon="alert">
+          You need {ethExact(need - balance)} ETH more in this wallet{gasCost ? ", including the network fee" : ", plus the network fee"}.
+        </Callout>
+      )}
+      {own && (
+        <Callout tone="ice" icon="info">
+          This is your own listing. Cancel it from the item page instead.
+        </Callout>
+      )}
+
+      {chain && session && live && !own && (
+        <>
+          <Checkbox checked={agree} onChange={setAgree} disabled={pending}>
+            I understand on-chain purchases are final.
+          </Checkbox>
+          <StepList
+            steps={["Confirm the payment in your wallet", "Item lands in your vault after 1 confirmation"]}
+            active={phase === "submitted" ? 1 : phase === "wallet" ? 0 : -1}
+          />
+        </>
+      )}
+      {error && (
+        <p className="hint err" role="alert">
+          {error}
+        </p>
+      )}
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------------ list / edit price
+
+export interface MarketContext {
+  /** Lowest active listing in the collection, excluding this item. */
+  floor: bigint | null;
+  lastSale: bigint | null;
+  /** Floor of the item's rarest trait (excluding this item), when any is listed. */
+  topTrait: { name: string; floor: bigint } | null;
+}
+
+export interface ListModalProps {
+  col: Collection;
+  tokenId: bigint;
+  /** The current listing when editing the price (cancel + relist). */
+  listing: Listing | null;
+  market: MarketContext;
+  onDone: (changed?: boolean) => void;
+}
+
+export function ListModal({ col, tokenId, listing, market, onDone }: ListModalProps) {
+  const app = useApp();
+  const { reader, chain, session } = app;
+  const [text, setText] = useState(listing ? ethInput(listing.price) : "");
+  const [touched, setTouched] = useState(false);
+  const [listedAt, setListedAt] = useState<bigint | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const ops = useVaultOps();
+  const { data: feeBps } = useLoad(() => (reader ? marketFeeBps(reader) : null), [reader]);
+
+  const price = parseEthInput(text);
+  const invalid = text.trim() !== "" && (price === null || price === 0n);
+  const same = !!listing && price === listing.price;
+  const floor = market.floor;
+  const ratio = price && floor ? Number((price * 10_000n) / floor) / 10_000 : null;
+  const far = ratio !== null && (ratio < 0.5 || ratio > 3);
+  const split = price && feeBps !== undefined ? payout(price, feeBps, col.royaltyBps) : null;
+
+  const chips = useMemo(() => {
+    const c: { key: string; label: string; value: bigint; title: string }[] = [];
+    if (floor) c.push({ key: "floor", label: "Floor", value: floor, title: `Collection floor: ${eth(floor)} ETH` });
+    if (floor) c.push({ key: "plus", label: "+10%", value: (floor * 11n) / 10n, title: `10% above floor: ${eth((floor * 11n) / 10n)} ETH` });
+    if (market.lastSale) c.push({ key: "last", label: "Last sale", value: market.lastSale, title: `Last sale: ${eth(market.lastSale)} ETH` });
+    if (market.topTrait)
+      c.push({ key: "trait", label: "Trait floor", value: market.topTrait.floor, title: `Floor for ${market.topTrait.name}: ${eth(market.topTrait.floor)} ETH` });
+    return c;
+  }, [floor, market.lastSale, market.topTrait]);
+
+  const hint =
+    invalid && touched ? null : ratio === null ? null : Math.abs(ratio - 1) < 0.005 ? (
+      <span>Matches the floor</span>
+    ) : ratio > 1 ? (
+      <span className="up">{fmtRatio(ratio - 1)} above floor</span>
+    ) : (
+      <span className="warn">{fmtRatio(1 - ratio)} below floor</span>
+    );
+
+  const submit = async () => {
+    setTouched(true);
+    if (!price || invalid || same) {
+      input.current?.focus();
+      return;
+    }
+    const list: Op = { label: "List", op: OpType.List, data: enc(col.address, tokenId, "uint256", price) };
+    const all: Op[] = listing
+      ? [{ label: "Cancel old listing", op: OpType.Cancel, data: encodeAbiParameters([{ type: "uint256" }], [listing.id]) }, { ...list, label: "Relist" }]
+      : [list];
+    const ok = await ops.exec(`${listing ? "Edit price" : "List"} ${col.name} #${tokenId}`, all);
+    if (ok) setListedAt(price);
+  };
+
+  if (ops.phase === "done" && listedAt !== null)
+    return (
+      <Modal
+        open
+        onClose={() => onDone(true)}
+        title={listing ? "Price updated" : "Listed for sale"}
+        footer={
+          <Button size="lg" variant="primary" block data-autofocus onClick={() => onDone(true)}>
+            View listing
+          </Button>
+        }
+      >
+        <div className="tm-success">
+          <ItemSummary col={col} tokenId={tokenId} burst right={<span className="tm-price">{eth(listedAt)} <small>ETH</small></span>} />
+          <Callout tone="aurora" icon="check">
+            Listed at a fixed price with no expiry. It stays in your vault until it sells, and you can cancel any time.
+          </Callout>
+        </div>
+      </Modal>
+    );
+
+  const gate = vaultGate(app, () => onDone(false), "list");
+  const labels = listing ? ["Cancel old listing", "Relist"] : ["List"];
+  const progress = opSteps(labels, ops.index, ops.phase);
+
+  return (
+    <Modal
+      open
+      onClose={() => onDone(false)}
+      title={listing ? "Edit price" : "List for sale"}
+      dismissible={!ops.pending}
+      initialFocus={gate ? undefined : input}
+      footer={
+        gate ?? (
+          <>
+            <Button size="lg" onClick={() => onDone(false)} disabled={ops.pending}>
+              Cancel
+            </Button>
+            <Button
+              size="lg"
+              variant="primary"
+              loading={ops.pending}
+              disabled={!price || invalid || same || feeBps === undefined}
+              disabledReason={same ? "That is the current price" : !price ? "Enter a price" : undefined}
+              onClick={() => void submit()}
+            >
+              Review and sign
+            </Button>
+          </>
+        )
+      }
+    >
+      <ItemSummary
+        col={col}
+        tokenId={tokenId}
+        right={
+          <>
+            <span className="tm-sub">
+              Floor <b>{floor ? `${eth(floor)} ETH` : "—"}</b>
+            </span>
+            <span className="tm-sub">
+              Last sale <b>{market.lastSale ? `${eth(market.lastSale)} ETH` : "—"}</b>
+            </span>
+          </>
+        }
+      />
+
+      {ops.pending ? (
+        <StepList steps={progress.steps} active={progress.active} />
+      ) : (
+        <>
+          <Field
+            label="Price"
+            error={touched && invalid ? "Enter a price above 0 with at most 18 decimals." : ops.error}
+            hint={!ops.error && !(touched && invalid) && listing ? `Current price ${eth(listing.price)} ETH` : undefined}
+          >
+            {(id, describedBy) => (
+              <div className="stack tight">
+                <PriceInput
+                  ref={input}
+                  id={id}
+                  aria-describedby={describedBy}
+                  value={text}
+                  invalid={touched && invalid}
+                  onChange={(e) => setText(e.target.value.replace(/,/g, ".").replace(/[^\d.]/g, ""))}
+                  onBlur={() => setTouched(true)}
+                  onKeyDown={(e) => e.key === "Enter" && void submit()}
+                />
+                <div className="tm-quick-row">
+                  {chips.length > 0 && (
+                    <div className="tm-quick" role="group" aria-label="Quick prices">
+                      {chips.map((c) => (
+                        <button
+                          key={c.key}
+                          type="button"
+                          title={c.title}
+                          aria-pressed={price === c.value}
+                          onClick={() => {
+                            setText(ethInput(c.value));
+                            setTouched(true);
+                          }}
+                        >
+                          {c.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {hint && (
+                    <span className="tm-hint" aria-live="polite">
+                      {hint}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+          </Field>
+
+          {far && floor && (
+            <Callout tone="feet" icon="alert">
+              This price is {ratio! < 0.5 ? "less than half" : "more than 3×"} the floor ({eth(floor)} ETH). Check it before you sign.
+            </Callout>
+          )}
+
+          <KeyValues
+            rows={[
+              { k: "Listing price", v: price ? `${ethExact(price)} ETH` : "—" },
+              { k: `Marketplace fee${feeBps !== undefined ? ` (${bpsPct(feeBps)})` : ""}`, v: split ? `− ${ethExact(split.fee)} ETH` : "—" },
+              { k: `Creator earnings (${bpsPct(col.royaltyBps)})`, v: split ? `− ${ethExact(split.royalty)} ETH` : "—" },
+              { k: "You receive", v: <span className="tm-receive">{split ? `${ethExact(split.receive)} ETH` : "—"}</span>, total: true },
+            ]}
+          />
+
+          {chain && session && (
+            <SignatureNote uses={listing ? 2 : 1}>
+              {listing
+                ? "Editing the price cancels the current listing and lists again at the new price."
+                : "Your item stays in your vault until it sells. Fixed price, no expiry, cancel any time."}
+            </SignatureNote>
+          )}
+        </>
+      )}
+    </Modal>
+  );
+}
+
+const fmtRatio = (r: number) => `${(r * 100).toLocaleString("en-US", { maximumFractionDigits: r < 0.1 ? 1 : 0 })}%`;
+
+// ------------------------------------------------------------------ cancel listing
+
+export function CancelListingModal({ col, tokenId, listing, onDone }: { col: Collection; tokenId: bigint; listing: Listing; onDone: (changed?: boolean) => void }) {
+  const ops = useVaultOps();
+  const app = useApp();
+  const { chain, session } = app;
+  const progress = opSteps(["Cancel"], ops.index, ops.phase);
+  const submit = async () => {
+    const ok = await ops.exec(`Cancel listing ${col.name} #${tokenId}`, [
+      { label: "Cancel", op: OpType.Cancel, data: encodeAbiParameters([{ type: "uint256" }], [listing.id]) },
+    ]);
+    if (ok) onDone(true);
+  };
+  const gate = vaultGate(app, () => onDone(false), "cancel");
+  return (
+    <Modal
+      open
+      size="sm"
+      onClose={() => onDone(false)}
+      title="Cancel listing"
+      dismissible={!ops.pending}
+      footer={
+        gate ?? (
+          <>
+            <Button size="lg" onClick={() => onDone(false)} disabled={ops.pending}>
+              Keep listing
+            </Button>
+            <Button size="lg" variant="danger" loading={ops.pending} data-autofocus onClick={() => void submit()}>
+              Cancel listing
+            </Button>
+          </>
+        )
+      }
+    >
+      <ItemSummary col={col} tokenId={tokenId} right={<span className="tm-price">{eth(listing.price)} <small>ETH</small></span>} />
+      {ops.pending ? (
+        <StepList steps={progress.steps} active={progress.active} />
+      ) : (
+        <>
+          <p className="muted">The item stays in your vault and is no longer for sale.</p>
+          {chain && session && <SignatureNote uses={1} />}
+          {ops.error && (
+            <p className="hint err" role="alert">
+              {ops.error}
+            </p>
+          )}
+        </>
+      )}
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------------ transfer
+
+export function TransferModal({ col, tokenId, listed, onDone }: { col: Collection; tokenId: bigint; listed: boolean; onDone: (changed?: boolean) => void }) {
+  const app = useApp();
+  const { reader, chain, session } = app;
+  const [text, setText] = useState("");
+  const [checked, setChecked] = useState(false);
+  const [target, setTarget] = useState<{ id: bigint; cosigner: Address } | "missing" | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const ops = useVaultOps();
+  const id = /^\d+$/.test(text) ? BigInt(text) : null;
+  const self = !!session && id === session.accountId;
+
+  // Look the account up as the user types (debounced): it must exist on-chain.
+  useEffect(() => {
+    setTarget(null);
+    setChecked(false);
+    if (!reader || id === null || id === 0n) return;
+    let on = true;
+    const t = window.setTimeout(() => {
+      readAccount(reader, id).then(
+        (a) => on && setTarget(a.cosigner === "0x0000000000000000000000000000000000000000" ? "missing" : { id, cosigner: a.cosigner }),
+        () => on && setTarget("missing"),
+      );
+    }, 300);
+    return () => {
+      on = false;
+      window.clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reader, text]);
+
+  const ok = target !== null && target !== "missing" && !self;
+  const submit = async () => {
+    if (!ok || !checked) return;
+    const done = await ops.exec(`Send ${col.name} #${tokenId} to account ${target.id}`, [
+      { label: "Send", op: OpType.TransferNft, data: enc(col.address, tokenId, "uint256", target.id) },
+    ]);
+    if (done) onDone(true);
+  };
+  const progress = opSteps(["Send"], ops.index, ops.phase);
+  const gate = vaultGate(app, () => onDone(false), "send");
+  const err =
+    id === 0n ? "Account numbers start at 1." : self ? "That is your own account." : target === "missing" ? "No vault account with that number." : ops.error;
+
+  return (
+    <Modal
+      open
+      onClose={() => onDone(false)}
+      title="Send to another vault"
+      dismissible={!ops.pending}
+      initialFocus={gate ? undefined : input}
+      footer={
+        gate ?? (
+          <>
+            <Button size="lg" onClick={() => onDone(false)} disabled={ops.pending}>
+              Cancel
+            </Button>
+            <Button
+              size="lg"
+              variant="primary"
+              icon="send"
+              loading={ops.pending}
+              disabled={!ok || !checked}
+              disabledReason={!ok ? "Enter an existing account number" : !checked ? "Tick the box to confirm" : undefined}
+              onClick={() => void submit()}
+            >
+              Review and sign
+            </Button>
+          </>
+        )
+      }
+    >
+      <ItemSummary col={col} tokenId={tokenId} />
+      {ops.pending ? (
+        <StepList steps={progress.steps} active={progress.active} />
+      ) : (
+        <>
+          <Field
+            label="Vault account number"
+            error={err}
+            hint={ok ? `Account #${target.id} · cosigner ${short(target.cosigner)}` : "The item moves straight into that vault account."}
+          >
+            {(fid, describedBy) => (
+              <Input
+                ref={input}
+                id={fid}
+                aria-describedby={describedBy}
+                icon="vault"
+                mono
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder="e.g. 12"
+                value={text}
+                invalid={!!err && !ops.error}
+                onChange={(e) => setText(e.target.value.replace(/\D/g, "").slice(0, 12))}
+              />
+            )}
+          </Field>
+          {listed && (
+            <Callout tone="ice" icon="info">
+              Sending closes your current listing.
+            </Callout>
+          )}
+          {ok && (
+            <Checkbox checked={checked} onChange={setChecked}>
+              I checked the account number. Transfers can't be undone.
+            </Checkbox>
+          )}
+          {chain && session && <SignatureNote uses={1} />}
+        </>
+      )}
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------------ unvault
+
+export function UnvaultModal({ col, tokenId, listed, onDone }: { col: Collection; tokenId: bigint; listed: boolean; onDone: (changed?: boolean) => void }) {
+  const app = useApp();
+  const { chain, session } = app;
+  const [checked, setChecked] = useState(false);
+  const ops = useVaultOps();
+  const submit = async () => {
+    if (!chain || !checked) return;
+    const done = await ops.exec(`Withdraw ${col.name} #${tokenId}`, [
+      { label: "Withdraw", op: OpType.UnvaultNft, data: enc(col.address, tokenId, "address", chain.account) },
+    ]);
+    if (done) onDone(true);
+  };
+  const progress = opSteps(["Withdraw"], ops.index, ops.phase);
+  const gate = vaultGate(app, () => onDone(false), "withdraw");
+  return (
+    <Modal
+      open
+      onClose={() => onDone(false)}
+      title="Withdraw to wallet"
+      dismissible={!ops.pending}
+      footer={
+        gate ?? (
+          <>
+            <Button size="lg" onClick={() => onDone(false)} disabled={ops.pending}>
+              Keep in vault
+            </Button>
+            <Button size="lg" variant="danger" icon="logout" loading={ops.pending} disabled={!checked} disabledReason="Tick the box to confirm" onClick={() => void submit()}>
+              Withdraw
+            </Button>
+          </>
+        )
+      }
+    >
+      <ItemSummary col={col} tokenId={tokenId} />
+      {ops.pending ? (
+        <StepList steps={progress.steps} active={progress.active} />
+      ) : (
+        <>
+          {chain && (
+            <KeyValues
+              rows={[
+                { k: "From", v: session ? `Your vault · account ${session.accountId}` : "Your vault" },
+                { k: "To wallet", v: <span className="mono">{short(chain.account)}</span> },
+              ]}
+            />
+          )}
+          <Callout tone="danger" icon="alert">
+            Outside the vault this item is guarded only by your wallet's key, and its record shows it left the vault.
+            {listed ? " Your current listing is closed." : ""}
+          </Callout>
+          {chain && session && (
+            <>
+              <Checkbox checked={checked} onChange={setChecked}>
+                I want to move this item out of the vault.
+              </Checkbox>
+              <SignatureNote uses={1} />
+            </>
+          )}
+          {ops.error && (
+            <p className="hint err" role="alert">
+              {ops.error}
+            </p>
+          )}
+        </>
+      )}
+    </Modal>
+  );
+}

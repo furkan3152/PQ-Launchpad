@@ -6,6 +6,7 @@
 import { parseEventLogs, type Address, type Log } from "viem";
 import { collectionAbi, factoryAbi, vaultAbi } from "../abi.generated";
 import type { Reader } from "./chain";
+import { isOfficial } from "./gate";
 
 /** Runs `fn` over `items` with at most `n` calls in flight. */
 export async function pool<T, R>(items: readonly T[], n: number, fn: (t: T, i: number) => Promise<R>): Promise<R[]> {
@@ -52,6 +53,8 @@ export interface Collection {
   endTime: bigint;
   onchainTraits: boolean;
   sealed: boolean;
+  /** Created by the factory admin (house collection). Fixed at creation. */
+  official: boolean;
 }
 
 type ColFn =
@@ -73,7 +76,7 @@ type ColFn =
 export async function readCollection(r: Reader, address: Address): Promise<Collection> {
   const read = <T>(functionName: ColFn) =>
     r.publicClient.readContract({ address, abi: collectionAbi, functionName } as never) as Promise<T>;
-  const [name, symbol, description, price, maxSupply, totalMinted, maxPerWallet, royaltyBps, creatorAccountId, creator, startTime, endTime, onchainTraits, sealed] =
+  const [name, symbol, description, price, maxSupply, totalMinted, maxPerWallet, royaltyBps, creatorAccountId, creator, startTime, endTime, onchainTraits, sealed, official] =
     await Promise.all([
       read<string>("name"),
       read<string>("symbol"),
@@ -89,6 +92,7 @@ export async function readCollection(r: Reader, address: Address): Promise<Colle
       read<bigint>("endTime"),
       read<boolean>("onchainTraits"),
       read<boolean>("sealed_"),
+      isOfficial(r, address).catch(() => false),
     ]);
   return {
     address,
@@ -106,6 +110,7 @@ export async function readCollection(r: Reader, address: Address): Promise<Colle
     endTime,
     onchainTraits,
     sealed,
+    official,
   };
 }
 
@@ -257,7 +262,7 @@ const locks = new Map<string, Promise<Log[]>>();
 const CHUNK = 20_000n;
 
 /** All vault logs since deployment, fetched incrementally and kept in memory. */
-function vaultLogs(r: Reader): Promise<Log[]> {
+export function vaultLogs(r: Reader): Promise<Log[]> {
   // Serialised per vault so concurrent callers never append the same range twice.
   const key = `${r.chainId}:${lc(r.deployment.vault)}`;
   const next = (locks.get(key) ?? Promise.resolve([] as Log[])).catch(() => [] as Log[]).then(() => fetchLogs(r, key));
@@ -267,7 +272,7 @@ function vaultLogs(r: Reader): Promise<Log[]> {
 
 async function fetchLogs(r: Reader, key: string): Promise<Log[]> {
   const store = stores.get(key) ?? { to: BigInt(r.deployment.deployBlock) - 1n, logs: [] };
-  const head = await r.publicClient.getBlockNumber();
+  const head = await r.publicClient.getBlockNumber({ cacheTime: 0 });
   for (let from = store.to + 1n; from <= head; from += CHUNK) {
     const to = from + CHUNK - 1n > head ? head : from + CHUNK - 1n;
     const logs = await r.publicClient.getLogs({ address: r.deployment.vault, fromBlock: from, toBlock: to });

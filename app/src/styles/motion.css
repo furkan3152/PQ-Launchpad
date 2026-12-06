@@ -1,0 +1,105 @@
+/*
+ * Motion catalogue (docs/tasarim-sistemi.md section 7).
+ * Utility classes: .rise (with --i for stagger), .page-in, .lift, .bob, .hero-in,
+ * .aurora (a layer inside a positioned hero/banner), .glint (art frame overlay),
+ * .just-minted, .success-burst.
+ * JS side: useReducedMotion() in components/motion.ts skips ticker / aurora / snowfall.
+ */
+
+/* ---------------------------------------------------------------- utilities */
+.rise { animation: rise var(--dur-5) var(--ease-out) both; animation-delay: calc(min(var(--i, 0), 12) * 45ms); }
+/* backwards, not both: a lingering transform would trap position:fixed children (sticky bars) */
+.page-in { animation: page-in var(--dur-4) var(--ease-out) backwards; }
+.lift { transition: transform var(--dur-3) var(--ease-out), box-shadow var(--dur-3) var(--ease-out), border-color var(--dur-3) var(--ease-out); }
+.lift:hover, .lift:focus-visible, .lift:focus-within { transform: translateY(-4px); box-shadow: var(--e-card-hover); border-color: var(--line-2); }
+.lift.sm:hover, .lift.sm:focus-visible, .lift.sm:focus-within { transform: translateY(-2px); }
+.bob { animation: bob 3.2s var(--ease-in-out) infinite; }
+.hero-in { animation: hero-in 1.4s var(--ease-out) both; }
+.pulse { animation: pulse 1.6s var(--ease-in-out) infinite; }
+.spin { animation: spin 800ms linear infinite; }
+.just-minted { animation: just-minted 400ms var(--ease-step-4) both; }
+
+/* aurora: absolutely positioned layer; only home hero + collection banner */
+.aurora:not(.kicker, .callout) { position: absolute; inset: 0; overflow: hidden; pointer-events: none; mix-blend-mode: screen; }
+.aurora:not(.kicker, .callout)::before, .aurora:not(.kicker, .callout)::after {
+  content: "";
+  position: absolute;
+  inset: -20% -10%;
+  filter: blur(40px);
+  animation: aurora 15s var(--ease-in-out) infinite;
+}
+.aurora:not(.kicker, .callout)::before { background: radial-gradient(40% 50% at 30% 30%, rgba(56, 242, 192, 0.35), transparent 70%), radial-gradient(35% 45% at 60% 20%, rgba(41, 199, 255, 0.30), transparent 70%); }
+.aurora:not(.kicker, .callout)::after { background: radial-gradient(40% 50% at 75% 35%, rgba(124, 77, 255, 0.30), transparent 70%); animation-duration: 16s; animation-direction: reverse; }
+.aurora:not(.kicker, .callout).paused::before, .aurora:not(.kicker, .callout).paused::after { animation-play-state: paused; }
+
+/* glint: diagonal light sweep over an art frame (put inside a position:relative frame) */
+.glint { position: absolute; inset: 0; overflow: hidden; pointer-events: none; border-radius: inherit; }
+.glint::after {
+  content: "";
+  position: absolute;
+  top: -10%;
+  bottom: -10%;
+  width: 30%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.16), transparent);
+  transform: translateX(-150%) skewX(-18deg);
+  animation: glint 5s var(--ease-in-out) infinite 1.5s;
+}
+
+/* success burst: 8 pixel sparks around a preview (wrap target in .burst) */
+.burst { position: relative; }
+.burst::before, .burst::after {
+  content: "";
+  position: absolute;
+  inset: -12px;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--aurora), var(--aurora)) 50% 0 / 4px 4px no-repeat,
+    linear-gradient(var(--ice), var(--ice)) 100% 50% / 4px 4px no-repeat,
+    linear-gradient(var(--scarf), var(--scarf)) 50% 100% / 4px 4px no-repeat,
+    linear-gradient(var(--gold), var(--gold)) 0 50% / 4px 4px no-repeat;
+  animation: success-burst 600ms var(--ease-step-4) both;
+}
+.burst::after { transform: rotate(45deg); }
+
+/* ---------------------------------------------------------------- keyframes */
+@keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes page-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes pop { from { opacity: 0; transform: translateY(10px) scale(0.97); } }
+@keyframes sheet-up { from { transform: translateY(100%); } }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@keyframes fill { from { transform: scaleX(0); } }
+@keyframes sheen { 0% { transform: translateX(-100%); } 60%, 100% { transform: translateX(100%); } }
+@keyframes indeterminate { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(16px) scale(0.96); } }
+@keyframes drain { from { width: 100%; } to { width: 0; } }
+@keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@keyframes hero-in { from { transform: scale(1.06); } to { transform: none; } }
+@keyframes glint { 0% { transform: translateX(-150%) skewX(-18deg); } 30%, 100% { transform: translateX(450%) skewX(-18deg); } }
+@keyframes aurora {
+  0% { transform: translateX(-8%) skewX(-8deg); opacity: 0.55; }
+  50% { transform: translateX(6%) skewX(6deg); opacity: 0.9; }
+  100% { transform: translateX(-8%) skewX(-8deg); opacity: 0.55; }
+}
+@keyframes just-minted { from { opacity: 0; filter: blur(4px); transform: scale(0.6); } to { opacity: 1; filter: none; transform: none; } }
+@keyframes success-burst { 0% { opacity: 0; transform: scale(0.6); } 50% { opacity: 1; } 100% { opacity: 0; transform: scale(1.25); } }
+
+/* ---------------------------------------------------------------- reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+  /* no lift, zoom, aurora drift, glint, sheen; shimmer becomes a static block */
+  .card:hover, .card:focus-within, .lift:hover, .lift:focus-visible, .lift:focus-within { transform: none; }
+  .card:hover .media img, .card:focus-within .media img { transform: none; }
+  .aurora:not(.kicker, .callout)::before, .aurora:not(.kicker, .callout)::after, .glint::after, .official::after, .progress > i::after { animation: none; }
+  .glint::after, .official::after, .progress > i::after { display: none; }
+  .sk { animation: none; background: var(--bg-3); }
+  .page-in, .pop { transform: none; }
+}

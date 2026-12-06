@@ -7,6 +7,7 @@ import {
   http,
   type Address,
   type EIP1193Provider,
+  type Hex,
   type PublicClient,
   type WalletClient,
 } from "viem";
@@ -74,13 +75,50 @@ export async function connect(): Promise<Chain> {
   const deployment = await loadDeployment(chainId);
   const chain = chainDef(chainId);
   const transport = custom(eth);
+  const walletClient = createWalletClient({ chain, transport, account: accounts[0] });
+  // Report wallet prompts and submitted hashes so the UI can show tx progress.
+  // The call itself is unchanged.
+  const write = walletClient.writeContract;
+  walletClient.writeContract = (async (args: Parameters<typeof write>[0]) => {
+    emitTx({ phase: "wallet" });
+    const hash = await write(args);
+    emitTx({ phase: "submitted", hash });
+    return hash;
+  }) as typeof write;
   return {
     chainId,
     account: accounts[0],
     deployment,
     publicClient: createPublicClient({ chain, transport }) as PublicClient,
-    walletClient: createWalletClient({ chain, transport, account: accounts[0] }),
+    walletClient,
   };
+}
+
+// ------------------------------------------------------------- tx progress
+
+export type TxEvent = { phase: "wallet" } | { phase: "submitted"; hash: Hex };
+const txListeners = new Set<(e: TxEvent) => void>();
+
+function emitTx(e: TxEvent) {
+  for (const l of txListeners) l(e);
+}
+
+/** Subscribes to wallet prompts / submitted hashes of the connected wallet. Returns an unsubscribe function. */
+export function onTx(listener: (e: TxEvent) => void): () => void {
+  txListeners.add(listener);
+  return () => txListeners.delete(listener);
+}
+
+/** Block explorer link for a transaction, when VITE_EXPLORER_URL is configured. */
+export function explorerTx(hash: string): string | null {
+  const base = import.meta.env.VITE_EXPLORER_URL as string | undefined;
+  return base ? `${base.replace(/\/$/, "")}/tx/${hash}` : null;
+}
+
+/** Block explorer link for an address, when VITE_EXPLORER_URL is configured. */
+export function explorerAddress(address: string): string | null {
+  const base = import.meta.env.VITE_EXPLORER_URL as string | undefined;
+  return base ? `${base.replace(/\/$/, "")}/address/${address}` : null;
 }
 
 /** Readable message for a failed call, using the contract's custom error names. */
@@ -122,4 +160,7 @@ const ERROR_TEXT: Record<string, string> = {
   BadLayer: "A trait layer is not a valid 32x32 image for this palette.",
   BadQuantity: "Mint between 1 and 20 at a time.",
   BadConfig: "The collection settings are not valid.",
+  NotAdmin: "Only the launchpad admin can do this.",
+  LaunchesClosed: "The launchpad is not open yet. Only the admin and allowlisted creators can launch.",
+  AlreadyOpen: "The launchpad is already open to everyone.",
 };

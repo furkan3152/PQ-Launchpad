@@ -1,68 +1,77 @@
 import { useState } from "react";
 import { useApp } from "./state";
-import { useRoute } from "./router";
-import { Explore } from "./pages/Explore";
+import { useRoute, type Route } from "./router";
+import { Home } from "./pages/Home";
 import { CollectionPage } from "./pages/CollectionPage";
 import { ItemPage } from "./pages/ItemPage";
 import { Studio } from "./pages/Studio";
 import { Profile } from "./pages/Profile";
-import { Link, short } from "./components/ui";
+import { Admin } from "./pages/Admin";
+import { BottomTabBar, Footer, Header } from "./components/Shell";
+import { ToastRegion } from "./components/Toasts";
+import { ButtonLink, EmptyState, SkeletonRows } from "./components/ui";
+
+/** Key that changes when the page (not just a tab) changes; drives the page-in transition. */
+function pageKey(r: Route) {
+  if (r.page === "collection" || r.page === "item") return `${r.page}:${r.address}:${r.page === "item" ? r.tokenId : ""}`;
+  return r.page;
+}
+
+function NotFound() {
+  return (
+    <div className="page">
+      <EmptyState title="Nothing here" pose="idle" action={<ButtonLink to="/" variant="primary">Back to Explore</ButtonLink>}>
+        This page does not exist.
+      </EmptyState>
+    </div>
+  );
+}
+
+function AdminGate() {
+  const { gate, gateError } = useApp();
+  if (gate === null && !gateError) return <div className="page"><SkeletonRows /></div>;
+  // Not shown in nav and indistinguishable from a missing page for anyone but the
+  // admin (or the pending admin, who needs it to accept the role).
+  if (!gate || !(gate.isAdmin || gate.isPendingAdmin)) return <NotFound />;
+  return <Admin />;
+}
 
 export function App() {
-  const { chain, session, busy, message, connectWallet } = useApp();
+  const { readerError, gateError } = useApp();
   const route = useRoute();
   const [query, setQuery] = useState("");
 
   return (
     <div className="app">
-      <header className="top">
-        <Link to="/" className="brand">
-          <img src="/qwaddle-lockup.png" alt="Qwaddle" />
-        </Link>
-        <input
-          className="search"
-          placeholder="Search collections"
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            if (route.page !== "explore") location.hash = "/";
-          }}
-        />
-        <nav className="main-nav">
-          <Link to="/" className={route.page === "explore" ? "on" : ""}>Explore</Link>
-          <Link to="/create" className={route.page === "create" ? "on" : ""}>Create</Link>
-          <Link to="/me" className={route.page === "me" ? "on" : ""}>Vault</Link>
-        </nav>
-        {chain ? (
-          <Link to="/me" className="acct">
-            <span className={`dot ${session ? "on" : ""}`} />
-            {session ? `PQ #${session.accountId}` : "Locked"} · {short(chain.account)}
-          </Link>
-        ) : (
-          <button className="btn" onClick={connectWallet} disabled={!!busy}>
-            Connect
-          </button>
-        )}
-      </header>
-
-      <main>
-        {route.page === "explore" && <Explore query={query} />}
-        {route.page === "collection" && <CollectionPage address={route.address} tab={route.tab} />}
-        {route.page === "item" && <ItemPage address={route.address} tokenId={route.tokenId} />}
-        {route.page === "create" && <Studio />}
-        {route.page === "me" && <Profile tab={route.tab} />}
-      </main>
-
-      {(busy || message) && (
-        <div className="toast" role="status">
-          <div className="h">{busy ? "WORKING" : message?.kind === "ok" ? "DONE" : "ERROR"}</div>
-          <div className={busy ? "" : message?.kind === "ok" ? "ok" : "err"}>{busy ?? message?.text}</div>
+      <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>
+        Skip to content
+      </a>
+      <Header route={route} query={query} setQuery={setQuery} />
+      {readerError && (
+        <div className="strip" role="status">
+          Cannot reach the network: {readerError}
         </div>
       )}
-      <footer>
-        <img src="/qwaddle-mark.png" alt="" />
-        <span>Qwaddle · unaudited beta · NFTs kept in a vault behind post-quantum LMS signatures · contracts have no admin key</span>
-      </footer>
+      {!readerError && gateError && (
+        <div className="strip" role="status">
+          Could not read the launch gate: {gateError}
+        </div>
+      )}
+
+      <main id="main" className="main" tabIndex={-1}>
+        <div key={pageKey(route)} className="page-in">
+          {route.page === "explore" && <Home query={query} />}
+          {route.page === "collection" && <CollectionPage address={route.address} tab={route.tab} />}
+          {route.page === "item" && <ItemPage address={route.address} tokenId={route.tokenId} />}
+          {route.page === "create" && <Studio />}
+          {route.page === "me" && <Profile tab={route.tab} />}
+          {route.page === "admin" && <AdminGate />}
+        </div>
+      </main>
+
+      <Footer />
+      <BottomTabBar route={route} />
+      <ToastRegion />
     </div>
   );
 }

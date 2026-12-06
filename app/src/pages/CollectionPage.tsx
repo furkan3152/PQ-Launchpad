@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
-import type { Address } from "viem";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { formatEther, parseEther, type Address } from "viem";
+import { collectionAbi, vaultAbi } from "../abi.generated";
 import { useApp } from "../state";
+import type { Reader } from "../lib/chain";
 import {
   activeListings,
   activity,
@@ -12,199 +14,595 @@ import {
   statsFor,
   tokenTraits,
   traitSchema,
+  type Activity,
   type CategoryDef,
   type Collection,
   type Listing,
 } from "../lib/market";
-import { buy, mint } from "../lib/session";
-import { CollectionImg, Empty, Frost, Link, Stat, StatusPill, TokenImg, colLink, eth, useLoad } from "../components/ui";
+import { mint } from "../lib/session";
+import {
+  AccountRef,
+  Badge,
+  Button,
+  ButtonLink,
+  Chip,
+  CollectionImg,
+  CopyAddress,
+  EmptyState,
+  Icon,
+  IconButton,
+  Input,
+  NftCard,
+  NftCardSkeleton,
+  OfficialBadge,
+  Progress,
+  RankChip,
+  Seal,
+  Seg,
+  Select,
+  Sheet,
+  Skeleton,
+  SkeletonText,
+  Stat,
+  StatusPill,
+  Table,
+  Tabs,
+  Td,
+  Th,
+  Ticker,
+  TokenImg,
+  colLink,
+  eth,
+  fmtInt,
+  itemLink,
+  useInView,
+  useReducedMotion,
+} from "../components/ui";
 import { ActivityTable } from "../components/ActivityTable";
+import { BuyModal } from "../components/TradeModals";
 
-const PAGE = 48;
+const PAGE = 40;
+const lc = (a: string) => a.toLowerCase();
+
+// ------------------------------------------------------------------ data
+
+/**
+ * Current holder of every minted token, derived from vault events (mint, sale,
+ * move, unvault). Tokens whose last event is an unvault are checked on chain,
+ * since they may have changed hands outside the vault or been deposited back.
+ */
+async function holders(r: Reader, col: Collection, acts: Activity[]): Promise<Map<bigint, string>> {
+  const own = new Map<bigint, string>();
+  const outside = new Set<bigint>();
+  for (let i = acts.length - 1; i >= 0; i--) {
+    const a = acts[i]!; // oldest to newest
+    if (a.kind === "mint") {
+      for (let id = a.first; id < a.first + a.quantity; id++) own.set(id, `a:${a.account}`), outside.delete(id);
+    } else if (a.kind === "sale" || a.kind === "transfer") {
+      own.set(a.tokenId, `a:${a.account}`);
+      outside.delete(a.tokenId);
+    } else if (a.kind === "unvault") {
+      own.set(a.tokenId, `w:${lc(a.to)}`);
+      outside.add(a.tokenId);
+    }
+  }
+  await pool([...outside], 6, async (id) => {
+    const owner = await r.publicClient.readContract({ address: col.address, abi: collectionAbi, functionName: "ownerOf", args: [id] });
+    if (lc(owner) === lc(r.deployment.vault)) {
+      const acct = await r.publicClient.readContract({ address: r.deployment.vault, abi: vaultAbi, functionName: "ownerAccount", args: [col.address, id] });
+      own.set(id, `a:${acct}`);
+    } else own.set(id, `w:${lc(owner)}`);
+  });
+  return own;
+}
+
+interface PageData {
+  col: Collection;
+  schema: CategoryDef[];
+  acts: Activity[];
+  listings: Listing[];
+  owners: Map<bigint, string> | null;
+}
+
+function useCollection(address: Address) {
+  const { reader, version } = useApp();
+  const [state, setState] = useState<{ data?: PageData; error?: string }>({});
+  useEffect(() => {
+    if (!reader) return;
+    let live = true;
+    (async () => {
+      const col = await readCollection(reader, address);
+      const [schema, all] = await Promise.all([traitSchema(reader, col), activity(reader)]);
+      const acts = all.filter((a) => lc(a.collection) === lc(address));
+      const listings = await activeListings(reader, acts);
+      if (!live) return;
+      setState({ data: { col, schema, acts, listings, owners: null } });
+      // Holder count can need extra reads; fill it in afterwards.
+      const owners = await holders(reader, col, acts).catch(() => null);
+      if (live) setState({ data: { col, schema, acts, listings, owners } });
+    })().catch((e) => live && setState((s) => (s.data ? s : { error: e instanceof Error ? e.message : String(e) })));
+    return () => {
+      live = false;
+    };
+  }, [reader, address, version]);
+  return state;
+}
+
+// ------------------------------------------------------------------ page
 
 export function CollectionPage({ address, tab }: { address: Address; tab: "items" | "activity" }) {
-  const { reader, version } = useApp();
-  const { data, error } = useLoad(
-    () =>
-      reader
-        ? (async () => {
-            const col = await readCollection(reader, address);
-            const [schema, acts] = await Promise.all([traitSchema(reader, col), activity(reader)]);
-            const listings = await activeListings(reader, acts);
-            return { col, schema, acts, listings };
-          })()
-        : null,
-    [reader, address, version],
+  const { data, error } = useCollection(address);
+  if (error)
+    return (
+      <div className="page">
+        <EmptyState title="Collection not found" action={<ButtonLink to="/" variant="primary">Back to Explore</ButtonLink>}>
+          This address is not a Qwaddle collection, or the network cannot be reached.
+        </EmptyState>
+      </div>
+    );
+  if (!data) return <CollectionSkeleton />;
+  return <CollectionView data={data} tab={tab} />;
+}
+
+function CollectionView({ data, tab }: { data: PageData; tab: "items" | "activity" }) {
+  const { col, schema, acts, listings, owners } = data;
+  const state = mintState(col);
+  const showMint = state === "live" || state === "soon";
+  const stats = statsFor(col.address, acts, listings);
+  const minted = Number(col.totalMinted);
+  const uniqueOwners = owners ? new Set(owners.values()).size : null;
+
+  return (
+    <div className="cp">
+      <Banner col={col} />
+      <div className="page">
+        <section className={`cp-head ${showMint ? "with-mint" : ""}`}>
+          <Identity col={col} state={state} />
+          {showMint && <MintBox col={col} state={state} />}
+        </section>
+
+        <div className="cp-stats rise" style={{ ["--i" as string]: 3 }}>
+          <Stat
+            label="Floor price"
+            value={stats.floor === null ? "—" : <Ticker value={Number(formatEther(stats.floor))} format={(n) => trimEth(n)} />}
+            unit={stats.floor === null ? undefined : "ETH"}
+          />
+          <Stat label="Total volume" value={<Ticker value={Number(formatEther(stats.volume))} format={(n) => trimEth(n)} />} unit="ETH" />
+          <Stat label={`Listed${minted ? ` · ${stats.listed} of ${fmtInt(minted)}` : ""}`} value={minted ? fmtPct((stats.listed / minted) * 100) : "—"} />
+          <Stat
+            label="Owners (unique)"
+            value={uniqueOwners === null ? (minted ? <Skeleton w={48} h={20} /> : "—") : <Ticker value={uniqueOwners} />}
+            unit={uniqueOwners && minted ? `${Math.round((uniqueOwners / minted) * 100)}%` : undefined}
+          />
+          <Stat label="Items" value={<Ticker value={minted} />} unit={`/ ${fmtInt(col.maxSupply)}`} />
+          <Stat label="Creator earnings" value={`${col.royaltyBps / 100}%`} />
+        </div>
+      </div>
+
+      {tab === "items" ? (
+        <Items data={data} />
+      ) : (
+        <>
+          <StickyBar col={col} tab="activity" />
+          <div className="page">
+            <ActivityPanel col={col} acts={acts} />
+          </div>
+        </>
+      )}
+    </div>
   );
-  if (error) return <Empty>This is not a Qwaddle collection, or the chain cannot be reached.</Empty>;
-  if (!data) return <div className="block"><Frost /></div>;
-  const { col, schema, acts, listings } = data;
-  const mine = listings.filter((l) => l.collection.toLowerCase() === address.toLowerCase());
-  const stats = statsFor(address, acts, listings);
-  const colActs = acts.filter((a) => a.collection.toLowerCase() === address.toLowerCase());
+}
+
+const trimEth = (n: number) => (n === 0 ? "0" : n.toLocaleString("en-US", { maximumFractionDigits: 4 }));
+
+// ------------------------------------------------------------------ banner + identity
+
+/** Official collection: hero art. Others: a mosaic of real minted tokens. Aurora drifts over both. */
+function Banner({ col }: { col: Collection }) {
+  const [ref, visible] = useInView<HTMLDivElement>();
+  const reduce = useReducedMotion();
+  const minted = Number(col.totalMinted);
+  const tiles = 20;
+  const ids = minted ? Array.from({ length: tiles }, (_, i) => BigInt((i % Math.min(minted, tiles)) + 1)) : [];
+  return (
+    <div className="cp-banner" ref={ref} aria-hidden>
+      {col.official ? (
+        <div className="cp-banner-art hero-in" style={{ backgroundImage: "url(/hero.png)" }} />
+      ) : (
+        <div className="cp-mosaic hero-in">
+          {ids.length
+            ? ids.map((id, i) => <TokenImg key={i} col={col} id={id} />)
+            : Array.from({ length: tiles }, (_, i) => <CollectionImg key={i} col={col} />)}
+        </div>
+      )}
+      {!reduce && <div className={`aurora ${visible ? "" : "paused"}`} />}
+      <div className="cp-banner-shade" />
+    </div>
+  );
+}
+
+function Identity({ col, state }: { col: Collection; state: ReturnType<typeof mintState> }) {
+  const [more, setMore] = useState(false);
+  const [long, setLong] = useState(false);
+  const desc = useRef<HTMLParagraphElement>(null);
+  // "See more" only when the 3-line clamp actually hides text.
+  useEffect(() => {
+    const el = desc.current;
+    if (!el || more) return;
+    const check = () => setLong(el.scrollHeight > el.clientHeight + 1);
+    check();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(check) : null;
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, [col.description, more]);
+  return (
+    <div className="cp-ident rise">
+      <div className="cp-avatar">
+        <CollectionImg col={col} />
+      </div>
+      <div className="cp-nameline">
+        <h1 className="t-brand-lg">{col.name}</h1>
+        {col.official && <Seal kind="official" size="lg" />}
+        {col.official && <OfficialBadge />}
+        {state !== "live" && state !== "soon" && <StatusPill state={state} />}
+      </div>
+      <div className="cp-meta">
+        <span>
+          By{" "}
+          {col.official ? (
+            <b>Qwaddle</b>
+          ) : (
+            <>
+              <b>Vault #{col.creatorAccountId.toString()}</b> <CopyAddress address={col.creator} label="Copy creator address" />
+            </>
+          )}
+        </span>
+        <span className="dot" aria-hidden>·</span>
+        <span className="mono faint">{col.symbol}</span>
+        <span className="dot" aria-hidden>·</span>
+        <span>{col.onchainTraits ? "Fully on-chain art" : "Hosted metadata"}</span>
+        <span className="dot" aria-hidden>·</span>
+        <CopyAddress address={col.address} label="Copy contract address" />
+      </div>
+      {col.description && (
+        <p ref={desc} className={`cp-desc ${more ? "" : "clamp"}`}>
+          {col.description}{" "}
+        </p>
+      )}
+      {(long || more) && (
+        <button type="button" className="cp-more" aria-expanded={more} onClick={() => setMore(!more)}>
+          {more ? "See less" : "See more"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ mint
+
+function useMintInfo(col: Collection) {
+  const { reader, chain, version } = useApp();
+  const [info, setInfo] = useState<{ batch: bigint; mine: bigint | null } | null>(null);
+  useEffect(() => {
+    if (!reader) return;
+    let live = true;
+    const r = reader.publicClient;
+    Promise.all([
+      r.readContract({ address: col.address, abi: collectionAbi, functionName: "MAX_BATCH" }),
+      chain ? r.readContract({ address: col.address, abi: collectionAbi, functionName: "mintedBy", args: [chain.account] }) : Promise.resolve(null),
+    ]).then(
+      ([batch, mine]) => live && setInfo({ batch, mine }),
+      () => live && setInfo(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [reader, chain, col.address, version]);
+  return info;
+}
+
+const when = (t: bigint) =>
+  new Date(Number(t) * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+
+function MintBody({ col, state, onDone }: { col: Collection; state: "live" | "soon"; onDone?: () => void }) {
+  const { chain, session, run, connectWallet, busy } = useApp();
+  const info = useMintInfo(col);
+  const [qty, setQty] = useState(1);
+  const [pending, setPending] = useState(false);
+  const left = col.maxSupply - col.totalMinted;
+  const walletLeft = info?.mine != null ? col.maxPerWallet - info.mine : col.maxPerWallet;
+  let cap = left < walletLeft ? left : walletLeft;
+  if (info && info.batch < cap) cap = info.batch;
+  const max = Math.max(0, Number(cap));
+  const q = Math.max(1, Math.min(qty, max || 1));
+  const total = col.price * BigInt(q);
+  const pct = col.maxSupply ? (Number(col.totalMinted) / Number(col.maxSupply)) * 100 : 0;
+
+  const doMint = async () => {
+    if (!chain || !session) return;
+    setPending(true);
+    const ok = await run(`Mint ${q} × ${col.name}`, () => mint(chain, col.address, BigInt(q), session.accountId, total));
+    setPending(false);
+    if (ok) onDone?.();
+  };
 
   return (
     <>
-      <Banner col={col} />
-      <section className="col-head">
-        <div className="col-avatar">
-          <CollectionImg col={col} />
+      <div className="cp-mint-top">
+        <StatusPill state={state} />
+        <span className="faint">
+          {state === "soon" ? `Opens ${when(col.startTime)}` : col.endTime !== 0n ? `Public mint · closes ${when(col.endTime)}` : "Public mint"}
+        </span>
+      </div>
+      <div className="cp-mint-price">
+        <b>{eth(col.price)}</b>
+        <span>ETH each</span>
+      </div>
+      <Progress
+        value={Number(col.totalMinted)}
+        max={Number(col.maxSupply)}
+        label="Minted"
+        meta={[
+          <>
+            <b className="tx">{fmtInt(col.totalMinted)}</b> / {fmtInt(col.maxSupply)} minted
+          </>,
+          <b className="tx">{pct.toFixed(1)}%</b>,
+        ]}
+      />
+      {state === "live" && (
+        <div className="cp-mint-act">
+          <StepperQty value={q} max={max} onChange={setQty} disabled={max === 0} />
+          {!chain ? (
+            <Button variant="primary" size="lg" className="grow" onClick={() => void connectWallet()}>
+              Connect wallet
+            </Button>
+          ) : !session ? (
+            <ButtonLink to="/me" variant="primary" size="lg" className="grow" icon="key">
+              Unlock vault to mint
+            </ButtonLink>
+          ) : (
+            <Button
+              variant="primary"
+              size="lg"
+              className="grow"
+              loading={pending}
+              disabled={max === 0 || (!!busy && !pending)}
+              disabledReason={max === 0 ? "Wallet limit reached" : undefined}
+              onClick={() => void doMint()}
+            >
+              Mint {q} · {eth(total)} ETH
+            </Button>
+          )}
         </div>
-        <div className="col-title">
-          <h1>{col.name}</h1>
-          <div className="small muted">
-            By PQ account #{col.creatorAccountId.toString()} · {col.symbol} ·{" "}
-            {col.onchainTraits ? "fully on-chain art" : "hosted metadata"} · royalty {col.royaltyBps / 100}%
-          </div>
-          {col.description && <p className="desc">{col.description}</p>}
-        </div>
-        <div className="row-stats">
-          <Stat label="floor" value={stats.floor === null ? "-" : `${eth(stats.floor)} ETH`} />
-          <Stat label="volume" value={`${eth(stats.volume)} ETH`} />
-          <Stat label="items" value={col.totalMinted.toString()} />
-          <Stat label="listed" value={col.totalMinted ? fmtPct((stats.listed / Number(col.totalMinted)) * 100) : "0%"} />
-        </div>
-      </section>
-
-      <MintBox col={col} />
-
-      <nav className="subtabs">
-        <Link to={colLink(address)} className={tab === "items" ? "on" : ""}>Items</Link>
-        <Link to={`${colLink(address)}/activity`} className={tab === "activity" ? "on" : ""}>Activity</Link>
-      </nav>
-      {tab === "items" ? (
-        <Items col={col} schema={schema} listings={mine} />
-      ) : (
-        <section className="block">
-          <ActivityTable acts={colActs} cols={new Map([[address.toLowerCase(), col]])} />
-        </section>
       )}
+      <div className="hint cp-mint-note">
+        {info?.mine != null && (
+          <>
+            You minted <b>{info.mine.toString()}</b> / {col.maxPerWallet.toString()}.{" "}
+          </>
+        )}
+        {info?.mine == null && <>Max {col.maxPerWallet.toString()} per wallet. </>}
+        Minted straight into your vault.
+      </div>
     </>
   );
 }
 
-/** Mosaic of the first tokens behind a dark gradient; works for any collection. */
-function Banner({ col }: { col: Collection }) {
-  const minted = Number(col.totalMinted);
-  const ids = minted ? Array.from({ length: 12 }, (_, i) => BigInt((i % Math.min(minted, 12)) + 1)) : [];
+/** Quantity stepper sized to sit next to the 48px mint button. */
+function StepperQty({ value, max, onChange, disabled }: { value: number; max: number; onChange: (v: number) => void; disabled?: boolean }) {
   return (
-    <div className="col-banner">
-      <div className="mosaic">
-        {ids.length ? ids.map((id, i) => <TokenImg key={i} col={col} id={id} />) : Array.from({ length: 12 }, (_, i) => <CollectionImg key={i} col={col} />)}
+    <div className="stepper lg" role="group" aria-label="Quantity">
+      <button type="button" aria-label="Decrease quantity" disabled={disabled || value <= 1} onClick={() => onChange(Math.max(1, value - 1))}>
+        <Icon name="minus" size="sm" />
+      </button>
+      <output aria-live="polite">{value}</output>
+      <button type="button" aria-label="Increase quantity" disabled={disabled || value >= max} onClick={() => onChange(Math.min(max, value + 1))}>
+        <Icon name="plus" size="sm" />
+      </button>
+    </div>
+  );
+}
+
+function MintBox({ col, state }: { col: Collection; state: "live" | "soon" }) {
+  const [sheet, setSheet] = useState(false);
+  return (
+    <>
+      <aside className="cp-mint panel glass rise" style={{ ["--i" as string]: 2 }} aria-label="Mint">
+        <MintBody col={col} state={state} />
+      </aside>
+      {state === "live" && (
+        <div className="cp-mintbar show-m">
+          <div className="grow">
+            <div className="cp-mintbar-p">{eth(col.price)} ETH</div>
+            <div className="hint">
+              {fmtInt(col.totalMinted)} / {fmtInt(col.maxSupply)} minted
+            </div>
+          </div>
+          <Button variant="primary" onClick={() => setSheet(true)}>
+            Mint
+          </Button>
+        </div>
+      )}
+      <Sheet open={sheet} onClose={() => setSheet(false)} title={`Mint ${col.name}`}>
+        <div className="cp-mint sheet-body">
+          <MintBody col={col} state={state} onDone={() => setSheet(false)} />
+        </div>
+      </Sheet>
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ sticky bar
+
+function StickyBar({ col, tab, children }: { col: Collection; tab: "items" | "activity"; children?: ReactNode }) {
+  return (
+    <div className="cp-bar">
+      <div className="page">
+        <Tabs
+          label="Collection sections"
+          value={tab}
+          items={[
+            { id: "items", label: "Items", count: fmtInt(col.totalMinted), href: colLink(col.address) },
+            { id: "activity", label: "Activity", href: `${colLink(col.address)}/activity` },
+          ]}
+        />
+        {children}
       </div>
     </div>
   );
 }
 
-function MintBox({ col }: { col: Collection }) {
-  const { chain, session, run, connectWallet } = useApp();
-  const [qty, setQty] = useState(1);
-  const state = mintState(col);
-  const left = col.maxSupply - col.totalMinted;
-  const max = Number(left < 20n ? left : 20n);
-  const q = Math.max(1, Math.min(qty, max || 1));
-  const pct = Number((col.totalMinted * 1000n) / (col.maxSupply || 1n)) / 10;
-  const when = (t: bigint) => new Date(Number(t) * 1000).toLocaleString();
+// ------------------------------------------------------------------ activity tab
 
+type EvKind = "sale" | "list" | "transfer" | "mint";
+const EV_CHIPS: { id: EvKind; label: string }[] = [
+  { id: "sale", label: "Sales" },
+  { id: "list", label: "Listings" },
+  { id: "transfer", label: "Transfers" },
+  { id: "mint", label: "Mints" },
+];
+
+function ActivityPanel({ col, acts }: { col: Collection; acts: Activity[] }) {
+  const [kinds, setKinds] = useState<Set<EvKind>>(new Set());
+  const shown = kinds.size ? acts.filter((a) => kinds.has((a.kind === "unvault" ? "transfer" : a.kind) as EvKind)) : acts;
+  const toggle = (k: EvKind) => {
+    const s = new Set(kinds);
+    if (s.has(k)) s.delete(k);
+    else s.add(k);
+    setKinds(s);
+  };
   return (
-    <section className="mintbox">
-      <div>
-        <StatusPill state={state} />
-        <div className="price">
-          {eth(col.price)} <small>ETH</small>
-        </div>
-        <div className="small muted">
-          {state === "soon" && `Opens ${when(col.startTime)}`}
-          {state === "live" && col.endTime !== 0n && `Closes ${when(col.endTime)}`}
-          {state === "setup" && "The creator is still uploading traits."}
-          {state !== "soon" && state !== "setup" && ` · max ${col.maxPerWallet.toString()} per wallet`}
-        </div>
+    <section className="cp-activity">
+      <div className="row tight wrap-row cp-evchips" role="group" aria-label="Filter by event type">
+        {EV_CHIPS.map((c) => (
+          <Chip key={c.id} value={c.label} active={kinds.has(c.id)} onClick={() => toggle(c.id)} />
+        ))}
+        {kinds.size > 0 && (
+          <Button variant="ghost" size="sm" onClick={() => setKinds(new Set())}>
+            Clear
+          </Button>
+        )}
+        <span className="grow" />
+        <span className="hint">{fmtInt(shown.length)} events</span>
       </div>
-      <div className="mint-progress">
-        <div className="small">
-          {col.totalMinted.toString()} / {col.maxSupply.toString()} minted
-        </div>
-        <div className="meter">
-          <div style={{ width: `${pct}%` }} />
-        </div>
-      </div>
-      {state === "live" && (
-        <div className="mint-actions">
-          <div className="stepper">
-            <button onClick={() => setQty(Math.max(1, q - 1))} aria-label="less">-</button>
-            <span>{q}</span>
-            <button onClick={() => setQty(Math.min(max, q + 1))} aria-label="more">+</button>
-          </div>
-          {!chain ? (
-            <button className="btn" onClick={connectWallet}>Connect to mint</button>
-          ) : !session ? (
-            <Link to="/me" className="btn">Unlock PQ vault to mint</Link>
-          ) : (
-            <button
-              className="btn"
-              onClick={() => run(`Mint ${q}`, () => mint(chain, col.address, BigInt(q), session.accountId, col.price * BigInt(q)))}
-            >
-              Mint {q} · {eth(col.price * BigInt(q))} ETH
-            </button>
-          )}
-        </div>
-      )}
+      <ActivityTable key={[...kinds].join()} acts={shown} cols={new Map([[lc(col.address), col]])} />
     </section>
   );
 }
 
-type Sort = "id" | "price-asc" | "price-desc" | "rarity";
+// ------------------------------------------------------------------ items tab
 
-function Items({ col, schema, listings }: { col: Collection; schema: CategoryDef[]; listings: Listing[] }) {
-  const { reader, chain, session, run } = useApp();
-  const ids = useMemo(() => Array.from({ length: Number(col.totalMinted) }, (_, i) => BigInt(i + 1)), [col.totalMinted]);
+type Sort = "id" | "price-asc" | "price-desc" | "recent" | "rarity";
+type Density = "grid" | "dense" | "list";
+
+function parseEth(s: string): bigint | null {
+  if (!s.trim()) return null;
+  try {
+    return parseEther(s.trim() as `${number}`);
+  } catch {
+    return null;
+  }
+}
+
+/** Reads every token's trait indices (cached for good by the lib), in batches. */
+function useTraits(col: Collection, ids: bigint[]) {
+  const { reader } = useApp();
   const [traits, setTraits] = useState<Map<bigint, number[]>>(new Map());
-  const [filter, setFilter] = useState<Record<number, Set<number>>>({});
-  const [buyNow, setBuyNow] = useState(false);
-  const [sort, setSort] = useState<Sort>("id");
-  const [open, setOpen] = useState<number | null>(null);
-  const [limit, setLimit] = useState(PAGE);
-  const [search, setSearch] = useState("");
-
   useEffect(() => {
-    if (!reader || !col.onchainTraits) return;
+    if (!reader || !col.onchainTraits || !ids.length) return;
     let live = true;
     const acc = new Map<bigint, number[]>();
-    void pool(ids, 12, async (id, i) => {
-      const t = await tokenTraits(reader, col.address, id);
-      acc.set(id, t);
-      if (live && (i % 64 === 63 || i === ids.length - 1)) setTraits(new Map(acc));
+    let done = 0;
+    void pool(ids, 12, async (id) => {
+      try {
+        acc.set(id, await tokenTraits(reader, col.address, id));
+      } catch {
+        /* skip unreadable token */
+      }
+      done++;
+      if (live && (done % 48 === 0 || done === ids.length)) setTraits(new Map(acc));
     });
     return () => {
       live = false;
     };
   }, [reader, col.address, col.onchainTraits, ids]);
+  return traits;
+}
 
-  const priceOf = new Map(listings.map((l) => [l.tokenId, l]));
-  const counts = schema.map((c) => c.traits.map(() => 0));
-  for (const t of traits.values()) t.forEach((v, ci) => counts[ci] && counts[ci]![v]!++);
-  const score = (id: bigint) => {
-    const t = traits.get(id);
-    return t ? t.reduce((s, v, ci) => s - Math.log(Math.max(1e-9, chance(schema[ci]!, v) / 100)), 0) : 0;
-  };
-  const active = Object.entries(filter).filter(([, s]) => s.size);
-  const shown = ids
-    .filter((id) => !buyNow || priceOf.has(id))
-    .filter((id) => !search || id.toString() === search.replace("#", ""))
-    .filter((id) => {
-      if (!active.length) return true;
-      const t = traits.get(id);
-      return !!t && active.every(([ci, s]) => s.has(t[Number(ci)]!));
-    })
-    .sort((a, b) => {
-      if (sort === "id") return Number(a - b);
-      if (sort === "rarity") return score(b) - score(a);
-      const pa = priceOf.get(a)?.price;
-      const pb = priceOf.get(b)?.price;
-      if (pa === undefined) return 1;
-      if (pb === undefined) return -1;
-      return sort === "price-asc" ? Number(pa - pb) : Number(pb - pa);
+function Items({ data }: { data: PageData }) {
+  const { col, schema, acts, listings, owners } = data;
+  const { session } = useApp();
+  const ids = useMemo(() => Array.from({ length: Number(col.totalMinted) }, (_, i) => BigInt(i + 1)), [col.totalMinted]);
+  const traits = useTraits(col, ids);
+  const traitsDone = schema.length > 0 && traits.size >= ids.length;
+
+  const [filter, setFilter] = useState<Record<number, Set<number>>>({});
+  const [buyNow, setBuyNow] = useState(false);
+  const [minIn, setMinIn] = useState("");
+  const [maxIn, setMaxIn] = useState("");
+  const [range, setRange] = useState<{ min: bigint | null; max: bigint | null }>({ min: null, max: null });
+  const [sort, setSort] = useState<Sort>("id");
+  const [density, setDensity] = useState<Density>("grid");
+  const [side, setSide] = useState(true);
+  const [sheet, setSheet] = useState(false);
+  const [search, setSearch] = useState("");
+  const [limit, setLimit] = useState(PAGE);
+  const [buying, setBuying] = useState<Listing | null>(null);
+
+  const listingOf = useMemo(() => new Map(listings.map((l) => [l.tokenId, l])), [listings]);
+  const lastSale = useMemo(() => {
+    const m = new Map<bigint, bigint>();
+    for (const a of acts) if (a.kind === "sale" && !m.has(a.tokenId)) m.set(a.tokenId, a.price); // list is newest to oldest
+    return m;
+  }, [acts]);
+
+  const counts = useMemo(() => {
+    const c = schema.map((cat) => cat.traits.map(() => 0));
+    for (const t of traits.values()) t.forEach((v, ci) => c[ci] && c[ci]![v] !== undefined && c[ci]![v]!++);
+    return c;
+  }, [schema, traits]);
+
+  // Rarity: sum of -log(chance) over the creator's trait weights; rank 1 = rarest.
+  const rank = useMemo(() => {
+    if (!traitsDone) return null;
+    const score = (t: number[]) => t.reduce((s, v, ci) => (schema[ci] ? s - Math.log(Math.max(1e-9, chance(schema[ci]!, v) / 100)) : s), 0);
+    const sorted = [...traits.entries()].map(([id, t]) => [id, score(t)] as const).sort((a, b) => b[1] - a[1] || Number(a[0] - b[0]));
+    return new Map(sorted.map(([id], i) => [id, i + 1]));
+  }, [traitsDone, traits, schema]);
+
+  const active = Object.entries(filter).filter(([, s]) => s.size) as [string, Set<number>][];
+  const priceOn = range.min !== null || range.max !== null;
+  const q = search.replace(/[^\d]/g, "");
+
+  const shown = useMemo(() => {
+    const out = ids.filter((id) => {
+      const l = listingOf.get(id);
+      if ((buyNow || priceOn) && !l) return false;
+      if (l && range.min !== null && l.price < range.min) return false;
+      if (l && range.max !== null && l.price > range.max) return false;
+      if (q && id.toString() !== q) return false;
+      if (active.length) {
+        const t = traits.get(id);
+        if (!t || !active.every(([ci, s]) => s.has(t[Number(ci)]!))) return false;
+      }
+      return true;
     });
+    const price = (id: bigint) => listingOf.get(id)?.price;
+    return out.sort((a, b) => {
+      if (sort === "rarity" && rank) return (rank.get(a) ?? 1e9) - (rank.get(b) ?? 1e9);
+      if (sort === "recent") return Number((listingOf.get(b)?.id ?? -1n) - (listingOf.get(a)?.id ?? -1n)) || Number(a - b);
+      if (sort === "price-asc" || sort === "price-desc") {
+        const pa = price(a);
+        const pb = price(b);
+        if (pa === undefined && pb === undefined) return Number(a - b);
+        if (pa === undefined) return 1;
+        if (pb === undefined) return -1;
+        return sort === "price-asc" ? (pa < pb ? -1 : pa > pb ? 1 : 0) : pa > pb ? -1 : pa < pb ? 1 : 0;
+      }
+      return Number(a - b);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ids, listingOf, buyNow, priceOn, range, q, filter, traits, sort, rank]);
 
   const toggle = (ci: number, ti: number) => {
     const s = new Set(filter[ci] ?? []);
@@ -213,102 +611,496 @@ function Items({ col, schema, listings }: { col: Collection; schema: CategoryDef
     setFilter({ ...filter, [ci]: s });
     setLimit(PAGE);
   };
+  const clearAll = () => {
+    setFilter({});
+    setBuyNow(false);
+    setRange({ min: null, max: null });
+    setMinIn("");
+    setMaxIn("");
+    setSearch("");
+    setLimit(PAGE);
+  };
+  const applyPrice = () => {
+    setRange({ min: parseEth(minIn), max: parseEth(maxIn) });
+    setLimit(PAGE);
+  };
+  const priceErr = (minIn.trim() && parseEth(minIn) === null) || (maxIn.trim() && parseEth(maxIn) === null) ? "Enter a number in ETH." : null;
+  const nFilters = active.reduce((n, [, s]) => n + s.size, 0) + (buyNow ? 1 : 0) + (priceOn ? 1 : 0);
+
+  // Infinite scroll: grow the page when the sentinel nears the viewport.
+  const sentinel = useRef<HTMLDivElement>(null);
+  const more = shown.length > limit;
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el || !more || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(([e]) => e?.isIntersecting && setLimit((l) => l + PAGE), { rootMargin: "600px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [more, limit]);
+
+  const sortOptions: { value: Sort; label: string }[] = [
+    { value: "id", label: "Token ID" },
+    { value: "price-asc", label: "Price: low to high" },
+    { value: "price-desc", label: "Price: high to low" },
+    { value: "recent", label: "Recently listed" },
+    ...(schema.length ? [{ value: "rarity" as Sort, label: traitsDone ? "Rarity: rarest to common" : "Rarity (reading traits…)" }] : []),
+  ];
+
+  const filters = (
+    <FilterPanel
+      schema={schema}
+      counts={counts}
+      minted={ids.length}
+      traitsRead={traits.size}
+      traitsTotal={col.onchainTraits ? ids.length : 0}
+      filter={filter}
+      toggle={toggle}
+      buyNow={buyNow}
+      setBuyNow={(v) => {
+        setBuyNow(v);
+        setLimit(PAGE);
+      }}
+      minIn={minIn}
+      maxIn={maxIn}
+      setMinIn={setMinIn}
+      setMaxIn={setMaxIn}
+      applyPrice={applyPrice}
+      priceErr={priceErr}
+    />
+  );
+
+  const myAccount = session?.accountId;
+  const mine = (id: bigint) => myAccount !== undefined && owners?.get(id) === `a:${myAccount}`;
 
   return (
-    <section className="items">
-      <aside className="filters">
-        <div className="filter-group">
-          <label className="check">
-            <input type="checkbox" checked={buyNow} onChange={(e) => setBuyNow(e.target.checked)} />
-            Buy now only
-          </label>
+    <>
+      <StickyBar col={col} tab="items">
+        <div className="cp-toolbar">
+          <IconButton
+            icon="sliders"
+            label={side ? "Hide filters" : "Show filters"}
+            active={side}
+            className="hide-t"
+            onClick={() => setSide(!side)}
+          />
+          <Button className="show-t cp-filters-btn" icon="filter" onClick={() => setSheet(true)}>
+            Filters{nFilters ? <span className="cp-count">{nFilters}</span> : null}
+          </Button>
+          <span className="cp-results hide-m" aria-live="polite">
+            <span className="pq-dot" aria-hidden />
+            {fmtInt(shown.length)} {shown.length === 1 ? "result" : "results"}
+          </span>
+          <Input
+            icon="search"
+            className="cp-search"
+            placeholder="Search by token ID"
+            aria-label="Search by token ID"
+            inputMode="numeric"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value.replace(/[^\d#]/g, ""));
+              setLimit(PAGE);
+            }}
+          />
+          <span className="grow hide-m" />
+          <Select<Sort> value={sort} onChange={setSort} options={sortOptions} aria-label="Sort items" className="cp-sort" />
+          <span className="hide-m">
+            <Seg<Density>
+              label="Layout"
+              value={density}
+              onChange={setDensity}
+              options={[
+                { value: "grid", icon: "grid", title: "Large grid" },
+                { value: "dense", icon: "dense", title: "Dense grid" },
+                { value: "list", icon: "list", title: "List" },
+              ]}
+            />
+          </span>
         </div>
-        {schema.length > 0 && (
-          <div className="filter-group">
-            <div className="h small-h">Traits</div>
-            {traits.size < ids.length && <div className="small muted">Reading traits {traits.size}/{ids.length}…</div>}
-            {schema.map((cat, ci) => (
-              <div key={cat.name} className="acc">
-                <button className="acc-head" onClick={() => setOpen(open === ci ? null : ci)}>
-                  <span>{cat.name}</span>
-                  <span className="muted">{filter[ci]?.size ? `${filter[ci]!.size} ·` : ""} {cat.traits.length}</span>
-                </button>
-                {open === ci && (
-                  <div className="acc-body">
-                    {cat.traits.map((t, ti) => (
-                      <label key={t.name} className="check">
-                        <input type="checkbox" checked={!!filter[ci]?.has(ti)} onChange={() => toggle(ci, ti)} />
-                        <span className="grow">{t.name}</span>
-                        <span className="muted">{counts[ci]![ti]}</span>
-                      </label>
-                    ))}
-                  </div>
+      </StickyBar>
+
+      <div className="page">
+        <div className={`cp-body ${side ? "" : "no-side"}`}>
+          {side && (
+            <aside className="cp-side hide-t" aria-label="Filters">
+              {filters}
+            </aside>
+          )}
+          <section className="cp-main" aria-label="Items">
+            {(nFilters > 0 || q) && (
+              <div className="cp-chips">
+                {buyNow && <Chip value="Buy now" onRemove={() => setBuyNow(false)} />}
+                {priceOn && (
+                  <Chip
+                    label="Price"
+                    value={
+                      range.min !== null && range.max !== null
+                        ? `${eth(range.min)}–${eth(range.max)} ETH`
+                        : range.min !== null
+                          ? `≥ ${eth(range.min)} ETH`
+                          : `≤ ${eth(range.max)} ETH`
+                    }
+                    onRemove={() => {
+                      setRange({ min: null, max: null });
+                      setMinIn("");
+                      setMaxIn("");
+                    }}
+                  />
                 )}
+                {q && <Chip label="Token" value={`#${q}`} onRemove={() => setSearch("")} />}
+                {active.flatMap(([ci, s]) =>
+                  [...s].map((ti) => (
+                    <Chip key={`${ci}-${ti}`} label={schema[Number(ci)]!.name} value={schema[Number(ci)]!.traits[ti]!.name} onRemove={() => toggle(Number(ci), ti)} />
+                  )),
+                )}
+                <Button variant="ghost" size="sm" onClick={clearAll}>
+                  Clear all
+                </Button>
               </div>
-            ))}
-          </div>
-        )}
-      </aside>
-      <div className="items-main">
-        <div className="toolbar">
-          <input className="search" placeholder="Token #" value={search} onChange={(e) => setSearch(e.target.value.replace(/[^\d#]/g, ""))} />
-          <select value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-            <option value="id">Token ID</option>
-            <option value="price-asc">Price: low to high</option>
-            <option value="price-desc">Price: high to low</option>
-            {schema.length > 0 && <option value="rarity">Rarest first</option>}
-          </select>
-          <span className="small muted">{shown.length} items</span>
-        </div>
-        {active.length > 0 && (
-          <div className="chips">
-            {active.flatMap(([ci, s]) =>
-              [...s].map((ti) => (
-                <button key={`${ci}-${ti}`} className="chip" onClick={() => toggle(Number(ci), ti)}>
-                  {schema[Number(ci)]!.name}: {schema[Number(ci)]!.traits[ti]!.name} ✕
-                </button>
-              )),
             )}
-            <button className="chip clear" onClick={() => setFilter({})}>Clear all</button>
-          </div>
-        )}
-        {ids.length === 0 && <Empty>Nothing minted yet. Be the first.</Empty>}
-        <div className="nft-grid">
-          {shown.slice(0, limit).map((id) => {
-            const l = priceOf.get(id);
-            const mineListing = l && session?.accountId === l.seller;
-            return (
-              <div key={id.toString()} className="nft">
-                <Link to={`${colLink(col.address)}/${id}`}>
-                  <TokenImg col={col} id={id} />
-                </Link>
-                <div className="nft-meta">
-                  <div className="title">
-                    {col.name} #{id.toString()}
-                  </div>
-                  <div className="small">{l ? `${eth(l.price)} ETH` : <span className="muted">Not listed</span>}</div>
-                </div>
-                {l && !mineListing && (
-                  <button
-                    className="nft-buy"
-                    disabled={!chain || !session}
-                    title={!session ? "Unlock your PQ vault to buy" : undefined}
-                    onClick={() => run(`Buy #${id}`, () => buy(chain!, l.id, session!.accountId, l.price))}
-                  >
-                    Buy now
-                  </button>
-                )}
+
+            {ids.length === 0 ? (
+              <EmptyState title="Nothing minted yet" pose="wave">
+                Minted items show up here straight away.
+              </EmptyState>
+            ) : shown.length === 0 ? (
+              <EmptyState
+                title="No items match these filters"
+                action={
+                  <Button variant="primary" onClick={clearAll}>
+                    Clear filters
+                  </Button>
+                }
+              >
+                Try fewer traits or a wider price range.
+              </EmptyState>
+            ) : density === "list" ? (
+              <ItemList col={col} ids={shown.slice(0, limit)} listingOf={listingOf} lastSale={lastSale} rank={rank} owners={owners} onBuy={setBuying} mine={mine} />
+            ) : (
+              <div className={`grid-cards ${density === "dense" ? "dense" : side ? "" : "cols-6"}`}>
+                {shown.slice(0, limit).map((id, i) => {
+                  const l = listingOf.get(id);
+                  const own = mine(id);
+                  return (
+                    <NftCard
+                      key={id.toString()}
+                      col={col}
+                      tokenId={id}
+                      price={l ? l.price : null}
+                      lastSale={lastSale.get(id)}
+                      rank={rank?.get(id)}
+                      index={i < PAGE ? i : undefined}
+                      action={
+                        own ? (
+                          <a href={`#${itemLink(col.address, id)}`} className="secondary">
+                            {l ? "Manage listing" : "List"}
+                          </a>
+                        ) : undefined
+                      }
+                      onBuy={l && !own ? () => setBuying(l) : undefined}
+                      corner={own ? <Badge tone="pq">Yours</Badge> : undefined}
+                    />
+                  );
+                })}
+                {more && Array.from({ length: density === "dense" ? 7 : 5 }, (_, i) => <NftCardSkeleton key={`sk${i}`} />)}
               </div>
-            );
-          })}
+            )}
+            {more && (
+              <div className="center cp-more-row" ref={sentinel}>
+                <Button variant="secondary" onClick={() => setLimit(limit + PAGE)}>
+                  Show more
+                </Button>
+              </div>
+            )}
+          </section>
         </div>
-        {shown.length > limit && (
-          <div className="center">
-            <button className="btn secondary" onClick={() => setLimit(limit + PAGE)}>Show more</button>
-          </div>
-        )}
       </div>
-    </section>
+
+      <Sheet
+        open={sheet}
+        onClose={() => setSheet(false)}
+        title="Filters"
+        footer={
+          <>
+            <Button onClick={clearAll}>Clear all</Button>
+            <Button variant="primary" onClick={() => setSheet(false)}>
+              Show {fmtInt(shown.length)} results
+            </Button>
+          </>
+        }
+      >
+        {filters}
+      </Sheet>
+
+      {buying && (
+        <BuyModal
+          address={col.address}
+          tokenId={buying.tokenId}
+          listing={buying}
+          onDone={() => setBuying(null)}
+        />
+      )}
+    </>
   );
 }
 
+// ------------------------------------------------------------------ list layout
+
+function ItemList({
+  col,
+  ids,
+  listingOf,
+  lastSale,
+  rank,
+  owners,
+  onBuy,
+  mine,
+}: {
+  col: Collection;
+  ids: bigint[];
+  listingOf: Map<bigint, Listing>;
+  lastSale: Map<bigint, bigint>;
+  rank: Map<bigint, number> | null;
+  owners: Map<bigint, string> | null;
+  onBuy: (l: Listing) => void;
+  mine: (id: bigint) => boolean;
+}) {
+  return (
+    <Table caption={`${col.name} items`}>
+      <thead>
+        <tr>
+          <Th>Item</Th>
+          {rank && <Th hideM>Rarity</Th>}
+          <Th num>Price</Th>
+          <Th num hideM>Last sale</Th>
+          <Th hideM>Owner</Th>
+          <Th num>
+            <span className="sr-only">Action</span>
+          </Th>
+        </tr>
+      </thead>
+      <tbody>
+        {ids.map((id) => {
+          const l = listingOf.get(id);
+          const o = owners?.get(id);
+          return (
+            <tr key={id.toString()}>
+              <Td>
+                <a className="ev-item" href={`#${itemLink(col.address, id)}`}>
+                  <span className="thumb">
+                    <TokenImg col={col} id={id} />
+                  </span>
+                  <span>
+                    {col.name} #{id.toString()}
+                  </span>
+                </a>
+              </Td>
+              {rank && <Td hideM>{rank.get(id) ? <RankChip rank={rank.get(id)!} /> : "—"}</Td>}
+              <Td num>{l ? `${eth(l.price)} ETH` : <span className="faint">Not listed</span>}</Td>
+              <Td num hideM className="muted">
+                {lastSale.has(id) ? `${eth(lastSale.get(id))} ETH` : "—"}
+              </Td>
+              <Td hideM>
+                {o ? o.startsWith("a:") ? <AccountRef account={BigInt(o.slice(2))} /> : <AccountRef address={o.slice(2) as Address} /> : <span className="faint">—</span>}
+              </Td>
+              <Td num>
+                {mine(id) ? (
+                  <ButtonLink to={itemLink(col.address, id)} size="sm">
+                    {l ? "Manage" : "List"}
+                  </ButtonLink>
+                ) : l ? (
+                  <Button size="sm" variant="primary" onClick={() => onBuy(l)} aria-label={`Buy ${col.name} #${id} for ${eth(l.price)} ETH`}>
+                    Buy now
+                  </Button>
+                ) : null}
+              </Td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </Table>
+  );
+}
+
+// ------------------------------------------------------------------ filters
+
+function FilterPanel(p: {
+  schema: CategoryDef[];
+  counts: number[][];
+  minted: number;
+  traitsRead: number;
+  traitsTotal: number;
+  filter: Record<number, Set<number>>;
+  toggle: (ci: number, ti: number) => void;
+  buyNow: boolean;
+  setBuyNow: (v: boolean) => void;
+  minIn: string;
+  maxIn: string;
+  setMinIn: (v: string) => void;
+  setMaxIn: (v: string) => void;
+  applyPrice: () => void;
+  priceErr: string | null;
+}) {
+  return (
+    <div className="cp-filters">
+      <details className="fsec" open>
+        <summary>
+          Status <Icon name="down" size="sm" />
+        </summary>
+        <div className="cp-opts" role="radiogroup" aria-label="Status">
+          <button type="button" role="radio" aria-checked={!p.buyNow} onClick={() => p.setBuyNow(false)}>
+            All items
+          </button>
+          <button type="button" role="radio" aria-checked={p.buyNow} onClick={() => p.setBuyNow(true)}>
+            Buy now
+          </button>
+        </div>
+      </details>
+
+      <details className="fsec" open>
+        <summary>
+          Price <Icon name="down" size="sm" />
+        </summary>
+        <form
+          className="cp-price"
+          onSubmit={(e) => {
+            e.preventDefault();
+            p.applyPrice();
+          }}
+        >
+          <div className="row tight">
+            <Input size="sm" placeholder="Min" aria-label="Minimum price in ETH" inputMode="decimal" value={p.minIn} onChange={(e) => p.setMinIn(e.target.value)} invalid={!!p.priceErr && !!p.minIn.trim()} />
+            <span className="faint">to</span>
+            <Input size="sm" placeholder="Max" aria-label="Maximum price in ETH" inputMode="decimal" value={p.maxIn} onChange={(e) => p.setMaxIn(e.target.value)} invalid={!!p.priceErr && !!p.maxIn.trim()} />
+          </div>
+          <div className="row between">
+            <span className={`hint ${p.priceErr ? "err" : ""}`} role={p.priceErr ? "alert" : undefined}>
+              {p.priceErr ?? "In ETH, listed items only"}
+            </span>
+            <Button size="sm" type="submit" disabled={!!p.priceErr}>
+              Apply
+            </Button>
+          </div>
+        </form>
+      </details>
+
+      {p.schema.length > 0 && (
+        <div className="fsec traits">
+          <div className="fsec-h">
+            Traits
+            {p.traitsRead < p.traitsTotal && <span className="hint">Reading {fmtInt(p.traitsRead)} / {fmtInt(p.traitsTotal)}</span>}
+          </div>
+          {p.traitsRead < p.traitsTotal && <Progress value={p.traitsRead} max={p.traitsTotal} variant="thin" label="Reading traits" />}
+          {p.schema.map((cat, ci) => (
+            <TraitCategory key={cat.name + ci} cat={cat} ci={ci} counts={p.counts[ci] ?? []} minted={p.minted} selected={p.filter[ci]} toggle={p.toggle} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TraitCategory({
+  cat,
+  ci,
+  counts,
+  minted,
+  selected,
+  toggle,
+}: {
+  cat: CategoryDef;
+  ci: number;
+  counts: number[];
+  minted: number;
+  selected?: Set<number>;
+  toggle: (ci: number, ti: number) => void;
+}) {
+  const [q, setQ] = useState("");
+  const rows = cat.traits
+    .map((t, ti) => ({ t, ti, n: counts[ti] ?? 0 }))
+    .filter((r) => !q || r.t.name.toLowerCase().includes(q.toLowerCase()))
+    .sort((a, b) => b.n - a.n || a.ti - b.ti);
+  return (
+    <details className="tcat" open={!!selected?.size || undefined}>
+      <summary>
+        <span>{cat.name}</span>
+        <span className="tcat-c">
+          {selected?.size ? <span className="cp-count">{selected.size}</span> : null}
+          {cat.traits.length}
+          <Icon name="down" size="sm" />
+        </span>
+      </summary>
+      {cat.traits.length > 8 && (
+        <Input size="sm" icon="search" className="tsearch" placeholder={`Search ${cat.name.toLowerCase()}`} aria-label={`Search ${cat.name}`} value={q} onChange={(e) => setQ(e.target.value)} />
+      )}
+      <div className="tlist">
+        {rows.map(({ t, ti, n }) => (
+          <label key={ti} className="trow">
+            <input type="checkbox" checked={!!selected?.has(ti)} onChange={() => toggle(ci, ti)} />
+            <span className="n">{t.name}</span>
+            <span className="c">{fmtInt(n)}</span>
+            <span className="p">{minted ? fmtPct((n / minted) * 100) : "—"}</span>
+          </label>
+        ))}
+        {!rows.length && <div className="hint">No match.</div>}
+      </div>
+    </details>
+  );
+}
+
+// ------------------------------------------------------------------ skeleton
+
+function CollectionSkeleton() {
+  return (
+    <div className="cp" aria-busy="true" aria-label="Loading collection">
+      <div className="cp-banner">
+        <Skeleton h="100%" radius={0} />
+        <div className="cp-banner-shade" />
+      </div>
+      <div className="page">
+        <section className="cp-head">
+          <div className="cp-ident">
+            <div className="cp-avatar">
+              <Skeleton h="100%" radius={0} />
+            </div>
+            <Skeleton w={320} h={36} />
+            <Skeleton w={420} h={14} />
+            <SkeletonText lines={2} widths={["90%", "60%"]} />
+          </div>
+        </section>
+        <div className="cp-stats">
+          {Array.from({ length: 6 }, (_, i) => (
+            <div className="stat" key={i}>
+              <Skeleton w={72} h={22} />
+              <Skeleton w={56} h={10} style={{ marginTop: 8 }} />
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="cp-bar">
+        <div className="page">
+          <div className="tabs">
+            <span className="tab">Items</span>
+            <span className="tab">Activity</span>
+          </div>
+          <div className="cp-toolbar">
+            <Skeleton w={40} h={40} radius={12} />
+            <Skeleton w={360} h={40} radius={12} />
+          </div>
+        </div>
+      </div>
+      <div className="page">
+        <div className="cp-body">
+          <aside className="cp-side hide-t">
+            <SkeletonText lines={6} widths={["50%", "90%", "40%", "80%", "60%", "70%"]} />
+          </aside>
+          <div className="grid-cards">
+            {Array.from({ length: 10 }, (_, i) => (
+              <NftCardSkeleton key={i} index={i} />
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

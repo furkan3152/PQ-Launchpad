@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 
-/** Tiny hash router: #/, #/c/<address>, #/c/<address>/<tokenId>, #/create, #/me, #/me/<tab>. */
+/** Tiny hash router: #/, #/c/<address>, #/c/<address>/<tokenId>, #/create, #/me (alias #/vault), #/me/<tab>, #/admin. */
 export type Route =
   | { page: "explore" }
   | { page: "collection"; address: `0x${string}`; tab: "items" | "activity" }
   | { page: "item"; address: `0x${string}`; tokenId: bigint }
   | { page: "create" }
-  | { page: "me"; tab: string };
+  | { page: "me"; tab: string }
+  | { page: "admin" };
 
 export function parse(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
@@ -16,7 +17,8 @@ export function parse(hash: string): Route {
     return { page: "collection", address: addr(parts[1])!, tab: parts[2] === "activity" ? "activity" : "items" };
   }
   if (parts[0] === "create") return { page: "create" };
-  if (parts[0] === "me") return { page: "me", tab: parts[1] ?? "collected" };
+  if (parts[0] === "me" || parts[0] === "vault") return { page: "me", tab: parts[1] ?? "collected" };
+  if (parts[0] === "admin") return { page: "admin" };
   return { page: "explore" };
 }
 

@@ -41,6 +41,16 @@ npm run dev -w app                    # http://localhost:5173
 
 Cüzdanda `http://127.0.0.1:8545` (chain id 31337) ağını ekleyin ve Hardhat'in test hesaplarından birini içe aktarın. Yerel dağıtım, Qwaddle Genesis koleksiyonunu `brand/genesis/traits.json`'dan oluşturur, trait'leri yükler ve mühürler. Arayüz cüzdansız da gezilebilir.
 
+### Partner projelerle yerel veri (yalnızca geliştirme)
+
+Ana sayfada Genesis'in yanında partner projeleri görmek için, `deploy:local`'dan sonra aynı düğüme şunu çalıştırın:
+
+```bash
+npm run seed:dev -w contracts         # yalnızca chain id 31337'de çalışır
+```
+
+`contracts/scripts/seed-dev.ts`, admin olarak Hardhat cüzdanları 7, 8 ve 9'u allowlist'e ekler (E2E'nin kullandığı 1-6'ya dokunmaz), her birine tek kullanımlık LMS anahtarlarıyla vault hesabı açar ve `brand/dev-seed/*.json`'daki üç koleksiyonu zincir üstü trait moduyla çıkarır: Polar Relics (tükendi), Southern Skies (mint sürüyor), Krill Club (mint 3 gün sonra başlıyor). Ardından gerçek mint, listeleme, satın alma ve iptal işlemleri yapar; floor, hacim ve aktivite bu olaylardan gelir. Anahtarlar yalnızca betiğin belleğinde yaşar, bu hesaplar arayüzden yönetilemez. Aynı zincirde ikinci çalıştırma hiçbir şey yapmaz; sıfırdan başlamak için düğümü yeniden başlatıp `deploy:local` ve `seed:dev`'i tekrar çalıştırın. Görseller `python3 brand/dev-seed/make_partners.py` ile yeniden üretilir (önizlemeler `brand/dev-seed/previews/`).
+
 ## Testnet dağıtımı
 
 1. Hazine anahtarlarını çevrimdışı bir makinede üretin: `npm run keygen -w packages/pq-signer -- <chainId>`. İki gizli anahtarı ayrı ayrı, çevrimdışı saklayın.

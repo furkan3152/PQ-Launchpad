@@ -7,6 +7,7 @@
     "test": "hardhat test nodejs",
     "node": "hardhat node",
     "deploy:local": "hardhat run scripts/deploy.ts --network localhost",
+    "seed:dev": "hardhat run scripts/seed-dev.ts --network localhost",
     "export-abi": "hardhat build && node scripts/export-abi.mjs"
   },
   "devDependencies": {
