@@ -120,6 +120,16 @@ export function saveKeyFile(file: KeyFile) {
   void navigator.storage?.persist?.().catch(() => undefined);
 }
 
+/**
+ * Makes an earlier key file (from keyFileHistory) the current one again. The file it
+ * replaces moves into the history, so nothing is lost either way.
+ */
+export function restoreKeyFile(file: KeyFile) {
+  saveKeyFile(file);
+  const hist = keyFileHistory(file.chainId, file.vault).filter((f) => f.ct !== file.ct);
+  localStorage.setItem(historySlot(file.chainId, file.vault), JSON.stringify(hist));
+}
+
 /** Key files replaced in this browser, newest first. */
 export function keyFileHistory(chainId: number, vault: string): KeyFile[] {
   const raw = localStorage.getItem(historySlot(chainId, vault));

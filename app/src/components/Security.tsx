@@ -3,14 +3,14 @@
  * recovery flow for an account whose wallet or key was lost. Every action is the same
  * lib/session call as before, wrapped in run() for the toast and busy state.
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { encodeAbiParameters, getAddress, isAddress, zeroAddress, type Address } from "viem";
 import { vaultAbi } from "../abi.generated";
 import { useApp } from "../state";
 import { OpType } from "../lib/digest";
-import { encryptSecret, fromHex, newSecret, saveKeyFile, downloadKeyFile, toHex } from "../lib/keystore";
+import { encryptSecret, fromHex, newSecret, saveKeyFile, downloadKeyFile, toHex, type KeyFile } from "../lib/keystore";
 import { LEAVES, execute, finalizeRecovery, pendingRecovery, readAccount, rotateKey, startRecovery } from "../lib/session";
-import { KeyId, SigMeter, keyUsage, useOnchainAccount } from "./KeyPanel";
+import { KeyFileHistory, KeyId, SigMeter, keyUsage, useOnchainAccount } from "./KeyPanel";
 import {
   Badge,
   Button,
@@ -62,7 +62,7 @@ function PanelHead({ icon, title, aside, id }: { icon: IconName; title: string; 
 
 /** Security tab for the unlocked account. */
 export function Security() {
-  const { chain, session } = useApp();
+  const { chain, session, setSession } = useApp();
   if (!chain) return null;
   return (
     <div className="vs">
@@ -80,6 +80,7 @@ export function Security() {
         </div>
       )}
       <RecoverAccount />
+      {session && <KeyFileHistory onRestore={() => setSession(null)} />}
     </div>
   );
 }
@@ -318,6 +319,11 @@ function ChangeCosigner() {
 export function RecoverAccount() {
   const { chain, run, version, busy } = useApp();
   const c = chain!;
+  // One new main secret per account across retries: a retry after a recovery that did
+  // land finds it pending with this very key and sends nothing.
+  const attempt = useRef<{ accountId: string; master: Uint8Array; password?: string; file?: KeyFile } | null>(null);
+  useEffect(() => () => void attempt.current?.master.fill(0), []);
+  const [done, setDone] = useState<{ accountId: string; already: boolean } | null>(null);
   const [accountId, setAccountId] = useState("");
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
@@ -410,6 +416,18 @@ export function RecoverAccount() {
             />
           )}
         </Field>
+        <p className="small muted">
+          The code is checked against the account first. Your current key file is only replaced once the code matches, and the file it
+          replaces stays under Earlier key files.
+        </p>
+        {done && (
+          <Callout tone="aurora" icon="check">
+            {done.already
+              ? `A recovery of account #${done.accountId} to this wallet and key is already pending, so nothing was sent again.`
+              : `Recovery of account #${done.accountId} started.`}{" "}
+            The new key file is saved in this browser and was downloaded. Finalize from this wallet once the waiting period is over.
+          </Callout>
+        )}
       </div>
       <div className="panel-f">
         <Button
@@ -418,15 +436,29 @@ export function RecoverAccount() {
           disabled={!accountId || password.length < 10 || !codeOk || !!busy}
           onClick={() =>
             run("Start recovery", async (step) => {
+              setDone(null);
               const recoverySecret = fromHex(hex);
-              const master = newSecret();
-              let f = await encryptSecret(master, password, { chainId: c.chainId, vault: c.deployment.vault });
-              f = { ...f, accountId };
-              saveKeyFile(f);
-              await startRecovery(c, BigInt(accountId), recoverySecret, master, step);
-              recoverySecret.fill(0);
-              master.fill(0);
-              downloadKeyFile(f);
+              try {
+                if (attempt.current?.accountId !== accountId) {
+                  attempt.current?.master.fill(0);
+                  attempt.current = { accountId, master: newSecret() };
+                }
+                const a = attempt.current;
+                // The stored key file is replaced only after the recovery code is confirmed
+                // to belong to the account (startRecovery calls back before signing).
+                const r = await startRecovery(c, BigInt(accountId), recoverySecret, a.master, step, async () => {
+                  if (!a.file || a.password !== password) {
+                    step("Encrypting the new key…");
+                    a.file = { ...(await encryptSecret(a.master, password, { chainId: c.chainId, vault: c.deployment.vault })), accountId };
+                    a.password = password;
+                  }
+                  saveKeyFile(a.file);
+                });
+                downloadKeyFile(a.file!);
+                setDone({ accountId, already: r.alreadyPending });
+              } finally {
+                recoverySecret.fill(0);
+              }
             })
           }
         >

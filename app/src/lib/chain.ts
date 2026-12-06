@@ -1,6 +1,7 @@
 import {
   BaseError,
   ContractFunctionRevertedError,
+  UserRejectedRequestError,
   createPublicClient,
   createWalletClient,
   custom,
@@ -176,6 +177,7 @@ export function explain(err: unknown): string {
       const name = revert.data?.errorName;
       if (name) return errorText(name);
     }
+    if (err.walk((e) => e instanceof UserRejectedRequestError)) return "You declined the request in your wallet. Nothing was sent.";
     return err.shortMessage;
   }
   return err instanceof Error ? err.message : String(err);
@@ -214,6 +216,9 @@ const ERROR_TEXT: Record<string, string> = {
   NotRevealed: "The traits are not revealed yet. They appear after the next block.",
   NoDirectDeposit: "NFTs cannot be sent to the vault directly. Use the deposit button so the vault knows which account owns it.",
   NotCollection: "That contract is not a Qwaddle collection.",
+  ERC721InsufficientApproval: "The vault is not approved to move this item yet. Approve it first, then deposit.",
+  ERC721IncorrectOwner: "The connected wallet does not hold this item.",
+  ERC721NonexistentToken: "That token does not exist.",
   NotCreator: "Only the account's cosigner can create a collection for it.",
   NotSealed: "The creator has not sealed the traits yet, so minting has not opened.",
   Sealed: "The traits are sealed and can no longer change.",

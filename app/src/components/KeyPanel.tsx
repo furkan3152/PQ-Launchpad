@@ -13,14 +13,28 @@ import {
   downloadKeyFile,
   encryptSecret,
   formatRecoveryCode,
+  keyFileHistory,
   loadKeyFile,
   newSecret,
   nextSafeLeaf,
   parseKeyFile,
+  restoreKeyFile,
   saveKeyFile,
   type KeyFile,
 } from "../lib/keystore";
-import { LEAVES, accountsOfWallet, openAccount, readAccount, unlockMainKey, type OnchainAccount } from "../lib/session";
+import { KeyPurpose, loadKey } from "../lib/pq";
+import { vaultAbi } from "../abi.generated";
+import { toHex as hexOf } from "viem";
+import {
+  LEAVES,
+  accountOpenedWithKey,
+  accountsOfWallet,
+  openAccount,
+  readAccount,
+  unlockMainKey,
+  type OnchainAccount,
+} from "../lib/session";
+import type { Chain } from "../lib/chain";
 import {
   Badge,
   Button,
@@ -143,10 +157,11 @@ export function VaultOnboarding({ recover }: { recover?: ReactNode }) {
   return (
     <div className="vo">
       {file?.accountId ? (
-        <UnlockCard file={file} importButton={importButton("Import other key file")} importNote={importNote} />
+        <UnlockCard key={file.ct} file={file} importButton={importButton("Import other key file")} importNote={importNote} />
       ) : (
-        <CreateAccount importButton={importButton("Import key file")} importNote={importNote} />
+        <CreateAccount importButton={importButton("Import key file")} importNote={importNote} onAdopt={setFile} />
       )}
+      <KeyFileHistory onRestore={setFile} />
       {recover && (
         <div className="vo-recover">
           {showRecover ? (
@@ -271,9 +286,38 @@ function createStepIndex(s: string): number {
   return -1;
 }
 
-function CreateAccount({ importButton, importNote }: { importButton: ReactNode; importNote: ReactNode }) {
+/**
+ * A key file left without an account id by an earlier setup in this browser may belong to
+ * an account that did open (the transaction landed but the page never saw it). Checks the
+ * current and earlier unfinished files that `password` decrypts against the chain.
+ */
+async function findUnfinishedAccount(c: Chain, password: string, report: (s: string) => void) {
+  const all = [loadKeyFile(c.chainId, c.deployment.vault), ...keyFileHistory(c.chainId, c.deployment.vault)];
+  const candidates = all.filter((f): f is KeyFile => !!f && !f.accountId).slice(0, 5);
+  for (const f of candidates) {
+    let master: Uint8Array;
+    try {
+      master = await decryptSecret(f, password);
+    } catch {
+      continue; // another password: cannot check it here, it stays in the history
+    }
+    report("Checking whether an earlier setup opened an account…");
+    const probe = await loadKey("probe", master, KeyPurpose.Main, c.chainId, c.deployment.vault, 0);
+    const used = await c.publicClient.readContract({ address: c.deployment.vault, abi: vaultAbi, functionName: "isKeyUsed", args: [hexOf(probe.pub)] });
+    const id = used ? await accountOpenedWithKey(c, probe.pub) : null;
+    if (id !== null) return { file: { ...f, accountId: id.toString() }, master, accountId: id };
+    master.fill(0);
+  }
+  return null;
+}
+
+function CreateAccount({ importButton, importNote, onAdopt }: { importButton: ReactNode; importNote: ReactNode; onAdopt: (f: KeyFile) => void }) {
   const { chain, setSession, run, busy } = useApp();
   const c = chain!;
+  const unfinished = loadKeyFile(c.chainId, c.deployment.vault);
+  // One master per recovery code: a retry after a failed or unconfirmed open reuses it, so
+  // an account that did open is found again instead of being orphaned by a new key.
+  const attempt = useRef<{ recovery: Uint8Array; master: Uint8Array; password: string; file: KeyFile } | null>(null);
   const [password, setPassword] = useState("");
   const [password2, setPassword2] = useState("");
   const [touched2, setTouched2] = useState(false);
@@ -290,7 +334,10 @@ function CreateAccount({ importButton, importNote }: { importButton: ReactNode; 
   recRef.current = recovery;
   useEffect(
     () => () => {
-      if (!creating.current) recRef.current?.fill(0);
+      if (!creating.current) {
+        recRef.current?.fill(0);
+        attempt.current?.master.fill(0);
+      }
     },
     [],
   );
@@ -315,17 +362,38 @@ function CreateAccount({ importButton, importNote }: { importButton: ReactNode; 
         step(s);
       };
       try {
-        const master = newSecret();
-        report("Encrypting key…");
-        let f = await encryptSecret(master, password, { chainId: c.chainId, vault: c.deployment.vault });
-        saveKeyFile(f); // saved before any transaction so a crash cannot lose it
-        const { accountId, main } = await openAccount(c, master, recovery!, report);
+        let a = attempt.current;
+        if (!a || a.recovery !== recovery) {
+          // Before making a new key, look for an account an earlier unfinished setup opened.
+          const found = await findUnfinishedAccount(c, password, report);
+          if (found) {
+            restoreKeyFile(found.file);
+            const key = await unlockMainKey(c, found.master, found.accountId, report);
+            recovery!.fill(0);
+            setRecovery(null);
+            onAdopt(found.file);
+            setSession({ file: found.file, master: found.master, key, accountId: found.accountId });
+            return;
+          }
+          const master = newSecret();
+          report("Encrypting key…");
+          const file = await encryptSecret(master, password, { chainId: c.chainId, vault: c.deployment.vault });
+          a = { recovery: recovery!, master, password, file };
+          attempt.current = a;
+        } else if (a.password !== password) {
+          report("Encrypting key…");
+          a.file = await encryptSecret(a.master, password, { chainId: c.chainId, vault: c.deployment.vault });
+          a.password = password;
+        }
+        saveKeyFile(a.file); // saved before any transaction so a crash cannot lose it
+        const { accountId, main } = await openAccount(c, a.master, recovery!, report);
+        const f = { ...a.file, accountId: accountId.toString() };
+        attempt.current = null;
         recovery!.fill(0);
         setRecovery(null);
-        f = { ...f, accountId: accountId.toString() };
         saveKeyFile(f);
         downloadKeyFile(f);
-        setSession({ file: f, master, key: main, accountId });
+        setSession({ file: f, master: a.master, key: main, accountId });
       } catch (e) {
         setError(explain(e));
         throw e;
@@ -379,6 +447,12 @@ function CreateAccount({ importButton, importNote }: { importButton: ReactNode; 
           })}
         </ol>
 
+        {unfinished && !unfinished.accountId && stage === 0 && (
+          <Callout tone="ice" icon="info">
+            An earlier setup in this browser did not finish. If you use the same password, Qwaddle first checks whether that account
+            opened and unlocks it instead of making a new key. Its key file is also kept under Earlier key files below.
+          </Callout>
+        )}
         {existing && existing.length > 0 && stage === 0 && (
           <Callout tone="feet" icon="vault">
             This wallet already controls PQ account {existing.map((id) => `#${id}`).join(", ")}. If that is yours, import its key file
@@ -621,3 +695,56 @@ export function KeyId({ id }: { id: string }) {
   return <CopyAddress address={`0x${id}`} chars={6} label="Copy key ID" />;
 }
 
+/** Earlier key files kept in this browser (see saveKeyFile), with restore and download. */
+export function KeyFileHistory({ onRestore }: { onRestore?: (f: KeyFile) => void }) {
+  const { chain } = useApp();
+  const c = chain!;
+  const [hist, setHist] = useState(() => keyFileHistory(c.chainId, c.deployment.vault));
+  const [open, setOpen] = useState(false);
+  if (!hist.length) return null;
+  const when = (t: number) => new Date(t).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  return (
+    <section className="panel vo-hist" aria-labelledby="vo-hist-h">
+      <div className="panel-b stack">
+        <button type="button" className="vo-recover-link" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Icon name="key" size="sm" />
+          <span id="vo-hist-h">Earlier key files in this browser ({hist.length})</span>
+          <Icon name={open ? "up" : "down"} size="sm" />
+        </button>
+        {open && (
+          <>
+            <p className="small muted">
+              When a new key file is saved here (a new account or a recovery), the one it replaces is kept in this list. Restore a file to
+              unlock it again; the file it replaces moves into this list, so nothing is lost.
+            </p>
+            <ul className="vo-hist-list">
+              {hist.map((f) => (
+                <li key={f.ct} className="row">
+                  <span className="grow">
+                    <b>{f.accountId ? `Account #${f.accountId}` : "No account (unfinished setup)"}</b>
+                    <span className="small muted"> · saved {when(f.createdAt)}</span>
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon="refresh"
+                    onClick={() => {
+                      restoreKeyFile(f);
+                      setHist(keyFileHistory(c.chainId, c.deployment.vault));
+                      onRestore?.(f);
+                    }}
+                  >
+                    Restore
+                  </Button>
+                  <Button size="sm" variant="ghost" icon="download" onClick={() => downloadKeyFile(f)}>
+                    Download
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}

@@ -375,6 +375,64 @@ export async function depositETH(c: Chain, accountId: bigint, value: bigint) {
   }));
 }
 
+/** Whether the vault may pull this token from `owner` (approved for it, or for all of the owner's tokens). */
+export async function vaultApproved(c: Reader, owner: Address, collection: Address, tokenId: bigint): Promise<boolean> {
+  const vault = c.deployment.vault.toLowerCase();
+  const [one, all] = await Promise.all([
+    c.publicClient.readContract({ address: collection, abi: collectionAbi, functionName: "getApproved", args: [tokenId] }),
+    c.publicClient.readContract({ address: collection, abi: collectionAbi, functionName: "isApprovedForAll", args: [owner, c.deployment.vault] }),
+  ]);
+  return all || one.toLowerCase() === vault;
+}
+
+/** Vault errors plus the collection's (ERC-721) errors, so a failed deposit decodes to readable text. */
+const depositAbi = [...vaultAbi, ...collectionAbi.filter((x) => x.type === "error")];
+
+/**
+ * Puts a Qwaddle NFT from the connected wallet into vault account `accountId` (depositNFT).
+ * No PQ signature: putting an item in is safe; only taking it out needs the vault key.
+ * Step 1 approves the vault for this one token (skipped when already approved); step 2 deposits.
+ */
+export async function depositNft(
+  c: Chain,
+  collection: Address,
+  tokenId: bigint,
+  accountId: bigint,
+  onStep: (s: string) => void,
+  onStage?: (stage: "approve" | "deposit") => void,
+) {
+  onStep("Checking the item…");
+  const [owner, acct] = await Promise.all([
+    c.publicClient.readContract({ address: collection, abi: collectionAbi, functionName: "ownerOf", args: [tokenId] }),
+    readAccount(c, accountId),
+  ]);
+  if (owner.toLowerCase() !== c.account.toLowerCase()) throw new Error("This item is not in the connected wallet anymore.");
+  if (acct.cosigner === ZERO) throw new Error(errorText("NoAccount"));
+  if (!(await vaultApproved(c, c.account, collection, tokenId))) {
+    onStage?.("approve");
+    onStep("Approve the vault for this item in your wallet…");
+    await wait(c, await c.walletClient.writeContract({
+      address: collection,
+      abi: collectionAbi,
+      functionName: "approve",
+      args: [c.deployment.vault, tokenId],
+      account: c.account,
+      chain: c.walletClient.chain,
+    }));
+  }
+  onStage?.("deposit");
+  onStep("Checking the deposit…");
+  const { request } = await c.publicClient.simulateContract({
+    address: c.deployment.vault,
+    abi: depositAbi,
+    functionName: "depositNFT",
+    args: [collection, tokenId, accountId],
+    account: c.account,
+  });
+  onStep("Confirm the deposit in your wallet…");
+  return wait(c, await c.walletClient.writeContract({ ...request, account: c.account, chain: c.walletClient.chain }));
+}
+
 export async function buy(c: Chain, listingId: bigint, toAccountId: bigint, price: bigint) {
   return wait(c, await c.walletClient.writeContract({
     address: c.deployment.vault,

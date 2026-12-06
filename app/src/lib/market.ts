@@ -178,9 +178,42 @@ export function traitSchema(r: Reader, col: Collection): Promise<CategoryDef[]> 
   return once(`schema:${r.chainId}:${lc(col.address)}`, () => readSchema(r, col.address));
 }
 
+/**
+ * Traits come from the hash of the block after the mint (commit-reveal), so for a moment
+ * after a mint seedOf / traitsOf / imageOf / tokenURI revert with NotRevealed. Readers
+ * turn that into NotRevealedError so the UI can show a "revealing" state, not an error.
+ */
+export class NotRevealedError extends Error {
+  constructor() {
+    super("Traits are not revealed yet. They appear after the next block.");
+    this.name = "NotRevealedError";
+  }
+}
+
+const NOT_REVEALED_SELECTOR = toFunctionSelector("NotRevealed()").slice(2);
+
+export function isNotRevealed(e: unknown): boolean {
+  if (e instanceof NotRevealedError) return true;
+  if (e instanceof BaseError) {
+    const r = e.walk((x) => x instanceof ContractFunctionRevertedError);
+    if (r instanceof ContractFunctionRevertedError && r.data?.errorName === "NotRevealed") return true;
+  }
+  const msg = String((e as Error)?.message ?? e);
+  return /NotRevealed/.test(msg) || msg.toLowerCase().includes(NOT_REVEALED_SELECTOR);
+}
+
+async function revealed<T>(p: Promise<T>): Promise<T> {
+  try {
+    return await p;
+  } catch (e) {
+    throw isNotRevealed(e) ? new NotRevealedError() : e;
+  }
+}
+
+/** Trait index per category. Rejects with NotRevealedError until the mint's block is revealed. */
 export function tokenTraits(r: Reader, col: Address, id: bigint): Promise<number[]> {
   return once(`traits:${r.chainId}:${lc(col)}:${id}`, async () => {
-    const idx = await r.publicClient.readContract({ address: col, abi: collectionAbi, functionName: "traitsOf", args: [id] });
+    const idx = await revealed(r.publicClient.readContract({ address: col, abi: collectionAbi, functionName: "traitsOf", args: [id] }));
     return idx.map(Number);
   });
 }
@@ -208,11 +241,11 @@ function decodeDataJson(uri: string): Record<string, unknown> | null {
   return null;
 }
 
-/** Token image as a URL usable in <img>; null when it cannot be shown safely. */
+/** Token image as a URL usable in <img>; null when it cannot be shown safely. Rejects with NotRevealedError while revealing. */
 export function tokenImage(r: Reader, col: Collection, id: bigint): Promise<string | null> {
   return once(`img:${r.chainId}:${lc(col.address)}:${id}`, async () => {
     if (col.onchainTraits) {
-      const svg = await r.publicClient.readContract({ address: col.address, abi: collectionAbi, functionName: "imageOf", args: [id] });
+      const svg = await revealed(r.publicClient.readContract({ address: col.address, abi: collectionAbi, functionName: "imageOf", args: [id] }));
       return svgUri(svg);
     }
     const uri = await r.publicClient.readContract({ address: col.address, abi: collectionAbi, functionName: "tokenURI", args: [id] });
@@ -382,6 +415,71 @@ export function statsFor(address: Address, acts: Activity[], listings: Listing[]
     sales: sales.length,
     listed: mine.length,
   };
+}
+
+// --------------------------------------------------------------- wallet-held tokens
+
+export interface WalletItem {
+  collection: Address;
+  tokenId: bigint;
+}
+
+const TRANSFER_EVENT = collectionAbi.find((x) => x.type === "event" && x.name === "Transfer")!;
+
+interface TransferStore {
+  to: bigint;
+  seen: Map<string, WalletItem>;
+}
+const transferStores = new Map<string, TransferStore>();
+const transferLocks = new Map<string, Promise<WalletItem[]>>();
+
+/**
+ * Every Qwaddle token that ever arrived at `wallet` (Transfer to it, or an unvault to it),
+ * from the deploy block. Scanned in chunks and kept in memory, so later calls only read new blocks.
+ * The result is a candidate list: tokens may have moved on since, so check ownerOf.
+ */
+function walletCandidates(r: Reader, wallet: Address, cols: readonly Address[]): Promise<WalletItem[]> {
+  // The collection set is part of the key: a new collection restarts the scan for it.
+  const key = `${r.chainId}:${lc(wallet)}:${cols.map(lc).sort().join(",")}`;
+  const next = (transferLocks.get(key) ?? Promise.resolve([] as WalletItem[]))
+    .catch(() => [] as WalletItem[])
+    .then(async () => {
+      const store = transferStores.get(key) ?? { to: BigInt(r.deployment.deployBlock) - 1n, seen: new Map<string, WalletItem>() };
+      const add = (collection: Address, tokenId: bigint) => store.seen.set(`${lc(collection)}:${tokenId}`, { collection, tokenId });
+      // Unvaults to this wallet come from the vault log cache the rest of the app shares.
+      const vlogs = parseEventLogs({ abi: vaultAbi, eventName: "NftUnvaulted", logs: await vaultLogs(r) });
+      for (const l of vlogs) if (lc(l.args.to) === lc(wallet)) add(l.args.collection, l.args.tokenId);
+      if (cols.length) {
+        const head = await r.publicClient.getBlockNumber({ cacheTime: 0 });
+        for (let from = store.to + 1n; from <= head; from += CHUNK) {
+          const to = from + CHUNK - 1n > head ? head : from + CHUNK - 1n;
+          const logs = await r.publicClient.getLogs({ address: [...cols], event: TRANSFER_EVENT, args: { to: wallet }, fromBlock: from, toBlock: to });
+          for (const l of logs) if (l.args.tokenId !== undefined) add(l.address, l.args.tokenId);
+          store.to = to;
+        }
+      }
+      transferStores.set(key, store);
+      return [...store.seen.values()];
+    });
+  transferLocks.set(key, next);
+  return next;
+}
+
+/**
+ * Qwaddle tokens the wallet itself holds right now, outside the vault. Candidates come from
+ * chain events (Transfer / NftUnvaulted to the wallet); each is confirmed with ownerOf.
+ */
+export async function walletItems(r: Reader, wallet: Address, cols: readonly Collection[]): Promise<WalletItem[]> {
+  const known = new Map(cols.map((c) => [lc(c.address), c.address]));
+  const cands = (await walletCandidates(r, wallet, [...known.values()])).filter((c) => known.has(lc(c.collection)));
+  const owners = await pool(cands, 16, (c) =>
+    r.publicClient
+      .readContract({ address: c.collection, abi: collectionAbi, functionName: "ownerOf", args: [c.tokenId] })
+      .catch(() => null),
+  );
+  return cands
+    .filter((_, i) => owners[i] && lc(owners[i]!) === lc(wallet))
+    .sort((a, b) => (lc(a.collection) === lc(b.collection) ? (a.tokenId < b.tokenId ? -1 : 1) : lc(a.collection) < lc(b.collection) ? -1 : 1));
 }
 
 // --------------------------------------------------------------- tokens

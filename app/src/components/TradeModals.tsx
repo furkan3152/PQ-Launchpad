@@ -6,6 +6,8 @@
  * - CancelListingModal: cancel an active listing (one vault signature).
  * - TransferModal: move the item to another vault account (one vault signature).
  * - UnvaultModal: withdraw the item to the connected wallet (one vault signature).
+ * - DepositNftModal: put an item from the connected wallet back into a vault account
+ *   (wallet only: approve + depositNFT, no vault signature).
  *
  * Every vault operation goes through lib/session.execute (LMS one-time signature +
  * cosigner wallet) wrapped in run() for the toast and busy state.
@@ -17,7 +19,7 @@ import { useApp } from "../state";
 import { explain, onTx, type Reader } from "../lib/chain";
 import { OpType } from "../lib/digest";
 import { nextSafeLeaf } from "../lib/keystore";
-import { buy, execute, LEAVES, readAccount } from "../lib/session";
+import { accountsOfWallet, buy, depositNft, execute, LEAVES, readAccount, vaultApproved } from "../lib/session";
 import { readCollection, tokenState, type Collection, type Listing } from "../lib/market";
 import {
   Button,
@@ -1011,6 +1013,203 @@ export function UnvaultModal({ col, tokenId, listed, onDone }: { col: Collection
             </p>
           )}
         </>
+      )}
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------------ deposit (wallet -> vault)
+
+const ZERO_ADDR = "0x0000000000000000000000000000000000000000";
+
+/**
+ * Puts an item the connected wallet holds back into a vault account. Needs only the
+ * wallet (approve, then depositNFT); taking it out again needs the PQ key as well.
+ */
+export function DepositNftModal({ col, tokenId, onDone }: { col: Collection; tokenId: bigint; onDone: (changed?: boolean) => void }) {
+  const { reader, chain, session, run, version, connectWallet } = useApp();
+  const [text, setText] = useState(session ? session.accountId.toString() : "");
+  const [target, setTarget] = useState<{ id: bigint; cosigner: Address } | "missing" | null>(null);
+  const [otherOk, setOtherOk] = useState(false);
+  const [phase, setPhase] = useState<"idle" | "pending" | "done">("idle");
+  const [stage, setStage] = useState<"approve" | "deposit">("approve");
+  const [error, setError] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const id = /^\d+$/.test(text) ? BigInt(text) : null;
+
+  // No unlocked vault: suggest the account this wallet cosigns, when there is one.
+  const { data: mine } = useLoad(() => (chain && !session ? accountsOfWallet(chain) : null), [chain, session]);
+  useEffect(() => {
+    if (!session && mine?.length && text === "") setText(mine[0]!.toString());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mine]);
+
+  // The account must exist on-chain; its cosigner tells whether it is this wallet's own.
+  useEffect(() => {
+    setTarget(null);
+    setOtherOk(false);
+    if (!reader || id === null || id === 0n) return;
+    let on = true;
+    const t = window.setTimeout(() => {
+      readAccount(reader, id).then(
+        (a) => on && setTarget(a.cosigner === ZERO_ADDR ? "missing" : { id, cosigner: a.cosigner }),
+        () => on && setTarget("missing"),
+      );
+    }, 300);
+    return () => {
+      on = false;
+      window.clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reader, text]);
+
+  const { data: approved } = useLoad(
+    () => (chain ? vaultApproved(chain, chain.account, col.address, tokenId) : null),
+    [chain, col.address, tokenId, version],
+  );
+
+  const found = target !== null && target !== "missing" ? target : null;
+  const own = !!found && !!chain && found.cosigner.toLowerCase() === chain.account.toLowerCase();
+  const ready = !!found && (own || otherOk);
+  const pending = phase === "pending";
+  const err = id === 0n ? "Account numbers start at 1." : target === "missing" ? "No PQ account with that number." : null;
+
+  const submit = async () => {
+    if (!chain || !found || !ready) return;
+    setError(null);
+    setStage(approved ? "deposit" : "approve");
+    setPhase("pending");
+    const ok = await run(`Deposit ${col.name} #${tokenId}`, async (step) => {
+      try {
+        await depositNft(chain, col.address, tokenId, found.id, step, setStage);
+      } catch (e) {
+        setError(explain(e));
+        throw e;
+      }
+    });
+    setPhase(ok ? "done" : "idle");
+  };
+
+  if (phase === "done" && found)
+    return (
+      <Modal
+        open
+        onClose={() => onDone(true)}
+        title="Back in the vault"
+        footer={
+          <>
+            <ButtonLink size="lg" to="/vault" onClick={() => onDone(true)}>
+              Open vault
+            </ButtonLink>
+            <Button size="lg" variant="primary" data-autofocus onClick={() => onDone(true)}>
+              Done
+            </Button>
+          </>
+        }
+      >
+        <div className="tm-success">
+          <SuccessHero col={col} tokenId={tokenId} title="Deposited" />
+          <Callout tone="aurora" icon="vault">
+            It's in PQ #{found.id.toString()} now. Listing, sending or withdrawing it needs the vault key and the cosigner wallet.
+          </Callout>
+        </div>
+      </Modal>
+    );
+
+  const steps = [approved ? "Vault already approved for this item" : "Approve the vault for this item", `Deposit into ${found ? `PQ #${found.id}` : "the vault"}`];
+  const active = pending ? (stage === "approve" ? 0 : 1) : approved ? 1 : -1;
+
+  return (
+    <Modal
+      open
+      onClose={() => onDone(false)}
+      title="Deposit to vault"
+      dismissible={!pending}
+      initialFocus={chain && !session ? input : undefined}
+      footer={
+        !chain ? (
+          <>
+            <Button size="lg" variant="ghost" onClick={() => onDone(false)}>
+              Cancel
+            </Button>
+            <Button size="lg" variant="primary" icon="wallet" data-autofocus onClick={() => void connectWallet()}>
+              Connect wallet
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button size="lg" variant="ghost" onClick={() => onDone(false)} disabled={pending}>
+              Keep in wallet
+            </Button>
+            <Button
+              size="lg"
+              variant="primary"
+              icon="vault"
+              loading={pending}
+              disabled={!ready || approved === undefined}
+              disabledReason={!found ? "Enter your PQ account number" : !ready ? "Tick the box to confirm" : undefined}
+              data-autofocus={session ? true : undefined}
+              onClick={() => void submit()}
+            >
+              {approved === false ? "Approve and deposit" : "Deposit"}
+            </Button>
+          </>
+        )
+      }
+    >
+      <ItemSummary col={col} tokenId={tokenId} />
+      {pending ? (
+        <PendingSteps steps={steps} active={active} />
+      ) : (
+        <>
+          <Field
+            label="PQ account number"
+            error={err}
+            hint={
+              found
+                ? own
+                  ? `PQ #${found.id} · your account (cosigner ${short(found.cosigner)})`
+                  : `PQ #${found.id} · cosigner ${short(found.cosigner)}`
+                : "The vault account the item goes into."
+            }
+          >
+            {(fid, describedBy) => (
+              <Input
+                ref={input}
+                id={fid}
+                aria-describedby={describedBy}
+                icon="vault"
+                mono
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder="e.g. 12"
+                value={text}
+                invalid={!!err}
+                onChange={(e) => setText(e.target.value.replace(/\D/g, "").slice(0, 12))}
+              />
+            )}
+          </Field>
+          {found && !own && (
+            <>
+              <Callout tone="danger" icon="alert">
+                PQ #{found.id.toString()} is not cosigned by this wallet. Depositing there hands the item to that account, and only its owner can take it out.
+              </Callout>
+              <Checkbox checked={otherOk} onChange={setOtherOk}>
+                I want to give this item to PQ #{found.id.toString()}.
+              </Checkbox>
+            </>
+          )}
+          <StepList steps={steps} active={approved ? 1 : -1} />
+          <div className="tm-note px-frame">
+            <Qelvin pose="shield" size={40} className="tm-note-qv" />
+            <span>Putting an item into the vault needs only your wallet. Taking it out again needs your PQ key too.</span>
+          </div>
+        </>
+      )}
+      {error && !pending && (
+        <p className="hint err" role="alert">
+          {error}
+        </p>
       )}
     </Modal>
   );
