@@ -9,7 +9,7 @@ Bu belge, `tasarim-plani.md` içindeki geniş tasarımın **ilk sürüm için da
 | Ağ | Robinhood Chain (EVM, Arbitrum Orbit). Geliştirme yerelde (anvil) ve testnet'te. |
 | İmza şeması | **LMS** — RFC 8554 / NIST SP 800-208, `LMS_SHA256_M32_H10` + `LMOTS_SHA256_N32_W4`. Ağaç başına 1.024 imza. |
 | Hesap modeli | Kullanıcı başına bir **PQ hesap**. Hesap birçok NFT ve bir ETH bakiyesi tutar. |
-| Hibrit güvenlik (beta) | Her yetkili işlem **hem** geçerli LMS imzası **hem de** hesaba bağlı cüzdanın (`cosigner`) işlemi göndermesini (`msg.sender == cosigner`) ister. ECDSA tek başına hiçbir şey yapamaz; denetlenmemiş doğrulayıcıdaki bir hata da tek başına fon kaybettirmez. |
+| Hibrit güvenlik (beta) | Her yetkili işlem **hem** geçerli LMS imzası **hem de** hesaba bağlı cüzdanın (`cosigner`) işlemi göndermesini (`msg.sender == cosigner`) ister. ECDSA tek başına hiçbir şey yapamaz; `execute` yolunda doğrulayıcıdaki bir hata da tek başına fon kaybettirmez. İstisna: `startRecovery` cosigner istemez, bu yüzden doğrulayıcı hatası bir kurtarma başlatabilir; buna karşı koruma zaman kilidi ve ana anahtarın `CANCEL_RECOVERY` iptalidir. |
 | Kurtarma | Ayrı bir **PQ kurtarma anahtarı** (ikinci LMS ağacı) + zaman kilidi. Kurtarma, cüzdan (cosigner) kaybında da çalışır. Normal anahtar kurtarmayı süre dolmadan iptal edebilir. |
 | Launchpad | `QwaddleFactory`, sahipsiz ve değiştirilemez `QwaddleCollection` (ERC-721) kontratları üretir. Mint edilen NFT doğrudan alıcının PQ hesabına (vault) düşer. |
 | Marketplace | Vault içi `list` / `cancel` / `buy`. Satış geliri, royalty ve platform ücreti PQ bakiyelerine yazılır. |
@@ -25,7 +25,7 @@ Bu belge, `tasarim-plani.md` içindeki geniş tasarımın **ilk sürüm için da
 - İmza boyutu: `4 + 4 + 32 + 67*32 + 4 + 10*32 = 2.508` bayt.
 - Açık anahtar: `u32(lmsType) || u32(otsType) || I (16 bayt) || T[1] (32 bayt)` = 56 bayt.
 - Anahtar türetme: RFC 8554 Ek A — `x_q[i] = H(I || u32(q) || u16(i) || u8(0xff) || SEED)`.
-- `SEED` ve `I`, kullanıcının ana sırrından (32 bayt) HKDF benzeri, alan ayrımlı SHA-256 ile türetilir:
+- `SEED` ve `I`, 32 baytlık bir sırdan alan ayrımlı SHA-256 ile türetilir. Ana anahtar ve kurtarma anahtarı **ayrı sırlardan** gelir: ana sır tarayıcıda parolayla şifreli (PBKDF2-SHA256 600.000 tur + AES-256-GCM) tutulur; kurtarma sırrı hesap açılırken bir kez gösterilir, kullanıcı kâğıda yazar ve hiçbir yerde saklanmaz.
   - `ctx = u8(purpose) || u256(chainId) || u256(keyEpoch) || master`
   - `SEED = SHA256("qwaddle/lms/seed/v1" || ctx)`
   - `I = SHA256("qwaddle/lms/id/v1" || ctx)[0:16]`

@@ -10,3 +10,5 @@ coverage/
 .DS_Store
 contracts/ignition/deployments/chain-31337/
 __pycache__/
+app/public/deployments/31337.json
+*.tsbuildinfo

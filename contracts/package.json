@@ -4,7 +4,10 @@
   "type": "module",
   "scripts": {
     "build": "hardhat build",
-    "test": "hardhat test nodejs"
+    "test": "hardhat test nodejs",
+    "node": "hardhat node",
+    "deploy:local": "hardhat run scripts/deploy.ts --network localhost",
+    "export-abi": "hardhat build && node scripts/export-abi.mjs"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-toolbox-viem": "^5.0.0",
