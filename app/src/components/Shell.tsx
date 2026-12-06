@@ -10,6 +10,7 @@ import { CopyAddress } from "./Data";
 import { Icon, Seal } from "./Icon";
 import { CollectionAvatar } from "./NftCard";
 import { Menu, Sheet, type MenuItem } from "./Overlay";
+import { Qelvin } from "./Qelvin";
 import { colLink, eth, itemLink, short, useLoad } from "./core";
 
 type NavId = "explore" | "create" | "vault" | "admin";
@@ -414,6 +415,9 @@ export function Footer() {
   const contracts = reader ? explorerAddress(reader.deployment.vault) : null;
   return (
     <footer className="ftr">
+      <div className="ftr-walk" aria-hidden>
+        <Qelvin pose="walk" size={80} />
+      </div>
       <div className="wrap ftr-in">
         <span className="ftr-brand">
           <img src="/qwaddle-mark.png" alt="" width={24} height={24} />

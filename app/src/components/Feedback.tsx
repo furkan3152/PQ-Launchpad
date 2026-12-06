@@ -1,5 +1,8 @@
 import type { CSSProperties, ReactNode } from "react";
 import { Icon, type IconName } from "./Icon";
+import { Qelvin, type QelvinPose } from "./Qelvin";
+
+export { Qelvin, Loading, Celebrate, QELVIN_POSES, type QelvinPose, type QelvinProps } from "./Qelvin";
 
 /** Shimmering placeholder block. Use for any read that may take over 300ms; no spinners in content areas. */
 export function Skeleton({
@@ -53,19 +56,12 @@ export function SkeletonRows({ rows = 5 }: { rows?: number }) {
   );
 }
 
-export type QelvinPose = "idle" | "happy" | "shield" | "wave" | "blink";
-
-/** Qelvin pose image (pixel art from /qelvin/<pose>.png). */
-export function Qelvin({ pose = "idle", size = 96, bob, className }: { pose?: QelvinPose; size?: number; bob?: boolean; className?: string }) {
-  return <img src={`/qelvin/${pose}.png`} width={size} height={size} alt="" className={`${bob ? "bob" : ""} ${className ?? ""}`} />;
-}
-
-/** Centered empty state: Qelvin, title, one line of help, one action. */
+/** Centered empty state: Qelvin (asleep by default), title, one line of help, one action. */
 export function EmptyState({
   title,
   children,
   action,
-  pose = "idle",
+  pose = "sleep",
   compact,
 }: {
   title?: ReactNode;
@@ -77,7 +73,7 @@ export function EmptyState({
 }) {
   return (
     <div className={`empty ${compact ? "compact" : ""}`}>
-      <img src={`/qelvin/${pose}.png`} alt="" />
+      <Qelvin pose={pose === "idle" ? "sleep" : pose} size={compact ? 80 : 120} />
       {title && <h3>{title}</h3>}
       {children && <p>{children}</p>}
       {action && <div className="actions">{action}</div>}
@@ -85,13 +81,13 @@ export function EmptyState({
   );
 }
 
-/** Spinner for buttons and toasts only. */
+/** Pixel spinner (three blocks) for buttons and inline waits; content areas use <Loading/>. */
 export function Spinner({ label }: { label?: string }) {
   return <span className="spinner" role={label ? "status" : undefined} aria-label={label} aria-hidden={label ? undefined : true} />;
 }
 
 /**
- * Progress bar with aurora gradient, fill + sheen. `value`/`max` are plain numbers
+ * Pixel progress bar: aurora fill with moving stripes (`ice` for non-mint progress). `value`/`max` are plain numbers
  * (convert bigints with Number()). `meta` renders a left/right line under the bar,
  * e.g. ["1,284 / 2,048 minted", "63%"].
  */
@@ -105,7 +101,7 @@ export function Progress({
 }: {
   value: number;
   max?: number;
-  variant?: "default" | "thin" | "pixel";
+  variant?: "default" | "thin" | "pixel" | "ice";
   /** Accessible name, e.g. "Minted". */
   label?: string;
   meta?: [ReactNode, ReactNode?];
@@ -142,7 +138,7 @@ export function Callout({
   icon = "info",
   children,
 }: {
-  tone?: "ice" | "aurora" | "feet" | "danger" | "violet";
+  tone?: "ice" | "aurora" | "feet" | "danger" | "violet" | "gold";
   icon?: IconName;
   children: ReactNode;
 }) {

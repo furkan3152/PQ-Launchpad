@@ -1,90 +1,108 @@
 /*
  * Motion catalogue (docs/tasarim-sistemi.md section 7).
+ * Two speeds: quick ease-out (120-200ms) for UI feedback, steps() for pixel moments.
  * Utility classes: .rise (with --i for stagger), .page-in, .lift, .bob, .hero-in,
  * .aurora (a layer inside a positioned hero/banner), .glint (art frame overlay),
- * .just-minted, .success-burst.
- * JS side: useReducedMotion() in components/motion.ts skips ticker / aurora / snowfall.
+ * .just-minted, .burst / .celebrate (mint success), .tick (number settle).
+ * JS side: useReducedMotion() in components/motion.ts skips ticker / snowfall / parallax.
  */
 
 /* ---------------------------------------------------------------- utilities */
-.rise { animation: rise var(--dur-5) var(--ease-out) both; animation-delay: calc(min(var(--i, 0), 12) * 45ms); }
+.rise { animation: rise var(--dur-4) var(--ease-out) both; animation-delay: calc(min(var(--i, 0), 12) * 40ms); }
 /* backwards, not both: a lingering transform would trap position:fixed children (sticky bars) */
-.page-in { animation: page-in var(--dur-4) var(--ease-out) backwards; }
-.lift { transition: transform var(--dur-3) var(--ease-out), box-shadow var(--dur-3) var(--ease-out), border-color var(--dur-3) var(--ease-out); }
-.lift:hover, .lift:focus-visible, .lift:focus-within { transform: translateY(-4px); box-shadow: var(--e-card-hover); border-color: var(--line-2); }
-.lift.sm:hover, .lift.sm:focus-visible, .lift.sm:focus-within { transform: translateY(-2px); }
-.bob { animation: bob 3.2s var(--ease-in-out) infinite; }
-.hero-in { animation: hero-in 1.4s var(--ease-out) both; }
-.pulse { animation: pulse 1.6s var(--ease-in-out) infinite; }
-.spin { animation: spin 800ms linear infinite; }
-.just-minted { animation: just-minted 400ms var(--ease-step-4) both; }
+.page-in { animation: page-in var(--dur-3) var(--ease-out) backwards; }
+.lift { transition: transform var(--dur-1) var(--ease-step-2), box-shadow var(--dur-1) var(--ease-step-2); }
+.lift:hover, .lift:focus-visible, .lift:focus-within { transform: translateY(-2px); }
+.lift.sm:hover, .lift.sm:focus-visible, .lift.sm:focus-within { transform: translateY(-1px); }
+.bob { animation: bob-px 2.4s steps(2, end) infinite; }
+.hero-in { animation: hero-in 900ms var(--ease-step-4) both; }
+.pulse { animation: blink-px 1.2s steps(1, end) infinite; }
+.spin { animation: spin 800ms steps(8, end) infinite; }
+.just-minted { animation: just-minted 480ms var(--ease-step-4) both; }
 
-/* aurora: absolutely positioned layer; only home hero + collection banner */
-.aurora:not(.kicker, .callout) { position: absolute; inset: 0; overflow: hidden; pointer-events: none; mix-blend-mode: screen; }
-.aurora:not(.kicker, .callout)::before, .aurora:not(.kicker, .callout)::after {
-  content: "";
+/* aurora: absolutely positioned layer; only home hero + collection banner.
+   Pixel curtain from the backdrop strip, drifting in steps (no blur, no violet). */
+.aurora:not(.kicker, .callout) {
   position: absolute;
-  inset: -20% -10%;
-  filter: blur(40px);
-  animation: aurora 15s var(--ease-in-out) infinite;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: url("/ui/bg-aurora.png") 0 12px / calc(320px * var(--px)) auto repeat-x;
+  image-rendering: pixelated;
+  opacity: 0.9;
+  animation: drift calc(var(--px) * 60s) steps(160, end) infinite;
 }
-.aurora:not(.kicker, .callout)::before { background: radial-gradient(40% 50% at 30% 30%, rgba(56, 242, 192, 0.35), transparent 70%), radial-gradient(35% 45% at 60% 20%, rgba(41, 199, 255, 0.30), transparent 70%); }
-.aurora:not(.kicker, .callout)::after { background: radial-gradient(40% 50% at 75% 35%, rgba(124, 77, 255, 0.30), transparent 70%); animation-duration: 16s; animation-direction: reverse; }
-.aurora:not(.kicker, .callout).paused::before, .aurora:not(.kicker, .callout).paused::after { animation-play-state: paused; }
+.aurora:not(.kicker, .callout).paused { animation-play-state: paused; }
 
-/* glint: diagonal light sweep over an art frame (put inside a position:relative frame) */
-.glint { position: absolute; inset: 0; overflow: hidden; pointer-events: none; border-radius: inherit; }
+/* glint: stepped light bar over an art frame (put inside a position:relative frame) */
+.glint { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .glint::after {
   content: "";
   position: absolute;
-  top: -10%;
-  bottom: -10%;
-  width: 30%;
-  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.16), transparent);
-  transform: translateX(-150%) skewX(-18deg);
-  animation: glint 5s var(--ease-in-out) infinite 1.5s;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 8px;
+  background: rgba(245, 251, 255, 0.14);
+  box-shadow: 12px 0 0 rgba(245, 251, 255, 0.08);
+  transform: translateX(-24px);
+  animation: glint-wide 6s steps(24, end) infinite 1.5s;
 }
 
-/* success burst: 8 pixel sparks around a preview (wrap target in .burst) */
+/* success burst: pixel snow flying out of a preview (wrap target in .burst) */
 .burst { position: relative; }
 .burst::before, .burst::after {
   content: "";
   position: absolute;
-  inset: -12px;
+  inset: -16px;
   pointer-events: none;
   background:
     linear-gradient(var(--aurora), var(--aurora)) 50% 0 / 4px 4px no-repeat,
-    linear-gradient(var(--ice), var(--ice)) 100% 50% / 4px 4px no-repeat,
-    linear-gradient(var(--scarf), var(--scarf)) 50% 100% / 4px 4px no-repeat,
-    linear-gradient(var(--gold), var(--gold)) 0 50% / 4px 4px no-repeat;
-  animation: success-burst 600ms var(--ease-step-4) both;
+    linear-gradient(var(--px-W), var(--px-W)) 100% 50% / 4px 4px no-repeat,
+    linear-gradient(var(--qelvin), var(--qelvin)) 50% 100% / 4px 4px no-repeat,
+    linear-gradient(var(--gold), var(--gold)) 0 50% / 4px 4px no-repeat,
+    linear-gradient(var(--ice), var(--ice)) 15% 15% / 4px 4px no-repeat,
+    linear-gradient(var(--px-W), var(--px-W)) 85% 85% / 4px 4px no-repeat;
+  animation: success-burst 720ms steps(6, end) both;
 }
-.burst::after { transform: rotate(45deg); }
+.burst::after { transform: rotate(45deg); animation-delay: 90ms; }
 
 /* ---------------------------------------------------------------- keyframes */
-@keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
-@keyframes page-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes page-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes fade { from { opacity: 0; } }
-@keyframes pop { from { opacity: 0; transform: translateY(10px) scale(0.97); } }
+@keyframes pop { from { opacity: 0; transform: translateY(8px); } }
 @keyframes sheet-up { from { transform: translateY(100%); } }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@keyframes blink-px { 0%, 60% { opacity: 1; } 61%, 100% { opacity: 0.25; } }
 @keyframes fill { from { transform: scaleX(0); } }
-@keyframes sheen { 0% { transform: translateX(-100%); } 60%, 100% { transform: translateX(100%); } }
-@keyframes indeterminate { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
-@keyframes toast-in { from { opacity: 0; transform: translateY(16px) scale(0.96); } }
+@keyframes stripes { to { background-position: 16px 0; } }
+@keyframes indeterminate { from { transform: translateX(-100%); } to { transform: translateX(400%); } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(12px); } }
 @keyframes drain { from { width: 100%; } to { width: 0; } }
 @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
-@keyframes hero-in { from { transform: scale(1.06); } to { transform: none; } }
+@keyframes bob-px { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@keyframes hero-in { from { opacity: 0.4; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes glint { 0% { transform: translateX(-150%) skewX(-18deg); } 30%, 100% { transform: translateX(450%) skewX(-18deg); } }
-@keyframes aurora {
-  0% { transform: translateX(-8%) skewX(-8deg); opacity: 0.55; }
-  50% { transform: translateX(6%) skewX(6deg); opacity: 0.9; }
-  100% { transform: translateX(-8%) skewX(-8deg); opacity: 0.55; }
+@keyframes glint-px { 0% { transform: translateX(-12px); } 25%, 100% { transform: translateX(120px); } }
+@keyframes glint-wide { 0% { transform: translateX(-24px); } 30%, 100% { transform: translateX(800px); } }
+@keyframes drift { to { background-position-x: calc(320px * var(--px)); } }
+@keyframes just-minted { from { opacity: 0; transform: scale(0.6); } 50% { opacity: 1; transform: scale(1.08); } to { opacity: 1; transform: none; } }
+@keyframes success-burst { 0% { opacity: 0; transform: scale(0.5); } 30% { opacity: 1; } 100% { opacity: 0; transform: scale(1.35); } }
+@keyframes qv-once { to { transform: translateX(calc(-40px * var(--k) * (var(--n) - 1))); } }
+@keyframes qv-play { to { transform: translateX(calc(-40px * var(--k) * var(--n))); } }
+@keyframes spinner-walk { to { transform: translateX(12px); } }
+@keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75%, 100% { content: "..."; } }
+@keyframes tab-in { from { transform: scaleX(0.25); } }
+@keyframes tick { 0% { transform: translateY(-4px); opacity: 0.4; } 100% { transform: none; opacity: 1; } }
+@keyframes flake-out {
+  0% { opacity: 1; transform: translate(-50%, -50%); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y))); }
 }
-@keyframes just-minted { from { opacity: 0; filter: blur(4px); transform: scale(0.6); } to { opacity: 1; filter: none; transform: none; } }
-@keyframes success-burst { 0% { opacity: 0; transform: scale(0.6); } 50% { opacity: 1; } 100% { opacity: 0; transform: scale(1.25); } }
+@keyframes snow-fall { to { transform: translateY(100vh); } }
 
 /* ---------------------------------------------------------------- reduced motion */
 @media (prefers-reduced-motion: reduce) {
@@ -95,11 +113,11 @@
     transition-duration: 1ms !important;
     scroll-behavior: auto !important;
   }
-  /* no lift, zoom, aurora drift, glint, sheen; shimmer becomes a static block */
-  .card:hover, .card:focus-within, .lift:hover, .lift:focus-visible, .lift:focus-within { transform: none; }
-  .card:hover .media img, .card:focus-within .media img { transform: none; }
-  .aurora:not(.kicker, .callout)::before, .aurora:not(.kicker, .callout)::after, .glint::after, .official::after, .progress > i::after { animation: none; }
-  .glint::after, .official::after, .progress > i::after { display: none; }
-  .sk { animation: none; background: var(--bg-3); }
+  /* no lift, drift, glint, stripes, sprite loops; shimmer becomes a static block */
+  .card:hover, .card:focus-within, .lift:hover, .lift:focus-visible, .lift:focus-within, .btn:hover, .icon-btn:hover { transform: none; }
+  .aurora:not(.kicker, .callout), .glint::after, .official::after, .progress > i, .qv > img, .qv.bob, .bob { animation: none; }
+  .glint::after, .official::after, .celebrate .flake, .burst::before, .burst::after { display: none; }
+  .sk { animation: none; background: var(--night-3); }
   .page-in, .pop { transform: none; }
+  .loading-px .lbl::after { content: "..."; animation: none; }
 }

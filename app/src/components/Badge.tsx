@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 import { Icon, Seal, type IconName } from "./Icon";
 
-export type BadgeTone = "neutral" | "live" | "soon" | "ice" | "violet" | "danger" | "pq";
+/** `violet` is the older name of `gold` (house / official / admin tone). */
+export type BadgeTone = "neutral" | "live" | "soon" | "ice" | "violet" | "gold" | "danger" | "pq";
 
-/** 22px pill. `live` has a pulsing dot; `pq` is the vault status badge. */
+/** 20px pixel-framed tag in Silkscreen. `live` has a blinking pixel; `pq` is the vault status badge. */
 export function Badge({ tone = "neutral", icon, children, title }: { tone?: BadgeTone; icon?: IconName; children: ReactNode; title?: string }) {
   return (
     <span className={`badge ${tone === "neutral" ? "" : tone}`} title={title}>
@@ -14,7 +15,7 @@ export function Badge({ tone = "neutral", icon, children, title }: { tone?: Badg
 }
 
 /**
- * The house-collection badge: violet seal + pixel "Official" + glint.
+ * The house-collection badge: gold pixel seal + Silkscreen "Official" + stepped glint.
  * Show it only when `collection.official` (read from the factory) is true.
  * `compact` renders the seal alone (tables, item page).
  */
@@ -76,8 +77,8 @@ export function Chip({
   );
 }
 
-/** Pixel section kicker with the glowing square. */
-export function Kicker({ tone = "ice", children }: { tone?: "ice" | "violet" | "aurora" | "feet"; children: ReactNode }) {
+/** Pixel section kicker led by a pixel diamond. `violet` is the older name of `gold`. */
+export function Kicker({ tone = "ice", children }: { tone?: "ice" | "violet" | "gold" | "aurora" | "feet"; children: ReactNode }) {
   return <span className={`kicker ${tone === "ice" ? "" : tone}`}>{children}</span>;
 }
 

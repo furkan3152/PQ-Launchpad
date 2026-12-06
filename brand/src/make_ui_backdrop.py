@@ -8,6 +8,7 @@ horizontally (320 px wide) and are scaled by whole numbers in CSS.
   bg-sky.png        320x180  dim stars, repeat in both directions
   bg-aurora.png     320x48   faint aurora curtain, repeat-x, drifts slowly
   bg-mountains.png  320x84   far ridges, a small iceberg and the ice shelf, repeat-x
+  icicles.png       48x8     icicles under the header frame, repeat-x at 2x
   hero.png          the X banner with the violet sky bands recoloured to night blues
 
 Run: python3 brand/src/make_ui_backdrop.py
@@ -158,6 +159,28 @@ def mountains_strip():
     return im
 
 
+def icicles():
+    """48x8 tile of icicles hanging from the header frame (shown at 2x)."""
+    rows = [
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "..BB.......BBB..............BB.........B.......",
+        "..BB........BB..............BB.................",
+        "..Bb........B...............b..................",
+        "...b...........................................",
+        "................................................",
+        "................................................",
+        "................................................",
+    ]
+    cols = {"A": (34, 51, 106), "B": (45, 90, 168), "b": (108, 180, 236)}
+    im = Image.new("RGBA", (48, 8), (0, 0, 0, 0))
+    px = im.load()
+    for y, row in enumerate(rows):
+        for x, v in enumerate(row):
+            if v in cols:
+                px[x, y] = cols[v] + (255,)
+    return im
+
+
 def recolour_hero():
     """X banner with the violet sky bands and violet aurora swapped for night blues."""
     src = os.path.join(q.BRAND, "logo", "x-banner-1500x500.png")
@@ -181,6 +204,7 @@ def main():
     q.save_png(sky_tile(), os.path.join(OUT, "bg-sky.png"))
     q.save_png(aurora_strip(), os.path.join(OUT, "bg-aurora.png"))
     q.save_png(mountains_strip(), os.path.join(OUT, "bg-mountains.png"))
+    q.save_png(icicles(), os.path.join(OUT, "icicles.png"))
     q.save_png(recolour_hero(), os.path.join(ROOT, "app", "public", "hero.png"))
     base = lum(BASE)
     for name, c in (("star hi", STAR_HI), ("ridge snow", RIDGE_NEAR_SNOW), ("shelf top", SHELF_TOP), ("aurora", AUR_G)):

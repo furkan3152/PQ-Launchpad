@@ -4,6 +4,7 @@ import { explorerTx } from "../lib/chain";
 import { useApp, type Toast } from "../state";
 import { IconButton } from "./Button";
 import { Icon } from "./Icon";
+import { Qelvin } from "./Qelvin";
 
 const STEPS = ["Waiting for wallet", "Submitted", "Confirmed"] as const;
 const PHASE_INDEX: Record<Toast["phase"], number> = { prepare: -1, wallet: 0, submitted: 1, confirmed: 3 };
@@ -27,7 +28,7 @@ function ToastItem({ t, onDismiss }: { t: Toast; onDismiss: () => void }) {
   return (
     <div className={`toast is-${t.kind}`} role={t.kind === "err" ? "alert" : "status"}>
       <div className="ic" aria-hidden>
-        {t.kind === "pending" ? <span className="spinner" /> : <Icon name={t.kind === "ok" ? "check" : "alert"} />}
+        <Qelvin key={t.kind} pose={t.kind === "pending" ? "walk" : t.kind === "ok" ? "celebrate" : "sad"} size={40} once={t.kind === "ok"} />
       </div>
       <div className="body">
         <div className="t">{t.kind === "err" ? `${t.title} failed` : t.title}</div>

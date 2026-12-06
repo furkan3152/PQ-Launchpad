@@ -9,7 +9,7 @@ import { Profile } from "./pages/Profile";
 import { Admin } from "./pages/Admin";
 import { BottomTabBar, Footer, Header } from "./components/Shell";
 import { ToastRegion } from "./components/Toasts";
-import { ButtonLink, EmptyState, SkeletonRows } from "./components/ui";
+import { Backdrop, ButtonLink, EmptyState, Loading } from "./components/ui";
 
 /** Key that changes when the page (not just a tab) changes; drives the page-in transition. */
 function pageKey(r: Route) {
@@ -20,8 +20,8 @@ function pageKey(r: Route) {
 function NotFound() {
   return (
     <div className="page">
-      <EmptyState title="Nothing here" pose="idle" action={<ButtonLink to="/" variant="primary">Back to Explore</ButtonLink>}>
-        This page does not exist.
+      <EmptyState title="Nothing here" pose="think" action={<ButtonLink to="/" variant="primary">Back to Explore</ButtonLink>}>
+        Qelvin looked everywhere. This page does not exist.
       </EmptyState>
     </div>
   );
@@ -29,7 +29,7 @@ function NotFound() {
 
 function AdminGate() {
   const { gate, gateError } = useApp();
-  if (gate === null && !gateError) return <div className="page"><SkeletonRows /></div>;
+  if (gate === null && !gateError) return <div className="page"><Loading label="Reading the launch gate" /></div>;
   // Not shown in nav and indistinguishable from a missing page for anyone but the
   // admin (or the pending admin, who needs it to accept the role).
   if (!gate || !(gate.isAdmin || gate.isPendingAdmin)) return <NotFound />;
@@ -43,6 +43,7 @@ export function App() {
 
   return (
     <div className="app">
+      <Backdrop />
       <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>
         Skip to content
       </a>

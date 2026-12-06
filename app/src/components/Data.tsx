@@ -15,14 +15,21 @@ export function Ticker({ value, format = (n) => Math.round(n).toLocaleString("en
 }
 
 /**
- * Stat: value (20/700) with an optional unit, key label below.
+ * Stat: value (Pixelify 24/700) with an optional unit, key label below.
+ * A plain string/number value settles in with a short stepped tick when it changes.
  * Pass "—" as value when the number cannot be computed honestly.
  */
 export function Stat({ label, value, unit, sub, size }: { label: ReactNode; value: ReactNode; unit?: ReactNode; sub?: ReactNode; size?: "sm" | "md" }) {
   return (
     <div className={`stat ${size === "sm" ? "sm" : ""}`}>
       <div className="v">
-        {value}
+        {typeof value === "string" || typeof value === "number" ? (
+          <span key={String(value)} className="tick">
+            {value}
+          </span>
+        ) : (
+          value
+        )}
         {unit && <small>{unit}</small>}
       </div>
       <div className="k">{label}</div>
