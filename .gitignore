@@ -9,3 +9,4 @@ coverage/
 *.log
 .DS_Store
 contracts/ignition/deployments/chain-31337/
+__pycache__/
