@@ -427,6 +427,34 @@ describe("QwaddleVault", () => {
       await exec(env, a, OpType.WithdrawEth, d, { from: newWallet });
     });
 
+    it("kills open listings when the key or the cosigner wallet changes", async () => {
+      const env = await deploy();
+      const creator = await openAccount(env, 1, "creator");
+      const a = await openAccount(env, 2, "alice");
+      const col = await createCollection(env, creator, { price: 0n });
+      await col.write.mint([2n, a.id], { account: a.w.account });
+
+      await exec(env, a, OpType.List, enc.list(col.address, 1n, 1n));
+      const first = await env.vault.read.listingCount();
+      const next = key("alice", KeyPurpose.Main, 1n);
+      await exec(env, a, OpType.RotateKey, enc.rotate(pubHex(next), pop(next, env.vault.address, a.w.account.address)));
+      assert.equal(await env.vault.read.isListingValid([first]), false);
+      await env.viem.assertions.revertWithCustomError(
+        env.vault.write.buy([first, creator.id], { value: 1n, account: creator.w.account }),
+        env.vault,
+        "ListingInactive",
+      );
+
+      a.main = next;
+      a.epoch = 1n;
+      a.leaf = 1;
+      await exec(env, a, OpType.List, enc.list(col.address, 2n, 1n));
+      const second = await env.vault.read.listingCount();
+      assert.equal(await env.vault.read.isListingValid([second]), true);
+      await exec(env, a, OpType.SetCosigner, enc.address(env.wallets[5]!.account.address));
+      assert.equal(await env.vault.read.isListingValid([second]), false);
+    });
+
     it("recovers after the delay when the wallet is lost, and kills old listings", async () => {
       const env = await deploy();
       const creator = await openAccount(env, 1, "creator");

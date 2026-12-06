@@ -515,6 +515,7 @@ contract QwaddleVault is ReentrancyGuard {
         a.main = k;
         a.keyEpoch += 1;
         a.nextLeaf = 1;
+        a.listingGen += 1; // listings signed with the old key die
         if (_recoveries[accountId].readyAt != 0) {
             delete _recoveries[accountId];
             emit RecoveryCancelled(accountId);
@@ -525,6 +526,7 @@ contract QwaddleVault is ReentrancyGuard {
     function _setCosigner(uint256 accountId, Account storage a, address newCosigner) private {
         if (newCosigner == address(0)) revert ZeroAddress();
         a.cosigner = newCosigner;
+        a.listingGen += 1; // listings approved by the old wallet die
         _accountsByCosigner[newCosigner].push(accountId);
         emit CosignerChanged(accountId, newCosigner);
     }
