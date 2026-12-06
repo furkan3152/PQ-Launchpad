@@ -1,6 +1,15 @@
-import { decodeErrorResult, encodeAbiParameters, parseEventLogs, toHex as hex, type Address, type Hex } from "viem";
+import {
+  BaseError,
+  ContractFunctionRevertedError,
+  decodeErrorResult,
+  encodeAbiParameters,
+  parseEventLogs,
+  toHex as hex,
+  type Address,
+  type Hex,
+} from "viem";
 import { collectionAbi, factoryAbi, vaultAbi } from "../abi.generated";
-import type { Chain, Reader } from "./chain";
+import { errorText, explain, type Chain, type Reader } from "./chain";
 import { fromHex, nextSafeLeaf, toHex, withLeafLock } from "./keystore";
 import { KeyPurpose, OpType } from "./digest";
 import { loadKey, signKeyPop, signOp, signOpenPops, type PqKey } from "./pq";
@@ -62,7 +71,9 @@ export async function unlockMainKey(c: Chain, master: Uint8Array, accountId: big
   const key = await loadKey("main", master, KeyPurpose.Main, c.chainId, c.deployment.vault, a.keyEpoch);
   const onchain = `${a.main.I.slice(2)}${a.main.T.slice(2)}`.toLowerCase();
   if (toHex(key.pub.subarray(8)) !== onchain) {
-    throw new Error("This key does not control the account (it was rotated or recovered with another key).");
+    throw new Error(
+      "This key does not control the account. It was rotated or recovered with another key, or a recovery to this key has not been finalized yet.",
+    );
   }
   await acceptCosignerIfPending(c, accountId, onStep);
   return key;
@@ -84,16 +95,50 @@ async function isKeyUsed(c: Reader, pub: Uint8Array) {
 }
 
 /**
+ * The account a main key opened, found through AccountOpened events of this wallet
+ * (mainKeyId is the key's identifier I). Null when the key opened nothing from this wallet.
+ */
+export async function accountOpenedWithKey(c: Chain, mainPub: Uint8Array): Promise<bigint | null> {
+  const want = hex(mainPub.subarray(8, 24)).toLowerCase();
+  const head = await c.publicClient.getBlockNumber({ cacheTime: 0 });
+  const STEP = 20_000n;
+  for (let from = BigInt(c.deployment.deployBlock); from <= head; from += STEP) {
+    const to = from + STEP - 1n > head ? head : from + STEP - 1n;
+    const logs = await c.publicClient.getContractEvents({
+      address: c.deployment.vault,
+      abi: vaultAbi,
+      eventName: "AccountOpened",
+      args: { cosigner: c.account },
+      fromBlock: from,
+      toBlock: to,
+    });
+    const hit = logs.find((l) => l.args.mainKeyId?.toLowerCase() === want);
+    if (hit?.args.accountId !== undefined) return hit.args.accountId;
+  }
+  return null;
+}
+
+/**
  * Opens a PQ account. `master` is the main secret (kept, encrypted); `recoverySecret`
  * is shown to the user once and then dropped.
+ *
+ * Safe to call again with the same secrets after a failure: when the main key already
+ * backs an account opened by this wallet (an earlier attempt landed although the app
+ * did not see it), that account is returned and nothing is sent.
  */
 export async function openAccount(c: Chain, master: Uint8Array, recoverySecret: Uint8Array, onStep: (s: string) => void) {
   onStep("Building main LMS tree (1,024 one-time keys)…");
   const main = await loadKey("main", master, KeyPurpose.Main, c.chainId, c.deployment.vault, 0);
+  if (await isKeyUsed(c, main.pub)) {
+    onStep("Looking for the account this key opened…");
+    const id = await accountOpenedWithKey(c, main.pub);
+    if (id !== null) return { accountId: id, main, receipt: null, alreadyOpen: true };
+    throw new Error("This key already backs an account that this wallet did not open. Create new keys.");
+  }
   onStep("Building recovery LMS tree…");
   const rec = await loadKey("recovery-open", recoverySecret, KeyPurpose.Recovery, c.chainId, c.deployment.vault, 0);
-  if ((await isKeyUsed(c, main.pub)) || (await isKeyUsed(c, rec.pub))) {
-    throw new Error("These keys already back an account. Create new keys.");
+  if (await isKeyUsed(c, rec.pub)) {
+    throw new Error("This recovery key already backs an account. Create new keys.");
   }
   onStep("Signing proofs of possession…");
   const [mainPop, recPop] = await signOpenPops(main, rec, c.chainId, c.deployment.vault, c.account);
@@ -109,31 +154,64 @@ export async function openAccount(c: Chain, master: Uint8Array, recoverySecret: 
   const [opened] = parseEventLogs({ abi: vaultAbi, eventName: "AccountOpened", logs: receipt.logs });
   if (!opened) throw new Error("Account not found after opening");
   const id = opened.args.accountId;
-  return { accountId: id, main, receipt };
+  return { accountId: id, main, receipt, alreadyOpen: false };
 }
 
 /** Readable reason from an OpFailed event's revert data. */
-function opFailure(reason: Hex): string {
+export function opFailure(reason: Hex): string {
   if (reason === "0x") return "the operation reverted";
-  try {
-    return decodeErrorResult({ abi: vaultAbi, data: reason }).errorName;
-  } catch {
+  for (const abi of [vaultAbi, collectionAbi] as const) {
     try {
-      return decodeErrorResult({ abi: collectionAbi, data: reason }).errorName;
+      return errorText(decodeErrorResult({ abi, data: reason }).errorName);
     } catch {
-      return reason;
+      /* try the next ABI */
+    }
+  }
+  return `the operation reverted (${reason.slice(0, 10)})`;
+}
+
+/** Thrown when the vault accepted the signature (one-time key used up) but the operation failed. */
+export class OpFailedError extends Error {
+  constructor(
+    readonly reason: string,
+    readonly leaf: number,
+  ) {
+    super(`The vault accepted the signature but the operation failed: ${reason} One-time key #${leaf} is used up; nothing else changed.`);
+  }
+}
+
+/**
+ * Runs the operation body as the vault would (eth_call of runOp from the vault address),
+ * so a doomed operation is reported before any one-time key is spent on it.
+ */
+async function preflight(c: Chain, accountId: bigint, opType: OpType, opData: Hex) {
+  try {
+    await c.publicClient.simulateContract({
+      address: c.deployment.vault,
+      abi: vaultAbi,
+      functionName: "runOp",
+      args: [accountId, opType, opData],
+      account: c.deployment.vault,
+    });
+  } catch (e) {
+    // Only a decoded contract error is a verdict; RPC trouble is not.
+    if (e instanceof BaseError && e.walk((x) => x instanceof ContractFunctionRevertedError && !!x.data?.errorName)) {
+      throw new Error(`This would fail: ${explain(e)} Nothing was signed.`);
     }
   }
 }
 
 /**
  * Signs `opType(opData)` with the next safe leaf and sends execute() from the cosigner.
- * The vault spends the leaf even when the operation itself fails; that case throws.
+ * The vault spends the leaf even when the operation itself fails; that case throws
+ * OpFailedError. A transaction that lands after the signed deadline reverts with Expired.
  */
 export async function execute(c: Chain, key: PqKey, accountId: bigint, opType: OpType, opData: Hex, onStep: (s: string) => void) {
   await acceptCosignerIfPending(c, accountId, onStep);
   const a = await readAccount(c, accountId);
   if (a.cosigner.toLowerCase() !== c.account.toLowerCase()) throw new Error("Connected wallet is not this account's cosigner");
+  onStep("Checking the operation…");
+  await preflight(c, accountId, opType, opData);
   const until = await deadline(c);
   const { leaf, sig } = await withLeafLock(key.keyId, async () => {
     const leaf = nextSafeLeaf(key.keyId, a.nextLeaf);
@@ -162,17 +240,25 @@ export async function execute(c: Chain, key: PqKey, accountId: bigint, opType: O
     account: c.account,
   });
   onStep("Confirm in your wallet…");
-  const receipt = await wait(c, await c.walletClient.writeContract({
-    address: c.deployment.vault,
-    abi: vaultAbi,
-    functionName: "execute",
-    args,
-    gas: (gas * 3n) / 2n,
-    account: c.account,
-    chain: c.walletClient.chain,
-  }));
+  let receipt;
+  try {
+    receipt = await wait(c, await c.walletClient.writeContract({
+      address: c.deployment.vault,
+      abi: vaultAbi,
+      functionName: "execute",
+      args,
+      gas: (gas * 3n) / 2n,
+      account: c.account,
+      chain: c.walletClient.chain,
+    }));
+  } catch (e) {
+    // A transaction mined after the deadline reverts with Expired; say so plainly.
+    const now = await c.publicClient.getBlock({ blockTag: "latest" }).then((b) => b.timestamp, () => 0n);
+    if (now > until) throw new Error(errorText("Expired"));
+    throw e;
+  }
   const [failed] = parseEventLogs({ abi: vaultAbi, eventName: "OpFailed", logs: receipt.logs });
-  if (failed) throw new Error(`The operation failed (${opFailure(failed.args.reason)}). One-time key #${leaf} is used up.`);
+  if (failed) throw new OpFailedError(opFailure(failed.args.reason), leaf);
   return receipt;
 }
 
@@ -202,15 +288,28 @@ export async function startRecovery(
   recoverySecret: Uint8Array,
   newMaster: Uint8Array,
   onStep: (s: string) => void,
-) {
+  /** Runs once the recovery code is confirmed, before anything is signed (save the new key file here). */
+  onCodeVerified?: () => Promise<void> | void,
+): Promise<{ alreadyPending: boolean }> {
   const a = await readAccount(c, accountId);
-  onStep("Building recovery LMS tree…");
+  if (a.cosigner === ZERO) throw new Error("That PQ account does not exist.");
+  onStep("Checking the recovery code…");
   const rec = await loadKey("recovery", recoverySecret, KeyPurpose.Recovery, c.chainId, c.deployment.vault, 0);
   if (toHex(rec.pub.subarray(8)) !== `${a.recovery.I.slice(2)}${a.recovery.T.slice(2)}`.toLowerCase()) {
-    throw new Error("This recovery code does not belong to the account");
+    throw new Error("This recovery code does not belong to the account. Nothing was changed.");
   }
+  await onCodeVerified?.();
   onStep("Building the new main LMS tree…");
   const next = await loadKey("main-next", newMaster, KeyPurpose.Main, c.chainId, c.deployment.vault, a.keyEpoch + 1);
+  // A retry after a recovery that did land: nothing to send.
+  const pending = await pendingRecovery(c, accountId);
+  if (
+    pending.readyAt > 0n &&
+    pending.newCosigner.toLowerCase() === c.account.toLowerCase() &&
+    `${pending.newMain.I.slice(2)}${pending.newMain.T.slice(2)}`.toLowerCase() === toHex(next.pub.subarray(8))
+  ) {
+    return { alreadyPending: true };
+  }
   const pop = await signKeyPop(next, accountId, OpType.StartRecovery, c.chainId, c.deployment.vault);
   const data = encodeAbiParameters([{ type: "address" }, { type: "bytes" }], [c.account, hex(next.pub)]);
   const until = await deadline(c);
@@ -230,14 +329,21 @@ export async function startRecovery(
     });
   });
   onStep("Confirm in your wallet…");
-  return wait(c, await c.walletClient.writeContract({
-    address: c.deployment.vault,
-    abi: vaultAbi,
-    functionName: "startRecovery",
-    args: [accountId, c.account, hex(next.pub), hex(pop), until, hex(sig)],
-    account: c.account,
-    chain: c.walletClient.chain,
-  }));
+  try {
+    await wait(c, await c.walletClient.writeContract({
+      address: c.deployment.vault,
+      abi: vaultAbi,
+      functionName: "startRecovery",
+      args: [accountId, c.account, hex(next.pub), hex(pop), until, hex(sig)],
+      account: c.account,
+      chain: c.walletClient.chain,
+    }));
+  } catch (e) {
+    const now = await c.publicClient.getBlock({ blockTag: "latest" }).then((b) => b.timestamp, () => 0n);
+    if (now > until) throw new Error(errorText("Expired"));
+    throw e;
+  }
+  return { alreadyPending: false };
 }
 
 /** Only the wallet named as the new cosigner can finalize, which is its consent. */

@@ -174,11 +174,16 @@ export function explain(err: unknown): string {
     const revert = err.walk((e) => e instanceof ContractFunctionRevertedError);
     if (revert instanceof ContractFunctionRevertedError) {
       const name = revert.data?.errorName;
-      if (name) return ERROR_TEXT[name] ?? name;
+      if (name) return errorText(name);
     }
     return err.shortMessage;
   }
   return err instanceof Error ? err.message : String(err);
+}
+
+/** Plain-English text for a contract custom error name (the name itself when unknown). */
+export function errorText(name: string): string {
+  return ERROR_TEXT[name] ?? name;
 }
 
 const ERROR_TEXT: Record<string, string> = {
@@ -198,7 +203,17 @@ const ERROR_TEXT: Record<string, string> = {
   NoRecovery: "There is no pending recovery.",
   MintClosed: "Minting is closed.",
   SoldOut: "Sold out.",
-  WalletLimit: "Wallet mint limit reached.",
+  WalletLimit: "Mint limit reached for this wallet or this vault account.",
+  Expired: "The signature expired before the transaction reached the chain. Nothing changed; try again.",
+  OutOfGas: "The transaction ran out of gas. Nothing changed; try again.",
+  UnknownOp: "The vault does not know this operation.",
+  ZeroAddress: "The address cannot be the zero address.",
+  TransferFailed: "The ETH transfer to that address failed.",
+  BadPublicKey: "The public key is not a valid Qwaddle LMS key.",
+  OnlyVault: "Only the vault can run this step.",
+  NotRevealed: "The traits are not revealed yet. They appear after the next block.",
+  NoDirectDeposit: "NFTs cannot be sent to the vault directly. Use the deposit button so the vault knows which account owns it.",
+  NotCollection: "That contract is not a Qwaddle collection.",
   NotCreator: "Only the account's cosigner can create a collection for it.",
   NotSealed: "The creator has not sealed the traits yet, so minting has not opened.",
   Sealed: "The traits are sealed and can no longer change.",
