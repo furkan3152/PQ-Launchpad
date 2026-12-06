@@ -1,8 +1,8 @@
-# Qwaddle Tasarım Sistemi — "Frost Glass" (final)
+# Qwaddle Tasarım Sistemi — "Polar Pixel" (Frost Glass yerleşimi üstüne kendi kimliğimiz)
 
 Durum: onaylanacak final yön · Tarih: 2026-12-06 · Kapsam: `app/` (React 19 + Vite)
 
-Bu belge uygulanabilir tek kaynaktır. Görsel referans kazanan yön olan **Frost Glass** mockup'larıdır; diğer iki yönden (Pixel Pro, Aurora Light) alınan fikirler aşağıda "aşı" olarak işaretlendi. Mockup'lardaki tüm sayılar örnek veridir; üründe gerçek zincir verisi ya da iskelet (skeleton) gösterilir, asla uydurma sayı gösterilmez.
+Bu belge uygulanabilir tek kaynaktır. Sayfa yerleşimleri kazanan yön olan **Frost Glass** mockup'larından gelir; renk, çerçeve, arka plan, maskot ve hareket ise 2026-12-06 geri bildirimiyle ("mor tonlar AI işi gibi duruyor, kendi paletimiz, maskotumuz, çerçeveli tuşlar, gözü yormayan piksel Antarktika arka planı") **Polar Pixel** kimliğine geçti (§3, §3a, §3b, §5, §7). Frost Glass'ın cam bulanıklığı, mor gradyanları ve parıltılı gölgeleri artık kullanılmaz; diğer iki yönden (Pixel Pro, Aurora Light) alınan fikirler aşağıda "aşı" olarak işaretlendi. Mockup'lardaki tüm sayılar örnek veridir; üründe gerçek zincir verisi ya da iskelet (skeleton) gösterilir, asla uydurma sayı gösterilmez.
 
 ## 0. Görsel referanslar
 
@@ -21,11 +21,11 @@ Aşı referansları: Studio illüstrasyonu ve admin kontrol listesi için `../br
 
 ## 1. İlkeler
 
-1. **İçerik önde, arayüz sessiz.** Penguenler gürültülü piksel sanattır; çevresi koyu, tek vurgulu, 1px çizgili sakin yüzeylerdir. Çerçeve sanatla yarışıyorsa kaldırılır. Mevcut tasarımın kalın piksel kenarlıkları tamamen kalkar.
-2. **Bir bakış, bir karar.** Her bölgede tek birincil eylem (buz mavisi): Mint, Buy now, List for sale, Review and sign. Karar sayıları (fiyat, floor, ilerleme) bloktaki en büyük metindir.
-3. **Piksel bir baharattır.** Piksel yazı yalnızca marka anlarında: logo yazısı, büyük sayfa başlıkları, kicker etiketleri, rank çipleri, Official rozeti, adım numaraları. Gövde, buton, tablo, input daima Inter.
+1. **İçerik önde, arayüz el yapımı ama sakin.** Penguenler gürültülü piksel sanattır; çevresi düz lacivert gece yüzeyleri, 2px çentikli piksel çerçeveler ve bulanıksız sert gölgelerdir. Cam (backdrop blur), neon gradyan ve parıltı yok.
+2. **Bir bakış, bir karar.** Her bölgede tek birincil eylem (Qelvin turuncusu): Mint, Buy now, List for sale, Review and sign. Karar sayıları (fiyat, floor, ilerleme) bloktaki en büyük metindir.
+3. **Piksel kimliği taşır, Inter okutur.** Pixelify Sans: başlıklar, butonlar, nav, sekmeler, panel/modal başlıkları. Silkscreen: kicker, rozetler, rank, tablo başlıkları. Gövde metni, input ve tüm sayılar (fiyat, istatistik, bakiye) Inter: piksel rakamlarda 5/S ve 0/O küçük boyda karışıyor.
 4. **Hareket durumu anlatır.** Animasyon geri bildirim, yükleme ve sayfa başına tek bir atmosfer anı (hero/banner aurora) içindir. Okuma alanlarında döngüsel hareket yok.
-5. **Official tartışmasız.** Mor (scarf) yalnızca ev koleksiyonu (Qwaddle Genesis) ve admin içindir. Partner koleksiyonlar buz mavisi "verified" mühürü alır.
+5. **Official tartışmasız.** Altın yalnızca ev koleksiyonu (Qwaddle Genesis), nadir trait ve admin içindir. Partner koleksiyonlar buz mavisi "verified" mühürü alır. Mor arayüz rengi değildir; yalnızca logo ve Qelvin'in atkısında (sanatın içinde) kalır.
 6. **Dürüst güven dili.** "first", "quantum-proof", "unhackable", "audited" asla yazılmaz. Davranış anlatılır: "Only your wallet plus your vault key can move them", "approved with a hash-based (LMS) signature".
 
 ## 2. Fontlar (self-host, CSP `font-src 'self'`)
@@ -56,111 +56,73 @@ import "@fontsource/jetbrains-mono/latin-500.css";
 
 Neden değişti: Frost mockup'ında Press Start 2P 7–9px'te okunmuyor (header'daki wordmark "Q.WADDLE" gibi görünüyor). Silkscreen aynı piksel karakteri bu boyutta okunur tutar; Pixelify Sans büyük başlıklarda markayı taşır. Header'da metin yerine gerçek logo görseli `app/public/qwaddle-mark.png` (32px, `image-rendering: pixelated`) + Pixelify Sans 700 20px "Qwaddle" kullanılır.
 
-## 3. Token bloğu (`app/src/styles.css` başına)
+## 3. Palet ve tokenlar (`app/src/styles/tokens.css`)
 
-```css
-:root {
-  color-scheme: dark;
+Tüm renkler marka piksel paletinden gelir (`brand/src/qpix.py` → `PAL`). Token dosyası tek kaynaktır; sayfa CSS'inde ham renk yazılmaz. Eski adlar (`--bg-*`, `--scarf*`, `--feet*`, `--grad-*`, `--glass*`) sayfalar kırılmasın diye takma ad olarak duruyor ve yeni değerlere bağlı: `--scarf` artık altın, `--glass*` düz lacivert, `--grad-*` düz dolgu.
 
-  /* yüzeyler: kutup gecesi */
-  --bg-0: #060914;   /* sayfa */
-  --bg-1: #0b1022;   /* gömük alan, footer */
-  --bg-2: #10172e;   /* kart, panel */
-  --bg-3: #172140;   /* yükseltilmiş: çip, seçili nav, görsel placeholder */
-  --bg-4: #1e2a50;   /* aktif segment */
-  --glass: rgba(16, 23, 46, 0.62);
-  --glass-strong: rgba(11, 16, 34, 0.86);
-  --scrim: rgba(3, 5, 12, 0.66);
-  --line: rgba(160, 200, 255, 0.09);
-  --line-2: rgba(160, 200, 255, 0.16);
-  --line-3: rgba(160, 200, 255, 0.28);
-  --panel-grad: linear-gradient(180deg, rgba(23,33,64,.55), rgba(16,23,46,.55));
+**Gece yüzeyleri (lacivert, asla mor):**
 
-  /* metin */
-  --text: #eef4ff;     /* 18.0:1 bg-0 */
-  --text-2: #a8b5d4;   /* 9.7:1 bg-0, 8.6:1 bg-2 */
-  --text-3: #8592b5;   /* 6.4 bg-0, 5.7 bg-2, 5.1 bg-3, 4.5 bg-4 (Frost'taki #7a87aa bg-3'te 4.4 kalıyordu) */
-  --text-inv: #051022; /* buz üstünde 11.3:1 */
+| Token | Hex | Kullanım |
+| --- | --- | --- |
+| `--night-0` | `#070a1c` (s0) | Sayfa zemini, arka plan sahnesinin taban rengi |
+| `--night-1` | `#0a0e24` (K) | Gömük alan: input, footer, header, kuyular |
+| `--night-2` | `#0f1736` | Panel, kart, modal, toast |
+| `--night-3` | `#152048` | Yükseltilmiş: çip, secondary buton, görsel kuyusu |
+| `--night-4` | `#1c2b5e` (N) | Aktif segment, seçili satır, menü hover |
+| `--ink` | `#02040c` | Çerçevelerin altındaki sert gölge |
 
-  /* marka vurguları (logo paleti) */
-  --ice: #8ccfff;   --ice-2: #5fb4f5;   --ice-3: #2d7fd0;   --ice-wash: rgba(140,207,255,.10);
-  --scarf: #a57bff; --scarf-2: #7c4dff; --scarf-btn: #7446e8; --scarf-wash: rgba(165,123,255,.14);
-  --aurora: #38f2c0; --aurora-2: #29c7ff; --aurora-wash: rgba(56,242,192,.12);
-  --feet: #ff9a3c;  --feet-wash: rgba(255,154,60,.13);
-  --danger: #ff5f7e; --danger-btn: #c93a5a; --danger-wash: rgba(255,95,126,.12);
-  --gold: #ffd24a;  /* yalnızca top-10 rank çipi */
+**Çerçeveler:** `--frame-1` `#22336a` (panel ve kart, dekoratif), `--frame-2` `#3a6cc0` (kontroller; `--night-2` üstünde 3.4:1, `--night-3` üstünde 3.1:1, WCAG 1.4.11), `--frame-3` `#6cb4ec` (hover, seçili, odak içi).
 
-  --grad-progress: linear-gradient(90deg, #7c4dff, #29c7ff 60%, #38f2c0);
-  --grad-primary: linear-gradient(180deg, #a9ddff, #7fc6ff);
-  --grad-official: linear-gradient(135deg, #c3a6ff, #8a5cff 55%, #5fb4f5);
-  --grad-violet-btn: linear-gradient(180deg, #8f63ff, #7446e8);
-  --grad-danger-btn: linear-gradient(180deg, #e0506e, #c93a5a);
+**Metin:** `--text` `#f5fbff` (kar; `--night-0` 18.8:1, `--night-2` 16.8:1), `--text-2` `#b4c6e2` (11.3 / 10.1:1), `--text-3` `#8497c2` (6.7 / 6.0:1; `--night-4` üstünde 4.6:1), `--text-inv` `#0a0e24` (mürekkep; turuncu 9.0, altın 13.2, kırmızı 5.9, buz 8.5, aurora 14.6:1).
 
-  /* tipografi */
-  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif; /* + font-variation-settings: "opsz" 32 */
-  --font-brand: "Pixelify Sans", var(--font-sans);
-  --font-pixel: "Silkscreen", ui-monospace, monospace;
-  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+**Vurgular ve anlamları:**
 
-  --fs-10: 10px; --fs-11: 11px; --fs-12: 12px; --fs-13: 13px; --fs-14: 14px; --fs-15: 15px;
-  --fs-16: 16px; --fs-18: 18px; --fs-20: 20px; --fs-24: 24px; --fs-32: 32px; --fs-34: 34px; --fs-48: 48px;
-  --lh-tight: 1.05; --lh-head: 1.2; --lh-body: 1.5;
+| Token | Hex | Anlam |
+| --- | --- | --- |
+| `--qelvin` / `-hi` / `-lo` | `#ff9a3c` / `#ffb466` / `#d4601a` (O / o) | Qelvin'in ayak ve gaga turuncusu: **yalnız birincil eylem**, aktif sekme ve nav çubuğu, menü hover işareti |
+| `--ice` / `--ice-2` / `--ice-3` | `#6cb4ec` / `#2d5aa8` / `#cfe9fb` (b / B / w) | Link, bilgi, seçim, checkbox, ilerleme (`ice` varyantı) |
+| `--aurora` | `#2bffb0` (a1) | Canlı, başarı, PQ vault aktif, mint ilerlemesi, pozitif değişim |
+| `--gold` / `--gold-2` | `#ffd24a` / `#b8891e` (Y / y) | Official, nadir, top-10 rank, admin |
+| `--danger` / `--danger-btn` | `#ff6f88` / `#ff4d6d` (R) | Hata, yıkıcı eylem, negatif değişim (metin için açık ton, dolgu için R) |
+| `--cyan` (`--focus`) | `#3ff0ff` (C) | Klavye odak halkası |
 
-  /* boşluk (4px taban) */
-  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 20px; --s-6: 24px;
-  --s-8: 32px; --s-10: 40px; --s-12: 48px; --s-14: 56px; --s-16: 64px;
+Her vurgunun bir `-wash` (düşük opaklıkta dolgu) ve `-edge` (koyu çerçeve) eşi vardır. Yeşil/kırmızı tek başına anlam taşımaz: daima `+`/`−` işareti ya da kelime. `--text-3` görsel üstünde kullanılmaz. Beyaz metin renkli dolgu üstünde kullanılmaz: turuncu, altın, kırmızı ve buz dolgu üstünde her zaman `--text-inv`.
 
-  /* yerleşim */
-  --page-max: 1440px;
-  --gutter: 32px;          /* <1100: 20px, <640: 16px */
-  --header-h: 64px;        /* <640: 56px */
-  --bottom-bar-h: 64px;    /* yalnızca mobil */
-  --sidebar-w: 272px;
-  --rail-w: 384px;
+**Yarıçap:** bütün `--r-*` tokenları 0. Köşe yumuşaklığı CSS yarıçapından değil, piksel çerçevenin çentiğinden gelir. Yuvarlak kalan tek şey özellikle `.round` verilen avatarlar.
 
-  /* köşe yarıçapları */
-  --r-xs: 6px; --r-sm: 8px; --r-md: 12px; --r-lg: 16px; --r-xl: 20px; --r-2xl: 24px; --r-pill: 999px;
+**Gölge:** `--e-1/2/3` = 2/4/6px bulanıksız, ofsetli `--ink` gölge. Glow yok.
 
-  /* gölge / yükselti */
-  --e-1: 0 1px 0 rgba(255,255,255,.03) inset, 0 1px 2px rgba(0,0,0,.35);
-  --e-2: 0 1px 0 rgba(255,255,255,.04) inset, 0 8px 24px -8px rgba(0,0,0,.55);
-  --e-3: 0 1px 0 rgba(255,255,255,.05) inset, 0 24px 60px -16px rgba(0,0,0,.7);
-  --e-card-hover: 0 18px 40px -18px rgba(0,0,0,.9), 0 0 0 1px rgba(140,207,255,.14);
-  --glow-ice: 0 0 0 1px rgba(140,207,255,.35), 0 10px 30px -10px rgba(95,180,245,.55);
-  --focus-ring: 0 0 0 2px var(--bg-0), 0 0 0 4px var(--ice);
-  --focus-halo: 0 0 0 4px rgba(140,207,255,.14);
+## 3a. Piksel çerçeve (`components.css` başı)
 
-  /* z-index */
-  --z-base: 0; --z-raised: 10; --z-sticky-toolbar: 30; --z-header: 50; --z-bottom-bar: 55;
-  --z-dropdown: 60; --z-sheet: 70; --z-scrim: 80; --z-modal: 90; --z-toast: 100; --z-tooltip: 110;
+Çerçeveli her öğe 2px kenarı dört ayrı `box-shadow` ile çizer; köşe pikselleri boş kalır, böylece kenar sprite konturu gibi **basamaklı (çentikli)** görünür. Gölge olduğu için öğenin kendi `overflow: hidden`'ı çerçeveyi kesmez ve yerleşim alanı kaplamaz (çerçeveli öğeler arasında en az 4px boşluk bırakın). Bileşenler `box-shadow` yazmaz, değişken ayarlar:
 
-  /* hareket */
-  --dur-1: 120ms;  /* basma, satır hover */
-  --dur-2: 180ms;  /* renk, kenarlık, toggle */
-  --dur-3: 260ms;  /* kart kalkışı, modal, quick-buy */
-  --dur-4: 420ms;  /* görsel zoom, toast */
-  --dur-5: 700ms;  /* sayfa girişi, progress dolumu */
-  --dur-ticker: 900ms;
-  --ease-out: cubic-bezier(.22, 1, .36, 1);
-  --ease-in-out: cubic-bezier(.65, 0, .35, 1);
-  --ease-spring: cubic-bezier(.34, 1.56, .64, 1);
-  --ease-step-4: steps(4, end);  /* aşı: Pixel Pro, yalnızca piksel marka anları */
-}
+| Değişken | Anlam |
+| --- | --- |
+| `--fr` | Çerçeve rengi |
+| `--frt` | Üst ve sol çerçeve rengi (varsayılan `--fr`; input, arama, stepper, progress izi gibi gömük kontrollerde daha koyu: içe basık bevel) |
+| `--eh` / `--edge` | Alt çerçevenin altındaki sert kenarın yüksekliği / rengi |
+| `--hl` | 2px iç üst ışık |
+| `--sh` / `--shh` | İç alt bevel rengi / yüksekliği (buton buna basar) |
 
-@media (max-width: 1099px) { :root { --gutter: 20px; } }
-@media (max-width: 639px)  { :root { --gutter: 16px; --header-h: 56px; } }
+Çerçeveyi alan sınıflar: `.btn`, `.icon-btn`, `.chip`, `.badge`, `.official`, `.rank`, `.panel`, `.card`, `.callout`, `.kv`, `.input`, `.select select`, `.stepper`, `.seg`, `.search`, `.acct`, `.menu`, `.tip`, `.modal`, `.sheet`, `.toast`, `.check input`, `.toggle .track`, `.kbd`, `.cavatar`, `.thumb`, `.progress` ve her yerde kullanılabilen `.px-frame` (`.px-frame.raised` = panel zemini + 4px kenar). Sayfa CSS'indeki kendi kutular (ör. admin KPI kartları, Studio adım kartları) şimdilik 1px `--line` kenarla kalıyor; yenilenirken `px-frame` sınıfı eklenmeli.
 
-@supports not (backdrop-filter: blur(1px)) {
-  .glass { background: var(--glass-strong); }
-}
-```
+**Butonlar:** `primary` = turuncu dolgu, mürekkep metin, koyu (K) sprite konturu, 2px açık üst ışık, 4px koyu turuncu alt bevel. `secondary` = `--night-3` üstünde buz çerçeve. `ghost` = hover'a kadar çerçevesiz. `gold` (eski adı `violet`) = altın dolgu, yalnız ev koleksiyonu/admin eylemi. `danger` = kırmızı dolgu + mürekkep metin; `danger-ghost` = kırmızı çerçeve. Hover: 2 adımda 2px yukarı, alt kenar 2→4px uzar, çerçeve `--frame-3`. Active: 2px aşağı, kenar 0, bevel 1px'e iner (basılma hissi, 60ms). Disabled: düz `--night-2`, `--text-3`, çerçeve `--frame-1`, hareket yok. Buton yazısı Pixelify Sans 600 15px (`sm` 14, `lg` 16).
 
-Renk kuralları:
-- Buz (`--ice`) = birincil eylem, link, odak, seçili. Mor (`--scarf`) = yalnızca Official ve admin. Aurora = canlı / başarı / pozitif değişim / PQ vault aktif. Turuncu (`--feet`) = yakında / bekleyen / uyarı. Kırmızı = hata, yıkıcı, negatif değişim.
-- Yeşil/kırmızı tek başına anlam taşımaz: daima `+`/`−` işareti ya da kelime.
-- `--text-3` bir görevi tamamlamak için okunması gereken metinde kullanılmaz; görsel üstünde hiç kullanılmaz (glass panel üstünde `--text`).
-- Beyaz metin yalnızca `--grad-violet-btn` (5.5:1) ve `--grad-danger-btn` (5.0:1) üstünde.
+**Diğerleri:** input/arama gömük (koyu üst-sol, açık alt-sağ çerçeve), odakta `--frame-3` + 4px dışarıda camgöbeği halka; checkbox 16px kare, işaretliyken buz dolgu + piksel tik; toggle kare topuz 2 adımda kayar, açıkken aurora; sekme aktifliği 4px turuncu çubuk; menü ve tablo satırı hover'ı solda 4px turuncu işaret; tooltip açık buz kartı + mürekkep metin; modal başlık şeridi `--night-3`, scrim bulanıklık yerine 2×2 ordered dither.
+
+**Official rozeti:** altın çerçeve, koyu zemin, 12×12 piksel altın mühür (sekizgen rozet + basamaklı mürekkep tik, `Icon.tsx` → `SEAL_PX`), Silkscreen "OFFICIAL" ve 12 adımlı piksel ışık geçişi. Verified mühür aynı çizimin buz tonlu hâli.
+
+## 3b. Piksel Antarktika arka planı (`components/Backdrop.tsx`, `layout.css` → `.backdrop`)
+
+Uygulamanın arkasında `position: fixed` bir sahne: çok sönük yıldızlar, ince bir aurora şeridi, uzak buz dağları silueti, küçük bir buzdağı ve buz sahanlığı ufku. Görseller `python3 brand/src/make_ui_backdrop.py` ile çizilir ve `app/public/ui/` altına yazılır: `bg-sky.png` (320×180, iki yönde tekrar), `bg-aurora.png` (320×48, yatay tekrar), `bg-mountains.png` (320×84, yatay tekrar, alta yaslı), `icicles.png` (header altındaki buz sarkıtları). Aynı betik `app/public/hero.png`'yi X banner'ından mor gök bantları lacivert tonlara çevrilmiş olarak yeniden üretir.
+
+- Tüm katmanlar taban rengin (`#070a1c`) birkaç adım üstündedir: en parlak sırt/sahanlık pikseli tabana göre 1.25–1.36:1, aurora 1.27:1 (yalnız iki küçük çapraz yıldız 2.6:1). Metin hiçbir zaman sahnenin kontrastıyla yarışmaz; okuma alanları yine de düz lacivert panellerdedir.
+- Ölçek tam sayıdır: `--px` = 2 (<640px), 3 (masaüstü), 4 (≥1700px); `image-rendering: pixelated`.
+- Paralaks: kaydırmada yıldızlar 0.02, aurora 0.04 hızla yukarı, dağlar en fazla 48px aşağı kayar (rAF, `--sy`).
+- Kar: native çözünürlükte küçük bir canvas, en fazla 26 tane, 1px, 20 fps, sekme gizliyken durur.
+- Aurora şeridi 120s×`--px` sürede adım adım (steps) sola kayar.
+- Reduced-motion: paralaks, kar ve aurora kayması hiç başlamaz; sahne statik kalır.
+- 1440×900 ve 390×844'te kontrol edildi: sahne yalnızca kenarlarda ve sayfa altında hissedilir.
 
 ## 4. Tip ölçeği
 
@@ -168,42 +130,77 @@ Renk kuralları:
 | --- | --- | --- | --- | --- |
 | `.t-brand-xl` | Pixelify Sans | 48 / 1.05 (mobil 32) | 700 | Ana sayfa Genesis başlığı |
 | `.t-brand-lg` | Pixelify Sans | 36 / 1.1 (mobil 26) | 700 | Koleksiyon adı, Studio kapalı başlığı |
-| `.h-lg` | Inter Display | 32 / 1.12 (mobil 24) | 700, -0.02em | Item adı, admin başlığı, vault başlığı |
-| `.h-md` | Inter Display | 24 / 1.2 | 700, -0.02em | Bölüm başlıkları |
+| `.h-lg` | Pixelify Sans | 32 / 1.12 (mobil 24) | 700 | Item adı, admin başlığı, vault başlığı |
+| `.h-md` | Pixelify Sans | 24 / 1.2 | 700 | Bölüm başlıkları (tüm `h1`–`h5` Pixelify) |
 | `.h-sm` | Inter | 18 / 1.3 | 600 | Panel ve modal başlıkları |
 | `.price-xl` | Inter Display | 34 / 1 | 700, tabular | Item fiyatı |
-| `.stat` | Inter | 20 / 1.2 | 700, tabular | İstatistik değeri; birim 13px 600 `--text-2` |
+| `.stat` | Inter | 20 / 1.2 | 700, tabular | İstatistik değeri; birim 13px 600 `--text-2`; değer değişince `tick` |
 | `.body-lg` | Inter | 15 / 1.55 | 400 | Hero açıklamaları |
 | `.body` | Inter | 14 / 1.5 | 400–500 | Varsayılan |
 | `.label` | Inter | 12 / 1.4 | 500, +0.01em | İstatistik anahtarı, tablo başlığı |
-| `.btn` | Inter | 14 (lg 15) | 600 | Butonlar |
-| `.kicker` | Silkscreen | 11 / 1, büyük harf | 400, +0.06em | 6px parlayan kare + etiket |
+| `.btn`, nav, `.tab` | Pixelify Sans | 15 (sm 14, lg 16); nav/sekme 16 | 600 | Butonlar, header nav, sekmeler, panel/modal başlıkları |
+| `.kicker` | Silkscreen | 11 / 1, büyük harf | 400, +0.06em | 6px piksel elmas + etiket |
+| `.badge`, `.tbl th` | Silkscreen | 10 / 1, büyük harf | 400, +0.04em | Durum rozetleri, tablo başlıkları |
 | `.rank` / `.official` | Silkscreen | 10 / 1, büyük harf | 400 | Rank çipi, Official rozeti |
 | `.mono` | JetBrains Mono | 0.92em | 400–500 | Adres, hash |
 
 Tüm değişken sayılarda `font-variant-numeric: tabular-nums`; body'de `font-feature-settings: "cv11", "ss01"`.
 
-## 5. İkonlar ve piksel sanat
+## 5. İkonlar, piksel sanat ve Qelvin
 
-- UI ikonları: `lucide-react`, 24 grid, 1.75 stroke, 18px (küçük 14, büyük 22), `currentColor`.
-- Dolu ikon yalnızca mühürler: **Official seal** (`--grad-official`, beyaz tik) ve **Verified seal** (buz gradyanı, lacivert tik). İsimden sonra 18px, sayfa başlığında 26px.
-- Piksel sanat UI ikonu olarak kullanılmaz. Qelvin yalnızca boş durum, kapalı Studio ve başarı anlarında (`brand/mascot/qelvin-sheet-32.png`, `brand/mascot/poses/`).
-- Tüm piksel sanat: `image-rendering: pixelated`, mümkünse 32'nin tam katı (64/128/160/256/512). Kartlar kare, sanat kare; yüz kesen `object-fit: cover` yok.
+- UI ikonları: lucide tarzı çizgi ikonlar, 24 grid, 1.75 stroke, 18px (küçük 14, büyük 22), `currentColor`.
+- Dolu ikon yalnızca mühürler: **Official** (altın piksel mühür) ve **Verified** (buz piksel mühür), `shape-rendering: crispEdges`. İsimden sonra 18px, sayfa başlığında 26px.
+- Tüm piksel sanat: `image-rendering: pixelated`, tam sayı ölçek. Kartlar kare, sanat kare; yüz kesen `object-fit: cover` yok.
+
+**Qelvin sprite seti (`app/public/ui/qelvin/`, `python3 brand/src/make_ui_sprites.py`).** Her poz tek satırlık bir sheet; kare 40×40 (32×32 maskot x=4, y=8'de; üstte zıplama, Zzz, düşünce noktaları ve konfeti için yer). Önizleme: `brand/mascot/qelvin-ui-sprites-preview.png`.
+
+| Poz | Kare / döngü | Ne yapar | Nerede |
+| --- | --- | --- | --- |
+| `idle` | 8 / 1.6s | nefes + göz kırpma | genel, vault başlığı |
+| `wave` | 2 / 0.7s | yüzgeç sallar | karşılama, "henüz yok" boş durumları |
+| `happy` | 6 / 0.9s | küçük zıplama | olumlu boş durumlar |
+| `walk` | 4 / 0.64s | yerinde paytak yürüyüş | `<Loading/>`, bekleyen toast, footer |
+| `sleep` | 4 / 2.4s | gözler kapalı, Zzz yükselir | `EmptyState` varsayılanı |
+| `think` | 4 / 2.2s | yukarı bakar, düşünce noktaları | 404, arama sonucu yok |
+| `shield` | 4 / 1.0s | kalkanda ışık gezinir | güvenlik, anahtar, recovery ekranları |
+| `celebrate` | 8 / 0.96s | zıplama + kar/konfeti patlaması | başarılı toast, mint başarısı |
+| `sad` | 4 / 2.0s | aşağı bakar, ter damlası | hata toast'u, okuma hatası |
+
+Bileşen API'si (`components/Qelvin.tsx`, `ui.tsx` üzerinden):
+
+```tsx
+<Qelvin pose="idle|wave|happy|walk|sleep|think|shield|celebrate|sad" size={80} bob once still label="…" />
+<Loading label="Loading vault" inline? />          // içerik alanı yükleniyor: yürüyen Qelvin + Silkscreen etiket
+<Celebrate qelvin size={80}>{önizleme}</Celebrate> // mint başarısı: kar/konfeti patlaması (+ zıplayan Qelvin)
+<Backdrop />                                       // App.tsx'te bir kez
+```
+
+`size` 40'ın tam katına yuvarlanır (piksel kare kalsın; 72→80, 112→120). `once` döngüyü bir kez oynatıp son karede durur. Varsayılan olarak dekoratiftir (`aria-hidden`); anlam taşıyorsa `label` verin. Eski `pose="blink"` idle döngüsünü oynatır. Reduced-motion'da ilk kare sabit görünür.
+
+Paylaşılan yerlerde kullanılanlar: `EmptyState` (varsayılan `sleep`; `pose="idle"` da uyuyan Qelvin'e döner), `Toast` (pending `walk`, ok `celebrate` bir kez, err `sad`), footer'ın üst kenarında 48s'de ekranı geçen yürüyen Qelvin, 404 (`think`), admin kapısı yüklenirken `<Loading/>`.
+
+Sayfaların ekleyebileceği maskot anları (sayfa sahipleri için öneri):
+- **Ana sayfa / Koleksiyon mint kutusu:** mint onaylanınca önizlemeyi `<Celebrate qelvin>` ile sarın (`key` değiştirerek tekrar oynatılır).
+- **Vault başlığı:** avatar yoksa `pose="idle"`, Security sekmesi ve recovery akışında `pose="shield"`.
+- **Studio kapalı ekranı:** mevcut `idle.png` + `blink.png` yerine `<Qelvin pose="idle" size={120} />`; launch başarısında `celebrate`.
+- **Koleksiyon grid'i "sonuç yok":** `EmptyState pose="think"`.
+- **Item sayfası satın alma başarısı:** `Celebrate`.
+- **Admin "Open launchpad" onayı:** `pose="shield"`.
 
 ## 6. Bileşenler ve durumlar
 
 React karşılıkları: `Button`, `IconButton`, `Badge`, `OfficialBadge`, `Seal`, `RankChip`, `NftCard`, `DropCard`, `Stat`, `Progress`, `Tabs`, `Seg`, `Input`, `PriceInput`, `Toggle`, `Checkbox`, `FilterSidebar`, `FilterChip`, `Toolbar`, `DataTable`, `Sparkline`, `Modal`, `Sheet`, `Toast`, `Skeleton`, `EmptyState`, `AccountPill`, `Header`, `BottomTabBar`.
 
-**Button (`.btn`)** — boylar `sm` 32 / varsayılan 40 / `lg` 48; yarıçap `--r-md`.
+**Button (`.btn`)** — boylar `sm` 32 / varsayılan 40 / `lg` 48; piksel çerçeve (§3a).
 | Varyant | Görünüm |
 | --- | --- |
-| `primary` | `--grad-primary`, `--text-inv` metin, buz parıltı gölgesi. Bölge başına bir tane. |
-| `secondary` | %6 beyaz dolgu, `--line-2` kenar |
-| `ghost` | yalnız metin `--text-2` |
-| `violet` | `--grad-violet-btn`, beyaz metin; yalnız admin/ev koleksiyonu tanıtımı |
-| `danger` / `danger-ghost` | `--grad-danger-btn` / kırmızı metin; Open launchpad, Cancel listing, Remove |
+| `primary` | Qelvin turuncusu, mürekkep metin, koyu kontur, alt bevel. Bölge başına bir tane. |
+| `secondary` | `--night-3` üstünde buz çerçeve |
+| `ghost` | yalnız metin `--text-2`, hover'da çerçeve |
+| `gold` (eski `violet`) | altın dolgu, mürekkep metin; yalnız admin/ev koleksiyonu eylemi |
+| `danger` / `danger-ghost` | kırmızı dolgu + mürekkep metin / kırmızı çerçeve; Open launchpad, Cancel listing, Remove |
 
-Durumlar: hover (daha açık + büyük parıltı / dolgu %10), active (`translateY(1px) scale(.99)`, 120ms), focus-visible (`--focus-ring`), loading (etiket korunur, solda 16px spinner, `aria-busy="true"`, tıklanamaz), disabled (%42 opaklık, gölge yok, `aria-disabled`, tooltip ile nedeni: "Not enough ETH").
+Durumlar: hover (2 adımda 2px kalkar, alt kenar uzar, çerçeve `--frame-3`), active (2px basar, bevel incelir, 60ms), focus-visible (4px dışarıda 2px camgöbeği `outline`), loading (etiket korunur, solda üç bloklu piksel spinner, `aria-busy="true"`, tıklanamaz), disabled (düz `--night-2`, `--text-3`, hareket yok, `aria-disabled`, tooltip ile nedeni: "Not enough ETH").
 
 **Input (`.input`)** — 44px (sm 36), `rgba(6,9,20,.55)` gömük zemin, `--line-2` kenar, `--r-md`. hover `--line-3`; focus buz kenar + `--focus-halo`; error kırmızı kenar + kırmızı hale + altında 12px `.hint.err`; disabled %50. Ön ikon ve son ek (`ETH`, mono). **PriceInput** 52px, 20px rakam, altında hızlı çipler (Floor, Last sale, Top trait) ve canlı ipucu ("36% above floor" aurora; "20% below floor" turuncu; floor'un 0.5×'inden az veya 3×'inden fazlaysa turuncu uyarı satırı — aşı: Pixel Pro).
 Ayrıca: `Checkbox` 18px (açıkken buz), `Toggle` 36×20 yaylı topuz, `Seg` (Trending/Top, zaman aralığı, yoğunluk), `Select`.
@@ -215,7 +212,7 @@ Durumlar: varsayılan · hover/focus-within (`lift` + `zoom` + `quick-buy` çubu
 
 **Stat** — değer 20/700 + küçük birim, altta 12/500 `--text-3` anahtar; ilk görünümde `ticker`.
 
-**Badge** — 22px hap. `neutral`, `live` (aurora + `pulse` nokta), `soon` (turuncu), `ice` (bilgi), `danger`, `pq` (aurora, kalkan ikonu: "PQ vault active"). **OfficialBadge**: `--grad-official` hap, mor kenar, seal + Silkscreen "OFFICIAL" + `glint` (aşı: Aurora). Ev koleksiyonu adının yanında; tablolarda ve item sayfasında yalnız seal. Kullanıcı ayarlayamaz; kontrat adresi ile sabitlenir. **RankChip**: glass çip, Silkscreen "RANK 77", top-10 altın. **FilterChip**: `Trait  Value  ×`.
+**Badge** — 20px piksel çerçeveli etiket, Silkscreen büyük harf. `neutral`, `live` (aurora + yanıp sönen 4px piksel), `soon` (turuncu), `ice` (bilgi), `gold` (eski `violet`), `danger`, `pq` (aurora, kalkan ikonu: "PQ vault active"). **OfficialBadge**: altın çerçeve, piksel altın mühür + Silkscreen "OFFICIAL" + adımlı piksel ışık geçişi. Ev koleksiyonu adının yanında; tablolarda ve item sayfasında yalnız seal. Kullanıcı ayarlayamaz; kontrat adresi ile sabitlenir. **RankChip**: koyu çerçeveli çip, Silkscreen "RANK 77", top-10 altın çerçeve. **FilterChip**: `Trait  Value  ×`.
 
 **Tabs** — 15/600, sayı `--text-3`; aktif `--text` + 2px beyaz çubuk (header nav'da aurora gradyan çubuk). Klavye: ok tuşları ile gezinme, `role="tablist"`.
 
@@ -225,55 +222,60 @@ Durumlar: varsayılan · hover/focus-within (`lift` + `zoom` + `quick-buy` çubu
 
 **Toolbar** — sticky (`--z-sticky-toolbar`): Filters (sayaçlı), canlı sonuç sayısı ("Live · 236 results"), token ID ile arama, sıralama (Price low→high, high→low, Recently listed, Rarity), yoğunluk seg.
 
-**Modal** — 480px, `--r-xl`, `--panel-grad`, `--e-3`. Başlık (18/600 + kapatma IconButton) · gövde · alt (Cancel secondary + primary, eşit genişlik). Scrim `--scrim` + 6px blur. Esc ve scrim tıklaması kapatır (imza beklerken scrim kapatmaz); odak hapsi; açılışta ilk odak fiyat inputu (list) veya birincil buton (buy); kapanınca odak tetikleyiciye döner. `role="dialog"`, `aria-modal`, `aria-labelledby`. Mobilde tam genişlik alt Sheet.
+**Modal** — 480px, `--night-2`, `--frame-2` çerçeve + 6px sert kenar. Başlık şeridi `--night-3` (Pixelify 20 + kapatma IconButton) · gövde · alt (Cancel secondary + primary, eşit genişlik). Scrim: bulanıklık yok, 2×2 ordered dither; açılış 4 adımda. Esc ve scrim tıklaması kapatır (imza beklerken scrim kapatmaz); odak hapsi; açılışta ilk odak fiyat inputu (list) veya birincil buton (buy); kapanınca odak tetikleyiciye döner. `role="dialog"`, `aria-modal`, `aria-labelledby`. Mobilde tam genişlik alt Sheet.
 
-**Toast** — sağ alt yığın (mobilde altta tam genişlik, bottom bar'ın üstünde), 360px, glass. Tipler: pending (spinner, buz; 3 parçalı adım ölçeri: Waiting for wallet → Submitted → Confirmed — aşı: Pixel Pro), success (aurora tik, explorer linki, 6s `drain` ile kapanır), error (kırmızı, sade neden + Retry, kendiliğinden kapanmaz). Aynı tx toast'u yerinde güncellenir. İçerik alanını kapatmaz: header/ana CTA'nın üstüne gelmez. `aria-live="polite"` (error: `assertive`).
+**Toast** — sağ alt yığın (mobilde altta tam genişlik, bottom bar'ın üstünde), 360px, piksel çerçeveli `--night-2` (çerçeve türe göre buz/aurora/kırmızı), solda 40px Qelvin (pending `walk`, ok `celebrate`, err `sad`). Tipler: pending (spinner, buz; 3 parçalı adım ölçeri: Waiting for wallet → Submitted → Confirmed — aşı: Pixel Pro), success (aurora tik, explorer linki, 6s `drain` ile kapanır), error (kırmızı, sade neden + Retry, kendiliğinden kapanmaz). Aynı tx toast'u yerinde güncellenir. İçerik alanını kapatmaz: header/ana CTA'nın üstüne gelmez. `aria-live="polite"` (error: `assertive`).
 
-**Skeleton** — `--bg-3` blok + 1.4s `shimmer`. 300ms'den uzun her ağ okuması için. İçerik alanında spinner yok. Tablolar 5 hayalet satır.
+**Skeleton** — `--night-3` blok + 1.6s, 10 adımlı buz `shimmer`. Sayfa ya da panel çapında bekleme için `<Loading/>` (yürüyen Qelvin). 300ms'den uzun her ağ okuması için. İçerik alanında spinner yok. Tablolar 5 hayalet satır.
 
-**EmptyState** — ortalı, 96px Qelvin pozu (`bob`), Pixelify Sans 20 başlık, tek satır yardım, tek eylem. Örnekler: "No penguins match these filters" → Clear filters; "Your vault is empty" → Mint Genesis; "No listings yet" → List an item.
+**EmptyState** — ortalı, 120px (compact 80px) Qelvin sprite'ı (varsayılan `sleep`), Pixelify Sans 20 başlık, tek satır yardım, tek eylem. Örnekler: "No penguins match these filters" → Clear filters; "Your vault is empty" → Mint Genesis; "No listings yet" → List an item.
 
-**Progress** — 8px iz `rgba(255,255,255,.07)`, `--grad-progress` dolgu, `fill` + `sheen`. `thin` 4px (yan panel), `pixel` 10px segmentli (Studio kapalı, adım sayısı `--ease-step-4` ile dolar). Altında meta: "1,284 / 2,048 minted" solda, yüzde sağda. `role="progressbar"` + `aria-valuenow/max`.
+**Progress** — 10px gömük çerçeveli iz, aurora dolgu üstünde adım adım kayan dikey piksel şeritler + 2px açık üst ışık, `fill` 4 adımda. `ice` varyantı (mint dışı ilerleme), `thin` 6px (yan panel), `pixel` 12px segmentli (Studio kapalı, adım sayısı `--ease-step-4` ile dolar). Altında meta: "1,284 / 2,048 minted" solda, yüzde sağda. `role="progressbar"` + `aria-valuenow/max`.
 
 **AccountPill** — PQ durum noktası (aurora: aktif, turuncu: "PQ setup"), bakiye (tabular), Genesis avatarı. Tıklayınca menü: Vault, Copy address, Switch wallet, Disconnect.
 
 ## 7. Hareket kataloğu
 
+İki hız var: arayüz geri bildirimi için hızlı ease-out (120–200ms), piksel anları için `steps()`. Döngüler yalnızca maskot, arka plan ve canlı rozetlerde; okuma alanlarında döngü yok.
+
 | Ad | Tetik | Süre | Easing | Ne yapar | Reduced-motion |
 | --- | --- | --- | --- | --- | --- |
-| `press` | buton `:active` | 120ms | ease-out | `translateY(1px) scale(.99)` | yok (renk değişimi kalır) |
-| `rise` | bölüm/kart/satırın ilk görünümü (IntersectionObserver, bir kez) | 700ms, stagger 45ms (en fazla 12 öğe) | ease-out | opacity 0→1, 12px yukarı | anında görünür |
-| `page-in` | route değişimi | 420ms | ease-out | opacity + 8px yükselme | yalnız opacity, 1ms |
-| `lift` | kart hover/focus-visible | 260ms | ease-out | `translateY(-4px)` + `--e-card-hover` (trait karosu -2px) | yalnız kenar/gölge rengi |
-| `zoom` | kart medya hover | 420ms | ease-out | `scale(1.06)`, kartla kırpılır | yok |
-| `quick-buy` | kart hover/focus-within | 260ms | ease-out | Buy now çubuğu alttan kayar | anında görünür (kayma yok) |
-| `aurora` | sayfa yüklenince, döngü | 14–16s sonsuz | ease-in-out | bulanık yeşil/camgöbeği/mor bantlar süzülür, `mix-blend-mode: screen`; yalnız ana sayfa hero + koleksiyon banner; ekran dışında durur | statik kare |
-| `hero-in` | hero/banner görseli yüklendi | 1.4s, bir kez | ease-out | `scale(1.06)→1` | yok |
-| `just-minted` (aşı: Pixel Pro) | yeni mint olayı | 400ms | `--ease-step-4` | "Just minted" şeridine yeni thumb 4 adımda çözülerek girer | anında değişir |
-| `glint` | Official rozeti ve item sanat çerçevesi | 5s döngü, %30 aktif | ease-in-out | çapraz ışık süpürmesi | yok |
-| `shimmer` | skeleton | 1.4s sonsuz | linear | gradyan süpürme | statik `--bg-3` |
-| `fill` + `sheen` | progress mount / değer değişimi | 700ms dolum; sheen 2.6s döngü | ease-out | soldan büyür, sonra ışık geçer | son değer anında, sheen yok |
-| `ticker` | sayının ilk görünümü / güncellenmesi | 900ms | ease-out cubic (rAF) | sayılar yukarı sayar; tabular-nums titremeyi önler | son değer anında |
-| `pulse` | Live rozet noktası | 1.6s döngü | ease-in-out | opacity 1↔.35 | statik nokta |
-| `pop` | modal açılış | 260ms (scrim 260ms fade) | ease-out | opacity + 10px yukarı + `scale(.97→1)` | yalnız opacity |
-| `sheet-up` | mobil sheet | 320ms | ease-out | alttan kayar | yalnız opacity |
-| `toast-in` / `drain` | toast | 420ms / 6s | spring / linear | yaylı giriş; 2px çubuk boşalır | opacity; drain çubuğu yerine kalan süre metni yok, yalnız kapanır |
-| `bob` | Qelvin boş durum / kapalı Studio | 3.2s döngü | ease-in-out | 6px süzülme | statik |
-| `qelvin-idle` (aşı: Pixel Pro) | kapalı Studio illüstrasyonu | 1.6s döngü | `steps(1)` kare değişimi | sprite: idle + göz kırpma | idle karesi |
-| `snowfall` (aşı: Aurora) | yalnız kapalı Studio illüstrasyonu | rAF, ~60 kare tanesi | — | 2–3px kare kar taneleri | başlatılmaz |
-| `success-burst` | mint/satın alma onayı | 600ms | `--ease-step-4` | kart önizlemesi etrafında 8 piksel kıvılcım | yok |
+| `press` | buton/ikon buton/hesap hapı `:active` | 60ms | — | 2px basar, alt kenar ve bevel incelir | renk kalır, hareket yok |
+| `lift` | buton, kart hover/focus | 120ms | `steps(2)` | 2px kalkar, alt kenar 4→6px, çerçeve açılır | hareket yok |
+| `page-in` | route değişimi | 200ms | ease-out | opacity + 6px yükselme | yalnız anında görünür |
+| `rise` | bölüm/kart ilk görünümü | 320ms, 40ms stagger | ease-out | 8px yükselme | anında |
+| `quick-buy` | kart hover/focus-within | 160ms | `steps(4)` | turuncu çubuk alttan kayar | anında görünür |
+| `tick` | `Stat` değeri değişince | 240ms | `steps(4)` | değer 4px yukarıdan yerine oturur | yok |
+| `ticker` | sayının ilk görünümü / güncellenmesi | 900ms | ease-out cubic (rAF) | sayılar yukarı sayar | son değer anında |
+| `stripes` + `fill` | progress | şerit 1.6s döngü, dolum 600ms | `steps(8)` / `steps(4)` | dolum adım adım büyür, şeritler kayar | statik dolum |
+| `tab-in` | aktif sekme çubuğu | 160ms | `steps(4)` | turuncu çubuk ortadan açılır | yok |
+| `qv-play` | Qelvin sprite'ları | pozdan poza 0.64–2.4s | `steps(n)` | kare kare sprite animasyonu | ilk kare sabit |
+| `waddle-across` | footer | 48s döngü | linear | Qelvin footer'ın üstünde ekranı yürüyerek geçer | solda sabit durur |
+| `drift` | arka plan + hero/banner `.aurora` | 120s×`--px` | `steps()` | aurora şeridi piksel piksel kayar | statik |
+| snowfall (JS) | arka plan | 20 fps, ≤26 tane | — | 1px kar taneleri yavaşça düşer, sekme gizliyken durur | başlatılmaz |
+| parallax (JS) | kaydırma | rAF | — | yıldız/aurora/dağ katmanları farklı hızda | kapalı |
+| `glint-px` | Official rozeti | 4.8s döngü | `steps(12)` | 4px ışık çubuğu rozetten geçer | yok |
+| `shimmer` | skeleton | 1.6s | `steps(10)` | buz şeridi geçer | statik blok |
+| `blink-px` | Live rozeti, adım ölçerdeki aktif adım | 1–1.2s | `steps(1)` | piksel yanıp söner | statik |
+| `pop` / `sheet-up` | modal / mobil sheet | 200ms | `steps(4)` | 8px yükselme / alttan kayma | yalnız opacity |
+| `toast-in` / `drain` | toast | 320ms / 6s | `steps(4)` / `steps(30)` | giriş; 4px aurora çubuğu boşalır | yalnız görünür/kapanır |
+| `just-minted` | yeni mint olayı | 480ms | `steps(4)` | yeni thumb büyüyerek oturur | anında |
+| `success-burst` / `Celebrate` | mint/satın alma onayı | 720–900ms | `steps(6)` / `steps(9)` | önizleme çevresinde kar ve konfeti pikselleri saçılır (+ `celebrate` Qelvin) | gizli |
+| `bob-px` | `bob` sınıfı | 2.4s | `steps(2)` | 4px iki adımda süzülme | statik |
 
-Genel: `@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; } }` + JS tarafında `matchMedia` ile `ticker`, `snowfall`, `aurora` hiç başlatılmaz. Hiçbir bilgi yalnızca hareketle verilmez.
+Genel: `@media (prefers-reduced-motion: reduce)` tüm animasyon/geçişleri 1ms'ye indirir; ayrıca sprite döngüleri, aurora kayması, ışık geçişleri, şeritler ve kar/patlama açıkça kapatılır. JS tarafında `useReducedMotion()` ile `ticker`, snowfall ve parallax hiç başlatılmaz. Hiçbir bilgi yalnızca hareketle verilmez.
 
 ## 8. Global çerçeve
 
-- **Header** (sticky, 64px, glass, alt `--line`): logo (mark + Pixelify "Qwaddle") · arama (max 520px, `/` kısayolu, sonuçlar: Collections / Items / Accounts gruplu dropdown) · nav: Explore, Create (Studio kapalıyken kilit ikonu), Vault, Admin (yalnız admin cüzdanı) · bildirim · AccountPill. Aktif nav: 2px aurora gradyan çubuk.
-- **Mobil (<640)**: logo mark + arama ikonu (tam ekran sheet açar) + avatar. Nav, alt tab çubuğuna taşınır (Explore, Create, Vault, Account; 64px, glass, `env(safe-area-inset-bottom)`).
-- **Footer**: logo, tek satır tanım ("Pixel penguins, held in a hash-based signature vault. Robinhood Chain testnet."), Docs / Contracts / Terms / X / Status.
+- **Header** (sticky, 64px, düz `--night-1`, altta 2px `--frame-1` + 2px `--ink` çizgi ve altından sarkan piksel buz sarkıtları `icicles.png`): logo (mark + Pixelify "Qwaddle") · arama (max 520px, `/` kısayolu, sonuçlar: Collections / Items / Accounts gruplu dropdown) · nav: Explore, Create (Studio kapalıyken kilit ikonu), Vault, Admin (yalnız admin cüzdanı) · bildirim · AccountPill. Aktif nav: 4px turuncu piksel çubuk; Admin linki altın.
+- **Mobil (<640)**: logo mark + arama ikonu (tam ekran sheet açar) + avatar. Nav, alt tab çubuğuna taşınır (Explore, Create, Vault, Account; 64px, düz `--night-1`, aktif sekmede üstte 4px turuncu çubuk, `env(safe-area-inset-bottom)`).
+- **Footer**: üst kenarında yürüyen Qelvin; logo, tek satır tanım ("Pixel penguins, held in a hash-based signature vault. Robinhood Chain testnet."), Docs / Contracts / Terms / X / Status.
 - **Bağlı değil durumu**: AccountPill yerine "Connect wallet" primary sm buton.
 - **Yanlış ağ**: header altında turuncu tam genişlik şerit "Switch to Robinhood Chain testnet" + buton.
 
 ## 9. Sayfa yerleşimleri
+
+Not: aşağıdaki yerleşim notları Frost Glass döneminden kalmadır. "glass" geçen yerler artık düz `--night-2` piksel çerçeveli paneldir (`.panel` / `.px-frame.raised`), "mor" geçen yerler altındır; renk ve çerçeve için §3–§3a geçerlidir.
 
 Kırılım noktaları: **masaüstü ≥1100**, **tablet 640–1099**, **mobil <640**; içerik max 1440, gutter 32/20/16. Bölümler arası 56px (mobil 40), bölüm başlığından içeriğe 20px.
 
@@ -307,7 +309,7 @@ Kırılım noktaları: **masaüstü ≥1100**, **tablet 640–1099**, **mobil <6
     - Sahip + listelenmiş: fiyat, Edit price (secondary) + **Cancel listing** (danger-ghost).
     - Ziyaretçi + listelenmemiş: "Not listed" + Favorite.
     - Bekleyen tx: butonlar loading, panel üstünde ince ilerleme.
-  - **Traits**: 5 sütunlu karo (tablet 3, mobil 2): katman (12 `--text-3`), değer (14/600), "9.4% have this" + meter, trait floor (aşı: Aurora); %9 altı "Rare" mor etiket. Başlıkta "Rarity rank #77 of 2,048".
+  - **Traits**: 5 sütunlu karo (tablet 3, mobil 2): katman (12 `--text-3`), değer (14/600), "9.4% have this" + meter, trait floor (aşı: Aurora); %9 altı "Rare" altın etiket. Başlıkta "Rarity rank #77 of 2,048".
   - **Activity**: seg (All, Sales, Listings, Transfers) + `lined` tablo.
 - Tam genişlik: "More from this collection" 6 kart.
 - Mobil: tek sütun, sanat önce; altta sticky eylem çubuğu (fiyat + birincil buton).
@@ -360,7 +362,7 @@ Görünürlük kuralı: bağlı cüzdan admin veya allowlist'teyse editör yükl
 ## 10. Erişilebilirlik kuralları
 
 - **Kontrast**: gövde metni ≥4.5:1, büyük metin ve UI bileşen sınırları ≥3:1 (WCAG 2.1 AA). Tablolardaki oranlar §3'te; yeni renk eklenirse ölçülür.
-- **Odak**: her etkileşimli öğede `:focus-visible { box-shadow: var(--focus-ring); outline: none; }`; inputlarda buz kenar + `--focus-halo`. Odak asla yalnız renkle kaybolmaz; kart odaklanınca `lift` + quick-buy görünür.
+- **Odak**: her etkileşimli öğede `:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }` (camgöbeği `#3ff0ff`); çerçeveli kontrollerde halka çerçevenin dışında, 4px ofsetle; inputlarda `--frame-3` çerçeve + aynı halka. Odak asla yalnız renkle kaybolmaz; kart odaklanınca `lift` + quick-buy görünür.
 - **Klavye**: tüm akışlar fareyle olduğu kadar klavyeyle tamamlanır. `/` aramayı odaklar; Esc modal/sheet/dropdown kapatır; tabs ve seg ok tuşlarıyla; filtre `<details>` Enter/Space; grid kartları tek tab durağı (kart linki), quick-buy butonu kartın içinde ikinci durak. "Skip to content" linki header'dan önce.
 - **Modal/sheet**: odak hapsi, açılışta mantıklı ilk odak, kapanınca tetikleyiciye dönüş, arka plan `inert`.
 - **Ekran okuyucu**: ikon butonlarda `aria-label`; değişim sütununda "+12.4%" metin olarak; progress `role="progressbar"`; toast `aria-live`; Official seal `aria-label="Official collection"`; piksel sanat `alt="Qwaddle Genesis #1203"`.

@@ -1,6 +1,6 @@
 /*
  * Admin launch control (#/admin). docs/tasarim-sistemi.md section 9 "Admin" and the
- * frost-glass admin mockup. Violet (scarf) is reserved for admin accents here.
+ * admin mockup. Gold (--scarf, formerly violet) is reserved for admin accents here.
  */
 .admin-page.ad-narrow { max-width: 760px; display: flex; flex-direction: column; gap: var(--s-5); }
 
@@ -131,7 +131,7 @@
 .ad-hstep { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: var(--s-3); }
 .ad-hstep .n { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line-3); color: var(--text-2); font-weight: 700; font-size: var(--fs-13); }
 .ad-hstep.cur .n { border-color: var(--scarf); color: var(--scarf); }
-.ad-hstep.done .n { background: var(--scarf); border-color: var(--scarf); color: #fff; }
+.ad-hstep.done .n { background: var(--scarf); border-color: var(--scarf); color: var(--text-inv); }
 .ad-hstep.wait .n { border-color: var(--feet); color: var(--feet); }
 .ad-hstep .t { font-weight: 600; }
 .ad-hstep .d { font-size: var(--fs-13); color: var(--text-3); }
