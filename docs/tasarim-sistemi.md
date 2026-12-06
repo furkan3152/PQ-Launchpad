@@ -352,7 +352,7 @@ Kırılım noktaları: **masaüstü ≥1100**, **tablet 640–1099**, **mobil <6
 4. Onay kutusu: "I understand on-chain purchases are final." (işaretlenmeden birincil pasif).
 5. Ne olacak: 1 Confirm the payment in your wallet → 2 Item lands in your vault after 1 confirmation.
 6. Alt: [Cancel, ghost] [**Confirm purchase**, primary, genişler]. Onay kutusu işaretlenmeden Confirm turuncu kalır (%45 opaklık, çerçeve var, kenar yok); hiyerarşi tersine dönmez. Tüm diyaloglarda aynı sıra.
-- **Hesap adı**: her yerde tek biçim "PQ account #N" (izleyicinin kendisiyse "your PQ account #N"): koleksiyon "By PQ account #2", item "Owned by PQ account #4", diyalog "Seller · PQ account #4". Yetersiz bakiye: buton "Not enough ETH" pasif + ipucunda eksik tutar. Fiyat değişmiş/satılmışsa: turuncu uyarı + yeni fiyat, onay tekrar istenir.
+- **Hesap adı**: her görüntüde tek biçim "PQ #N" (izleyicinin kendisiyse "your PQ #N"): vault başlığı "PQ #2", koleksiyon "By PQ #2", item "Owned by PQ #4", diyalog "Seller · PQ #4". "PQ account number" yalnız kendini açıklaması gereken form etiketinde kalır; `aria-label` açıklayıcıdır ("PQ account 2"). Yetersiz bakiye: buton "Not enough ETH" pasif + ipucunda eksik tutar. Fiyat değişmiş/satılmışsa: turuncu uyarı + yeni fiyat, onay tekrar istenir.
 
 ### Studio — kapalı (`/create`)
 Görünürlük kuralı: bağlı cüzdan admin veya allowlist'teyse editör yüklenir; değilse bu kapı gösterilir; cüzdan bağlı değilse aynı kapı + "Connect wallet".
