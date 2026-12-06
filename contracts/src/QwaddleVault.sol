@@ -163,6 +163,9 @@ contract QwaddleVault is ReentrancyGuard {
     uint8 private constant CREDIT_ROYALTY = 2;
     uint8 private constant CREDIT_FEE = 3;
     uint8 private constant CREDIT_MINT = 4;
+    /// See _touch: gas cap and batch count for the collection's reveal().
+    uint256 private constant TOUCH_GAS = 150_000;
+    uint256 private constant TOUCH_BATCHES = 2;
 
     // ------------------------------------------------------------------- errors
 
@@ -400,6 +403,7 @@ contract QwaddleVault is ReentrancyGuard {
 
         _closeListing(listingId);
         _move(collection, tokenId, seller, toAccountId);
+        _touch(collection);
 
         uint256 fee = price * MARKET_FEE_BPS / BPS;
         uint256 royalty = price * IQwaddleCollection(collection).royaltyBps() / BPS;
@@ -463,9 +467,11 @@ contract QwaddleVault is ReentrancyGuard {
             _requireHolder(collection, tokenId, accountId);
             _closeListingOf(collection, tokenId);
             _move(collection, tokenId, accountId, toAccount);
+            _touch(collection);
         } else if (opType == OP_LIST) {
             (address collection, uint256 tokenId, uint256 price) = abi.decode(opData, (address, uint256, uint256));
             _list(accountId, a, collection, tokenId, price);
+            _touch(collection);
         } else if (opType == OP_CANCEL) {
             uint256 listingId = abi.decode(opData, (uint256));
             Listing storage l = _listings[listingId];
@@ -671,6 +677,11 @@ contract QwaddleVault is ReentrancyGuard {
             delete _recoveries[accountId];
             emit RecoveryCancelled(accountId);
         }
+        // A cosigner change proposed with the old key dies with it.
+        if (pendingCosigner[accountId] != address(0)) {
+            delete pendingCosigner[accountId];
+            emit CosignerProposed(accountId, a.cosigner);
+        }
         emit KeyRotated(accountId, a.keyEpoch, k.I);
     }
 
@@ -716,6 +727,14 @@ contract QwaddleVault is ReentrancyGuard {
     function _creditTagged(uint256 accountId, uint256 amount, uint8 reason) private {
         _credit(accountId, amount);
         emit Credited(accountId, amount, reason);
+    }
+
+    /// Lets a collection store its pending trait seeds (QwaddleCollection.reveal) when one of
+    /// its tokens moves or is listed inside the vault. Only factory collections reach the
+    /// vault, so this calls known code; gas is capped and a failure is ignored, because
+    /// it is only a convenience for the reveal.
+    function _touch(address collection) private {
+        try IQwaddleCollection(collection).reveal{gas: TOUCH_GAS}(TOUCH_BATCHES) {} catch {}
     }
 
     function _requireHolder(address collection, uint256 tokenId, uint256 accountId) private view {

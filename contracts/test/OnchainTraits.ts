@@ -165,6 +165,7 @@ describe("On-chain trait collections", () => {
     for (let i = 0; i < 8; i++) await col.write.mint([20n, creator.id], as); // 160 tokens
     assert.equal(await env.vault.read.ownerAccount([col.address, 1n]), creator.id);
     await env.networkHelpers.mine(2); // the last batch's target block must be in the past
+    await col.write.reveal([20n], as); // store the seeds (a later mint or transfer would too)
 
     const counts = [0, 0];
     const hats = [0, 0];
@@ -210,6 +211,7 @@ describe("On-chain trait collections", () => {
     await col.write.seal(as);
     await col.write.mint([1n, creator.id], as);
     await env.networkHelpers.mine(2);
+    await col.write.reveal([1n], as);
     const gas = await env.publicClient.estimateContractGas({
       address: col.address,
       abi: col.abi,

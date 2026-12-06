@@ -121,16 +121,35 @@ export const PRIMARY_FEE_BPS = 250n;
 export const ACCOUNT_CAP = 10n ** 18n * 50n;
 export const TVL_CAP = 10n ** 18n * 1000n;
 
-/** Deploys the stack. Launching is opened by default so tests can use any creator. */
-export async function deploy(opts: { launchesOpen?: boolean; accountCap?: bigint; tvlCap?: bigint } = {}) {
+export const ARB_SYS = "0x0000000000000000000000000000000000000064";
+
+/**
+ * Puts MockArbSys's runtime code at the ArbSys precompile address, so collections deployed
+ * afterwards run their Robinhood Chain (Orbit) path: L2 block numbers and hashes from ArbSys.
+ */
+export async function installArbSys(conn: Awaited<ReturnType<typeof network.create>>) {
+  const mock = await conn.viem.deployContract("MockArbSys");
+  const code = await (await conn.viem.getPublicClient()).getCode({ address: mock.address });
+  await conn.networkHelpers.setCode(ARB_SYS, code!);
+  return conn.viem.getContractAt("MockArbSys", ARB_SYS);
+}
+
+/**
+ * Deploys the stack. Launching is opened by default so tests can use any creator. The mock
+ * ArbSys is installed unless `arbSys: false` (then collections use the dev-chain fallback).
+ */
+export async function deploy(
+  opts: { launchesOpen?: boolean; accountCap?: bigint; tvlCap?: bigint; arbSys?: boolean } = {},
+) {
   const conn = await network.create();
   const { viem } = conn;
   const publicClient = await viem.getPublicClient();
   const wallets = await viem.getWalletClients();
   const deployer = wallets[0]!;
+  const arbSys = (opts.arbSys ?? true) ? await installArbSys(conn) : undefined;
   const stack = await deployStack(conn, opts);
   if (opts.launchesOpen ?? true) await stack.factory.write.openLaunches();
-  return { ...conn, viem, publicClient, wallets, ...stack, treasury: treasuryKey(stack.vault.address), deployer };
+  return { ...conn, viem, publicClient, wallets, ...stack, treasury: treasuryKey(stack.vault.address), deployer, arbSys };
 }
 
 /** Deploys renderer, factory and vault on an existing connection (the treasury key is derived per vault). */

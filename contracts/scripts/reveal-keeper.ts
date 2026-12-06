@@ -1,6 +1,8 @@
 /**
- * Stores pending mint seeds of a collection so they can never be drawn again after the
- * 256-block window. Calls reveal(5) whenever revealedBatches < commitCount.
+ * Stores pending mint seeds of a collection inside their 256-L2-block window (about a minute
+ * when the chain is busy; a batch missed there gets the fallback traits). Calls reveal() for
+ * every pending batch whenever revealedBatches < commitCount. Optional: any mint, transfer,
+ * listing or sale stores them too.
  *
  *   COLLECTION=0x... npx tsx scripts/reveal-keeper.ts [intervalSeconds=300] [rounds=0 (forever)]
  *
@@ -33,7 +35,7 @@ for (let i = 0; rounds === 0 || i < rounds; i++) {
       pc.readContract({ address: col, abi, functionName: "commitCount" }),
     ]);
     if (done < total) {
-      const hash = await wc.writeContract({ address: col, abi, functionName: "reveal", args: [5n] });
+      const hash = await wc.writeContract({ address: col, abi, functionName: "reveal", args: [total - done] });
       const r = await pc.waitForTransactionReceipt({ hash });
       console.log(new Date().toISOString(), `revealed ${done}->${total}`, r.status, hash);
     } else console.log(new Date().toISOString(), `all ${total} batches stored`);

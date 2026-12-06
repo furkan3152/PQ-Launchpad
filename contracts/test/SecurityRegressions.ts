@@ -5,7 +5,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { network } from "hardhat";
-import { encodeFunctionData, parseEther, toFunctionSelector, toHex, type Hex } from "viem";
+import {
+  encodeFunctionData,
+  parseEther,
+  parseEventLogs,
+  toFunctionSelector,
+  toHex,
+  type Abi,
+  type Hex,
+} from "viem";
 import { KeyPurpose, LmsPrivateKey, OpType, QWADDLE_LMOTS, QWADDLE_LMS, buildTree } from "@qwaddle/pq-signer";
 
 import {
@@ -87,6 +95,15 @@ async function sealTraits(col: Awaited<ReturnType<typeof collection>>, as: { acc
   await col.write.addCategory(["Background"], as as never);
   await col.write.addTraits([0n, ["Plain", "Gold"], [49, 1], [layer(1), layer(2)]], as as never);
   await col.write.seal(as as never);
+}
+
+const ZERO = `0x${"0".repeat(64)}` as Hex;
+
+async function revealedEvents(env: Env, col: { abi: Abi }, hash: Hex) {
+  const r = await env.publicClient.waitForTransactionReceipt({ hash });
+  return parseEventLogs({ abi: col.abi, eventName: "Revealed", logs: r.logs }) as unknown as {
+    args: { batch: bigint; firstId: bigint; sourceBlock: bigint };
+  }[];
 }
 
 describe("Security regressions", () => {
@@ -434,6 +451,22 @@ describe("Security regressions", () => {
       await rejectsWith(env.vault.write.acceptCosigner([attacker.id], { account: victim.account }), "NotCosigner");
     });
 
+    it("rotating the main key cancels a cosigner change proposed with the old key", async () => {
+      const env = await deploy();
+      const owner = await open(env, 1, "reg-rot-pending");
+      const thief = env.wallets[6]!;
+      // Someone holding the old main key (and the wallet) proposes their own address.
+      assert.equal(await exec(env, owner, OpType.SetCosigner, enc.address(thief.account.address)), null);
+      assert.equal((await env.vault.read.pendingCosigner([owner.id])).toLowerCase(), thief.account.address.toLowerCase());
+      // The owner rotates the main key; the proposal must not survive it.
+      const next = key("reg-rot-pending-next");
+      const data = enc.rotate(pubHex(next), keyPop(next, env.vault.address, owner.id, OpType.RotateKey));
+      assert.equal(await exec(env, owner, OpType.RotateKey, data), null);
+      assert.equal(await env.vault.read.pendingCosigner([owner.id]), "0x0000000000000000000000000000000000000000");
+      await rejectsWith(env.vault.write.acceptCosigner([owner.id], { account: thief.account }), "NotCosigner");
+      assert.equal((await env.vault.read.cosignerOf([owner.id])).toLowerCase(), owner.w.account.address.toLowerCase());
+    });
+
     it("collection setup follows the creator account's cosigner", async () => {
       const env = await deploy({ launchesOpen: false });
       const team = env.wallets[0]!;
@@ -516,15 +549,18 @@ describe("Security regressions", () => {
       assert.equal(await env.vault.read.ownerAccount([col.address, 1n]), holder.id);
     });
 
-    it("maxPerWallet also limits mints into one account", async () => {
+    it("maxPerWallet limits each sender; minting into someone's account does not use up their allowance", async () => {
       const env = await deploy();
-      const a = await open(env, 1, "reg-mpw");
-      const col = await collection(env, a, { maxPerWallet: 1n, baseURI: "" });
-      await sealTraits(col, { account: a.w.account });
-      await col.write.mint([1n, a.id], { account: env.wallets[2]!.account });
-      for (const i of [3, 4, 5]) {
-        await rejectsWith(col.write.mint([1n, a.id], { account: env.wallets[i]!.account }), "WalletLimit");
-      }
+      const victim = await open(env, 1, "reg-mpw-victim");
+      const col = await collection(env, victim, { maxPerWallet: 1n, baseURI: "" });
+      await sealTraits(col, { account: victim.w.account });
+      // Strangers fill the victim's account; each one is limited by its own count only.
+      for (const i of [3, 4, 5]) await col.write.mint([1n, victim.id], { account: env.wallets[i]!.account });
+      await rejectsWith(col.write.mint([1n, victim.id], { account: env.wallets[3]!.account }), "WalletLimit");
+      // The victim can still mint its own allowance.
+      await col.write.mint([1n, victim.id], { account: victim.w.account });
+      assert.equal(await col.read.mintedBy([victim.w.account.address]), 1n);
+      await rejectsWith(col.write.mint([1n, victim.id], { account: victim.w.account }), "WalletLimit");
     });
 
     it("a contract cannot read the traits of a token in the transaction that mints it", async () => {
@@ -538,27 +574,13 @@ describe("Security regressions", () => {
       await col.write.mint([1n, a.id], { account: env.wallets[2]!.account });
       await rejectsWith(col.read.traitsOf([1n]), "NotRevealed");
       await env.networkHelpers.mine(2);
+      // Readable only once stored, so the contract never shows a value that could change.
+      await rejectsWith(col.read.traitsOf([1n]), "NotRevealed");
+      await col.write.reveal([1n]);
       assert.equal((await col.read.traitsOf([1n])).length, 1);
     });
 
-    it("a batch left unrevealed for 256 blocks is drawn from a later block, not a value known at mint", async () => {
-      const env = await deploy();
-      const a = await open(env, 1, "reg-late");
-      const col = await collection(env, a, { baseURI: "" });
-      await sealTraits(col, { account: a.w.account });
-      await col.write.mint([1n, a.id], { account: a.w.account });
-      await env.networkHelpers.mine(300);
-      await rejectsWith(col.read.traitsOf([1n]), "NotRevealed");
-      await col.write.reveal([1n]);
-      assert.equal(await col.read.revealedBatches(), 0n, "the first reveal only retargets");
-      await rejectsWith(col.read.traitsOf([1n]), "NotRevealed");
-      await env.networkHelpers.mine(2);
-      assert.equal((await col.read.traitsOf([1n])).length, 1);
-      await col.write.reveal([1n]);
-      assert.equal(await col.read.revealedBatches(), 1n);
-    });
-
-    it("a seed stored by reveal() within 256 blocks stays fixed; an unstored one is drawn again after 256 blocks", async () => {
+    it("a seed is readable only once stored and never changes; a missed window gives the fallback, never a new draw", async () => {
       const env = await deploy();
       const a = await open(env, 1, "reg-keeper");
       const col = await collection(env, a, { baseURI: "" });
@@ -567,18 +589,24 @@ describe("Security regressions", () => {
       await env.networkHelpers.mine(2);
       await col.write.mint([1n, a.id], { account: a.w.account });
       await env.networkHelpers.mine(2);
-      // Both seeds are readable now; only batch 0 was stored (by the second mint).
+      // Batch 0 was stored by the second mint; batch 1 is not stored, so nothing is shown.
       assert.equal(await col.read.revealedBatches(), 1n);
       const seen1 = await col.read.seedOf([1n]);
-      const seen2 = await col.read.seedOf([2n]);
+      await rejectsWith(col.read.seedOf([2n]), "NotRevealed");
       await env.networkHelpers.mine(300);
       assert.equal(await col.read.seedOf([1n]), seen1, "a stored seed never changes");
-      // Batch 1 was shown but never stored: once its block hash is gone it is redrawn.
-      // This is why a keeper must call reveal() within 256 blocks of every last mint.
-      await rejectsWith(col.read.seedOf([2n]), "NotRevealed");
-      await col.write.reveal([1n]);
-      await env.networkHelpers.mine(2);
-      assert.notEqual(await col.read.seedOf([2n]), seen2);
+      // Batch 1 was never stored (or shown) in its window: from now on it has the
+      // fallback (seed 0, most common trait), the same whoever settles it and whenever.
+      const [, , , missed] = await col.read.commitOf([1n]);
+      assert.equal(missed, true);
+      assert.equal(await col.read.seedOf([2n]), ZERO);
+      assert.deepEqual(await col.read.traitsOf([2n]), [0n]);
+      const ev = await revealedEvents(env, col, await col.write.reveal([1n]));
+      assert.equal(ev[0]!.args.sourceBlock, 0n);
+      await env.networkHelpers.mine(600);
+      await col.write.reveal([5n]);
+      assert.equal(await col.read.seedOf([2n]), ZERO, "and it stays the fallback");
+      assert.deepEqual(await col.read.traitsOf([2n]), [0n]);
     });
 
     it("a third party filling an account's holdings does not stop it being read page by page", async () => {
