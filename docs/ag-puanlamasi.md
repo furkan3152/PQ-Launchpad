@@ -120,6 +120,21 @@ NEAR gerçek PQ hikâyesi en güçlü ağ (Zorluk+Yenilikçilik 8.5). Protokol s
 ### Duyarlılık (eşit ağırlık)
 Eşit ağırlıkta da Solana birinci kalıyor (7.17) ve sıralama değişmiyor. NEAR ile Stellar 6.00'da eşitleniyor; Arc (5.50) ve Starknet (5.39) yakın takipte. Sonuç olarak **birincil ağ seçimi ağırlıklara duyarlı değil**. İkinci sıra ise ağırlıklara duyarlı: piyasa ağırlığı düştükçe Stellar NEAR'a yetişiyor. Ethereum yalnızca eşit ağırlıkta Solana'nın gerisine düşüyor (7.11 / 7.17).
 
+### Senaryo B: PQ öncelikli ağırlıklar
+Ağırlıklar: ağ gücü x0.2, zorluk+yenilikçilik (PQ adaptasyonu ve geliştirme uygunluğu) x0.6, geliştirici avantajları x0.2. Alt puanlar aynı, yalnızca ağırlıklar değişti.
+
+| Sıra | Ağ | Ağ gücü (x0.2) | Zorluk+Yenilikçilik (x0.6) | Geliştirici avantajları (x0.2) | **Toplam** |
+|---|---|---|---|---|---|
+| 1 | NEAR | 4.17 | 8.50 | 5.33 | **7.00** |
+| 2 | Stellar | 3.50 | 6.83 | 7.67 | **6.33** |
+| 3 | Solana | 8.50 | 4.67 | 8.33 | **6.17** |
+| 4 | Algorand | 3.00 | 8.00 | 3.67 | **6.13** |
+| 5 | Ethereum *(referans)* | 9.00 | 4.17 | 8.17 | **5.94** |
+| 6 | Starknet | 3.17 | 6.33 | 6.67 | **5.77** |
+| 7 | Arc | 4.17 | 6.00 | 6.33 | **5.70** |
+
+Not: "Zorluk+Yenilikçilik" puanı, gerçek PQ'yu kurmanın kolaylığının yanında o ağda ilk olmanın değerini de içeriyor. Yani saf bir "PQ adaptasyonu" puanı değil.
+
 ### Dürüst trade-off: en güçlü piyasa, en zayıf PQ hikâyesi
 Solana piyasada en güçlü, ama gerçek PQ durumu odak listesindeki en zayıf durumlar arasında:
 - Normal hesaplar için yerel PQ yok; hedef 31 Mart 2027 ve garanti değil.
