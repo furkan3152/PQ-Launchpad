@@ -7,7 +7,7 @@
  * keys, hex) generated offline with `npm run keygen -w packages/pq-signer`. Only on the
  * local dev chain (31337) are throwaway keys derived when they are missing.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { network } from "hardhat";
@@ -43,8 +43,9 @@ const tvlCap = parseEther(env("TVL_CAP_ETH", "100"));
 const recoveryDelay = BigInt(env("RECOVERY_DELAY_SECONDS", String(3 * 86_400)));
 
 const nonce = await publicClient.getTransactionCount({ address: deployer!.account.address });
-const predicted = getContractAddress({ from: deployer!.account.address, nonce: BigInt(nonce + 1) });
-const factory = await viem.deployContract("QwaddleFactory", [predicted]);
+const predicted = getContractAddress({ from: deployer!.account.address, nonce: BigInt(nonce + 2) });
+const renderer = await viem.deployContract("QwaddleRenderer");
+const factory = await viem.deployContract("QwaddleFactory", [predicted, renderer.address]);
 const vault = await viem.deployContract("QwaddleVault", [
   factory.address,
   marketFeeBps,
@@ -58,15 +59,24 @@ const vault = await viem.deployContract("QwaddleVault", [
 ]);
 if (vault.address.toLowerCase() !== predicted.toLowerCase()) throw new Error("vault address mismatch");
 
-if (chainId === 31337n) {
-  // A demo collection owned by the treasury account so the local app has something to mint.
-  await factory.write.createCollection([
+if (chainId === 31337n || process.env.DEPLOY_GENESIS === "1") {
+  // Qwaddle Genesis: the house collection, created by the treasury account in on-chain
+  // trait mode from brand/genesis/traits.json, then sealed so the traits can never change.
+  const genesis = JSON.parse(readFileSync(join(here, "..", "..", "brand", "genesis", "traits.json"), "utf8")) as {
+    name: string;
+    symbol: string;
+    description: string;
+    palette: string[];
+    categories: { name: string; traits: { name: string; weight: number; rle: string }[] }[];
+  };
+  const hash = await factory.write.createCollection([
     {
-      name: "Qwaddle Genesis",
-      symbol: "QWG",
+      name: genesis.name,
+      symbol: genesis.symbol,
+      description: genesis.description,
       baseURI: "",
-      maxSupply: 500n,
-      price: parseEther("0.01"),
+      maxSupply: BigInt(env("GENESIS_SUPPLY", "2048")),
+      price: parseEther(env("GENESIS_PRICE_ETH", "0.01")),
       maxPerWallet: 20n,
       startTime: 0n,
       endTime: 0n,
@@ -74,6 +84,27 @@ if (chainId === 31337n) {
       creatorAccountId: 1n,
     },
   ]);
+  await publicClient.waitForTransactionReceipt({ hash });
+  const [address] = await factory.read.collections([(await factory.read.collectionCount()) - 1n, 1n]);
+  const col = await viem.getContractAt("QwaddleCollection", address!);
+  const send = async (p: Promise<Hex>) => publicClient.waitForTransactionReceipt({ hash: await p });
+  await send(col.write.setPalette([("0x" + genesis.palette.map((h) => h.slice(1)).join("")) as Hex]));
+  for (const [c, cat] of genesis.categories.entries()) {
+    await send(col.write.addCategory([cat.name]));
+    for (let i = 0; i < cat.traits.length; i += 6) {
+      const batch = cat.traits.slice(i, i + 6);
+      await send(
+        col.write.addTraits([
+          BigInt(c),
+          batch.map((t) => t.name),
+          batch.map((t) => t.weight),
+          batch.map((t) => ("0x" + t.rle.replace(/^0x/, "")) as Hex),
+        ]),
+      );
+    }
+  }
+  await send(col.write.seal());
+  console.log(`Genesis collection ${address} sealed with ${genesis.categories.length} trait categories`);
 }
 
 const out = {

@@ -3,6 +3,7 @@ pragma solidity 0.8.28;
 
 import {QwaddleCollection} from "./QwaddleCollection.sol";
 import {IQwaddleVault} from "./interfaces/IQwaddleVault.sol";
+import {QwaddleRenderer} from "./QwaddleRenderer.sol";
 
 /**
  * @title QwaddleFactory
@@ -15,6 +16,7 @@ import {IQwaddleVault} from "./interfaces/IQwaddleVault.sol";
  */
 contract QwaddleFactory {
     address public immutable vault;
+    QwaddleRenderer public immutable renderer;
     address[] private _collections;
     mapping(address => bool) public isCollection;
 
@@ -23,20 +25,23 @@ contract QwaddleFactory {
     error NotCreator();
     error BadConfig();
 
-    constructor(address vault_) {
+    constructor(address vault_, QwaddleRenderer renderer_) {
         vault = vault_;
+        renderer = renderer_;
     }
 
-    /// @notice msg.sender must be the cosigner of `c.creatorAccountId`.
+    /// @notice msg.sender must be the cosigner of `c.creatorAccountId`. With an empty
+    ///         baseURI the collection starts in on-chain trait setup mode: msg.sender
+    ///         uploads the traits and seals it before minting opens.
     function createCollection(QwaddleCollection.Config calldata c) external returns (address) {
         IQwaddleVault v = IQwaddleVault(vault);
         if (v.cosignerOf(c.creatorAccountId) != msg.sender) revert NotCreator();
         if (c.royaltyBps > v.MAX_ROYALTY_BPS()) revert BadConfig();
         if (c.maxSupply == 0 || c.maxPerWallet == 0) revert BadConfig();
         if (c.endTime != 0 && c.endTime <= c.startTime) revert BadConfig();
-        if (bytes(c.name).length == 0 || bytes(c.symbol).length == 0) revert BadConfig();
 
-        QwaddleCollection col = new QwaddleCollection(v, c);
+        // Text fields are validated by the collection constructor.
+        QwaddleCollection col = new QwaddleCollection(v, renderer, msg.sender, c);
         isCollection[address(col)] = true;
         _collections.push(address(col));
         emit CollectionCreated(address(col), c.creatorAccountId, c.name, c.symbol);

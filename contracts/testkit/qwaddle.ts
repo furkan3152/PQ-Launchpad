@@ -77,8 +77,9 @@ export async function deploy() {
   const wallets = await viem.getWalletClients();
   const deployer = wallets[0]!;
   const nonce = await publicClient.getTransactionCount({ address: deployer.account.address });
-  const predicted = getContractAddress({ from: deployer.account.address, nonce: BigInt(nonce + 1) });
-  const factory = await viem.deployContract("QwaddleFactory", [predicted]);
+  const predicted = getContractAddress({ from: deployer.account.address, nonce: BigInt(nonce + 2) });
+  const renderer = await viem.deployContract("QwaddleRenderer");
+  const factory = await viem.deployContract("QwaddleFactory", [predicted, renderer.address]);
   const vault = await viem.deployContract("QwaddleVault", [
     factory.address,
     MARKET_FEE_BPS,
@@ -91,5 +92,5 @@ export async function deploy() {
     pubHex(key("treasury", KeyPurpose.Recovery)),
   ]);
   if (vault.address.toLowerCase() !== predicted.toLowerCase()) throw new Error("vault address mismatch");
-  return { ...conn, viem, publicClient, wallets, factory, vault };
+  return { ...conn, viem, publicClient, wallets, factory, vault, renderer };
 }

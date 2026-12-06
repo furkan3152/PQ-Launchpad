@@ -37,6 +37,7 @@ async function createCollection(env: Env, creator: Acct, overrides: Partial<Reco
   const cfg = {
     name: "Qwaddle Genesis",
     symbol: "QWG",
+    description: "Test collection",
     baseURI: "ipfs://genesis/",
     maxSupply: 100n,
     price: parseEther("0.1"),
@@ -258,6 +259,7 @@ describe("QwaddleVault", () => {
             {
               name: "Fake",
               symbol: "F",
+              description: "",
               baseURI: "",
               maxSupply: 1n,
               price: 0n,
