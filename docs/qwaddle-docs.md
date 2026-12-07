@@ -99,8 +99,8 @@ Genesis (Qwaddle Genesis, symbol QWG) is the house collection: pixel penguins dr
 
 | Rule | Value |
 |---|---|
-| Supply | 3,333 in total: 3,000 for the public mint and a team reserve of 333 |
-| Team reserve | 333 items, minted free (no payment) by the house account's cosigner, always into the house account PQ #1. Giving one to anyone else is an ordinary LMS-signed transfer from PQ #1, so the cosigner wallet alone cannot move the reserve out. Only house collections can have a reserve. They come out of the 3,333, are not counted in the per-wallet limit, and the public mint always leaves room for the part not minted yet, so the public can mint at most 3,000. Reserve items get their traits from the same reveal step as everyone else (the block after the mint), so the team cannot pick or preview them. The reserve size is fixed before the collection is sealed and cannot change afterwards. |
+| Supply | 3,333 in total: 3,183 for the public mint and a team reserve of 150 |
+| Team reserve | 150 items, minted free (no payment) by the house account's cosigner, always into the house account PQ #1. Giving one to anyone else is an ordinary LMS-signed transfer from PQ #1, so the cosigner wallet alone cannot move the reserve out. Only house collections can have a reserve. They come out of the 3,333, are not counted in the per-wallet limit, and the public mint always leaves room for the part not minted yet, so the public can mint at most 3,183. Reserve items get their traits from the same reveal step as everyone else (the block after the mint), so the team cannot pick or preview them. The reserve size is fixed before the collection is sealed and cannot change afterwards. |
 | Price | Fixed in ETH when the collection is created: the ETH equivalent of about 2 USD at launch. Because it is fixed in ETH, its USD value moves with the ETH price. The panel above shows the actual price read from the chain. |
 | Limit | 3 per wallet (counted per sending wallet address). A single mint transaction can carry at most 20 items. |
 | Royalty | 5% of every resale on the Qwaddle marketplace |
