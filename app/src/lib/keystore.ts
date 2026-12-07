@@ -420,7 +420,11 @@ export function downloadKeyFile(file: KeyFile, opts: { records?: boolean; name?:
 // another device later signs that leaf (in order, or by a draw), the world sees one
 // signature for it. So device B drawing X and cancelling, then device A reaching X in order,
 // is fine. What must not happen is two signatures for one leaf that are both sent, and that
-// needs two devices with a transaction in flight at the same moment:
+// needs two devices with a transaction in flight at the same moment, or a transaction that
+// is mined but reverts before the vault spends its leaf (it publishes the signature). The app
+// keeps the latter rare (every check that can fail runs without a signature first; contract
+// recipients are refused) and, when it happens anyway, retires the leaf at once with a no-op
+// signed at the next leaf (session.ts). The first case:
 //
 // Why the two do not meet. A device in order signs L + 1 with C <= L + 1, i.e. the counter
 // itself, or the leaf after its own unlanded (unpublished) claims. A drawing device reading the
@@ -436,11 +440,13 @@ export function downloadKeyFile(file: KeyFile, opts: { records?: boolean; name?:
 // LEAF_GAP to the floor: a device that must draw for an ordinary operation is refused once
 // floor + LEAF_GAP passes 1007 and is asked to rotate. The rotation (and the recovery key,
 // which has no rotation of its own) may use every leaf up to 1023: its gapped window is
-// clipped at 1023, and when even that does not fit it draws from (floor, 1023] (from floor
-// itself when floor is above the counter), so it stays possible as long as any leaf above
-// the counter is left. Such a draw is never the counter itself: only the device in order
-// may sign that. Near the end the window is small, so two devices rotating at the same
-// moment meet more often; the app has been suggesting a rotation since 900 used.
+// clipped at 1023, and when even that does not fit it draws from the leaves above both the
+// floor and the counter that are also in the reserve (1008..1023, or (floor, 1023] once the
+// floor is inside the reserve), so it stays possible as long as any leaf above the counter is
+// left. Such a draw is never the counter, nor C + 1 or any leaf an ordinary op of the device
+// in order can take while the counter is below the reserve: only a rotation that device makes
+// at the same moment can meet it. Near the end the window is small, so two devices rotating at
+// the same moment meet more often; the app has been suggesting a rotation since 900 used.
 
 export const NEW_DEVICE_GAP = 16;
 export const LEAF_GAP = 32;
@@ -492,10 +498,13 @@ export function pickLeaf(local: number | null, own: number | null, onchainNext: 
   const lo = floor + LEAF_GAP;
   const hi = Math.min(lo + LEAF_WINDOW - 1, limit);
   if (lo <= hi) return lo + rand(hi - lo + 1);
-  // Ordinary signatures: rotate instead. Rotation and recovery: any leaf above the floor (and
+  // Ordinary signatures: rotate instead. Rotation and recovery: a leaf above the floor (and
   // above the counter) up to the end, so the key can always be retired while leaves remain.
+  // The draw stays in the reserve (1008..1023): the device in order signs C + 1 next, and
+  // ordinary ops never go past 1007, so only a rotation that device makes at the same moment
+  // could meet this draw.
   if (!opts.useReserve) return KEY_LEAVES;
-  const lo2 = Math.max(floor, onchainNext + 1);
+  const lo2 = Math.max(floor, onchainNext + 1, KEY_LEAVES - LEAF_RESERVE);
   if (lo2 > limit) return KEY_LEAVES;
   return lo2 + rand(limit - lo2 + 1);
 }

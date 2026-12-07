@@ -1,31 +1,37 @@
 import {
   BaseError,
   ContractFunctionRevertedError,
+  decodeAbiParameters,
   decodeErrorResult,
   encodeAbiParameters,
   encodeFunctionData,
+  ExecutionRevertedError,
   parseEventLogs,
   toHex as hex,
   UserRejectedRequestError,
   type Address,
   type Hex,
+  type TransactionReceipt,
 } from "viem";
 import { collectionAbi, factoryAbi, vaultAbi } from "../abi.generated";
 import { errorText, explain, logsUpToHead, type Chain, type Reader } from "./chain";
 import { assertCollection } from "./gate";
 import { fromHex, LEAF_RESERVE, nextSafeLeaf, toHex, withLeafLock } from "./keystore";
-import { executeGasLimit, START_RECOVERY_GAS } from "./opGas";
-import { KeyPurpose, OpType } from "./digest";
+import { EXECUTE_GAS, executeGasLimit, START_RECOVERY_GAS } from "./opGas";
+import { lmsVerify } from "@qwaddle/pq-signer";
+import { KeyPurpose, keyPopMessage, OpType } from "./digest";
 import { loadKey, signKeyPop, signOp, signOpenPops, type PqKey } from "./pq";
 
 export const LEAVES = 1024;
 export const LEAF_WARNING = 1000;
 /**
- * Signed ops expire this long after the latest block (seconds). The signature is made
- * right before the wallet prompt, so a short window is enough; it also limits how long a
- * signed operation the user then declined in the wallet stays usable.
+ * Signed ops expire this long after the latest block (seconds). A transaction that lands
+ * after its deadline reverts with Expired, and a reverted transaction still publishes its
+ * signature while the one-time key stays unused on chain. So the window must outlast a
+ * wallet prompt left open for a while. A long window costs nothing when the user declines:
+ * the signature never left the browser (nothing carries it before the wallet confirms).
  */
-export const OP_TTL = 10n * 60n;
+export const OP_TTL = 60n * 60n;
 const ZERO = "0x0000000000000000000000000000000000000000";
 
 export type OnchainAccount = Awaited<ReturnType<typeof readAccount>>;
@@ -122,9 +128,16 @@ export async function unlockMainKey(c: Chain, master: Uint8Array, accountId: big
   return key;
 }
 
+/** A transaction that was mined but reverted. Its calldata, any signature in it included, is public. */
+export class MinedRevertError extends Error {
+  constructor(readonly receipt: TransactionReceipt) {
+    super("Transaction reverted");
+  }
+}
+
 async function wait(c: Chain, hash: Hex) {
   const receipt = await c.publicClient.waitForTransactionReceipt({ hash });
-  if (receipt.status !== "success") throw new Error("Transaction reverted");
+  if (receipt.status !== "success") throw new MinedRevertError(receipt);
   return receipt;
 }
 
@@ -257,23 +270,62 @@ export class SignedButDeclinedError extends Error {
   }
 }
 
+const NOT_CHECKED = "Could not check the operation right now. Nothing was signed; try again in a moment.";
+
+/** Whether `e` is a revert (the call ran and failed), as opposed to RPC or network trouble. */
+function isRevert(e: unknown): boolean {
+  return e instanceof BaseError && !!e.walk((x) => x instanceof ContractFunctionRevertedError || x instanceof ExecutionRevertedError);
+}
+
 /**
  * Runs the operation body as the vault would (eth_call of runOp from the vault address),
  * so a doomed operation is reported before any one-time key is spent on it. Nothing in
- * these calls is signed. Returns the body's gas estimate (null when the RPC gives none),
- * for an op body heavier than the fixed table assumes (see opGas.ts).
+ * these calls is signed. Returns the body's gas estimate, for an op body heavier than the
+ * fixed table assumes (see opGas.ts).
+ *
+ * Nothing is signed unless both the simulation and the estimate succeed: an op body that
+ * fails, or that runs out of gas in a way the app cannot see (a recipient whose fallback
+ * eats all gas or returns a huge blob), reverts execute() as a whole with OutOfGas. That
+ * transaction is mined with the signature in it while its leaf stays unused, which is
+ * exactly what must not happen. RPC trouble therefore also stops here.
  */
-async function preflight(c: Chain, accountId: bigint, opType: OpType, opData: Hex): Promise<bigint | null> {
+async function preflight(c: Chain, accountId: bigint, opType: OpType, opData: Hex): Promise<bigint> {
   const call = { address: c.deployment.vault, abi: vaultAbi, functionName: "runOp", args: [accountId, opType, opData], account: c.deployment.vault } as const;
   try {
     await c.publicClient.simulateContract(call);
+    return await c.publicClient.estimateContractGas(call);
   } catch (e) {
-    // Only a decoded contract error is a verdict; RPC trouble is not.
-    if (e instanceof BaseError && e.walk((x) => x instanceof ContractFunctionRevertedError && !!x.data?.errorName)) {
-      throw new Error(`This would fail: ${explain(e)} Nothing was signed.`);
-    }
+    if (isRevert(e)) throw new Error(`This would fail: ${explain(e)} Nothing was signed.`);
+    throw new Error(NOT_CHECKED);
   }
-  return c.publicClient.estimateContractGas(call).catch(() => null);
+}
+
+/**
+ * Withdrawals (ETH, or an NFT out of the vault) go only to an address without code, or to
+ * the connected wallet itself. A contract recipient runs its own code inside execute() and
+ * can make it run out of gas on purpose (an OutOfGas revert of the whole call, after the
+ * simulation passed, e.g. by acting differently when tx.origin is a real sender). The
+ * signature would then be public with its leaf unused. The connected wallet is the user's
+ * own (a smart account or a delegated EOA is fine there).
+ */
+async function checkRecipient(c: Chain, opType: OpType, opData: Hex) {
+  let to: Address;
+  try {
+    if (opType === OpType.WithdrawEth) [to] = decodeAbiParameters([{ type: "address" }, { type: "uint256" }], opData);
+    else if (opType === OpType.UnvaultNft) [, , to] = decodeAbiParameters([{ type: "address" }, { type: "uint256" }, { type: "address" }], opData);
+    else return;
+  } catch {
+    return; // malformed data: the body simulation (preflight) refuses it
+  }
+  if (to.toLowerCase() === c.account.toLowerCase()) return;
+  const code = await c.publicClient.getCode({ address: to }).catch(() => {
+    throw new Error(NOT_CHECKED);
+  });
+  if (code && code !== "0x") {
+    throw new Error(
+      `${to} is a contract. The vault sends only to a regular wallet address or to the connected wallet: a contract recipient can make the transaction fail on chain after it was signed. Send to your connected wallet and forward from there. Nothing was signed.`,
+    );
+  }
 }
 
 /** Robinhood Chain (Arbitrum Orbit): gas there also pays for the L1 data of the transaction. */
@@ -299,11 +351,15 @@ const nodeInterfaceAbi = [
 ] as const;
 
 /**
- * A stand-in for an LMS signature: random bytes of the same length. Used only to price the
- * calldata before signing; the real signature is never sent anywhere but in the transaction.
+ * A stand-in for an LMS signature: random bytes of the same length, starting with `leaf`.
+ * Used only to price the calldata and to run the checks that come before the signature
+ * check (the vault rejects it with BadSignature); the real signature is never sent anywhere
+ * but in the transaction.
  */
-export function placeholderSig(): Hex {
-  return hex(crypto.getRandomValues(new Uint8Array(QWADDLE_SIG_BYTES)));
+export function placeholderSig(leaf = 0): Hex {
+  const b = crypto.getRandomValues(new Uint8Array(QWADDLE_SIG_BYTES));
+  new DataView(b.buffer).setUint32(0, leaf);
+  return hex(b);
 }
 const QWADDLE_SIG_BYTES = 2508;
 
@@ -348,9 +404,41 @@ export function noLeafMessage(counter: number, rotation: boolean): string {
 }
 
 /**
+ * Thrown inside sendSigned when execute() was mined but reverted while its leaf stayed
+ * unused on chain: the signature is public, yet the vault would still accept another
+ * signature for that leaf.
+ */
+class PublishedUnspentError extends Error {
+  constructor(
+    readonly leaf: number,
+    readonly why: string,
+  ) {
+    super(`The transaction reverted on chain (${why}).`);
+  }
+}
+
+/** Op the vault spends a leaf on and changes nothing for: cancelling listing 0, which never exists. */
+const RETIRE_OP = OpType.Cancel;
+const RETIRE_DATA = encodeAbiParameters([{ type: "uint256" }], [0n]);
+
+/** Readable cause of a mined revert of a signed call. */
+async function revertCause(c: Reader, receipt: TransactionReceipt, until: bigint, gas: bigint): Promise<string> {
+  const t = await c.publicClient.getBlock({ blockNumber: receipt.blockNumber }).then((b) => b.timestamp, () => 0n);
+  if (t > until) return "it was sent after its signed deadline";
+  if (receipt.gasUsed * 100n >= gas * 95n) return "it ran out of gas";
+  return "the vault refused it";
+}
+
+/**
  * Signs `opType(opData)` with the next safe leaf and sends execute() from the cosigner.
  * The vault spends the leaf even when the operation itself fails; that case throws
  * OpFailedError. A transaction that lands after the signed deadline reverts with Expired.
+ *
+ * If the transaction is mined but reverts before the vault spends the leaf (out of gas,
+ * expired, the cosigner changed meanwhile), its signature is public while the leaf is still
+ * open on chain. Another device could later sign that leaf for a different message, so the
+ * leaf is retired at once: this device signs a no-op (cancel of listing 0, which fails
+ * cleanly and spends the leaf) with the next leaf, which moves the counter past it.
  */
 export async function execute(c: Chain, key: PqKey, accountId: bigint, opType: OpType, opData: Hex, onStep: (s: string) => void) {
   const a = await readAccount(c, accountId);
@@ -365,20 +453,70 @@ export async function execute(c: Chain, key: PqKey, accountId: bigint, opType: O
     throw new Error("Connected wallet is not this account's cosigner");
   }
   onStep("Checking the operation…");
+  await checkRecipient(c, opType, opData);
   const body = await preflight(c, accountId, opType, opData);
+  let receipt;
+  try {
+    receipt = await sendSigned(c, key, accountId, a, opType, opData, executeGasLimit(opType, body), onStep);
+  } catch (e) {
+    if (!(e instanceof PublishedUnspentError)) throw e;
+    return retirePublishedLeaf(c, key, accountId, e, onStep);
+  }
+  const [failed] = parseEventLogs({ abi: vaultAbi, eventName: "OpFailed", logs: receipt.logs });
+  if (failed) throw new OpFailedError(opFailure(failed.args.reason), leafOf(receipt));
+  return receipt;
+}
+
+/** Leaf spent by an execute() receipt (its LeafUsed event). */
+function leafOf(receipt: TransactionReceipt): number {
+  const [used] = parseEventLogs({ abi: vaultAbi, eventName: "LeafUsed", logs: receipt.logs });
+  return used ? Number(used.args.leaf) : -1;
+}
+
+/** After a mined revert left leaf `e.leaf` public but unspent: spends the next leaf on a no-op. Always throws. */
+async function retirePublishedLeaf(c: Chain, key: PqKey, accountId: bigint, e: PublishedUnspentError, onStep: (s: string) => void): Promise<never> {
+  const leaf = e.leaf;
+  const now = await readAccount(c, accountId).catch(() => null);
+  if (now && now.nextLeaf > leaf) {
+    throw new Error(`${e.message} Nothing changed; one-time key #${leaf} is used up on chain.`);
+  }
+  const keepHere = `Its signature is public but one-time key #${leaf} is not used up on chain yet. Before you sign with this vault key on any other device, do one more action from this device with the cosigner wallet: that retires #${leaf}. Nothing else changed.`;
+  if (!now || now.cosigner.toLowerCase() !== c.account.toLowerCase()) throw new Error(`${e.message} ${keepHere}`);
+  onStep(`${e.message} Confirm one more transaction in your wallet: it retires one-time key #${leaf} and changes nothing else…`);
+  try {
+    // May use the rotation reserve: a leaf left open there must be retired as well.
+    await sendSigned(c, key, accountId, now, RETIRE_OP, RETIRE_DATA, BigInt(EXECUTE_GAS[RETIRE_OP]), onStep, true);
+  } catch (r) {
+    throw new Error(`${e.message} Retiring the key did not finish (${r instanceof PublishedUnspentError ? r.why : explain(r)}). ${keepHere}`);
+  }
+  throw new Error(`${e.message} Nothing changed. Its one-time key #${leaf} was retired with a follow-up transaction.`);
+}
+
+/** Signs with the next safe leaf and sends execute() with gas limit `baseGas` plus the L1 data part. */
+async function sendSigned(
+  c: Chain,
+  key: PqKey,
+  accountId: bigint,
+  a: OnchainAccount,
+  opType: OpType,
+  opData: Hex,
+  baseGas: bigint,
+  onStep: (s: string) => void,
+  retiring = false,
+) {
   const until = await deadline(c);
   // Fixed gas limit (opGas.ts): no gas estimate with the real signature, so the signature
   // reaches no RPC before the user confirms in the wallet. The wallet gets the limit and
   // does not estimate either. The L1 part is priced before signing, with a placeholder.
   const gas =
-    executeGasLimit(opType, body) +
+    baseGas +
     (await l1DataGas(c, encodeFunctionData({ abi: vaultAbi, functionName: "execute", args: [accountId, opType, opData, until, placeholderSig()] })));
   const { leaf, sig } = await withLeafLock(key.keyId, async () => {
     // Fresh counter right before the pick: another device may have signed meanwhile.
     const fresh = await readAccount(c, accountId);
     const counter = Math.max(a.nextLeaf, fresh.nextLeaf);
-    // Only the key rotation may use the top leaves kept in reserve for it.
-    const rotation = opType === OpType.RotateKey;
+    // Only the key rotation (and retiring a published leaf) may use the top leaves kept in reserve for it.
+    const rotation = opType === OpType.RotateKey || retiring;
     const leaf = nextSafeLeaf(key.keyId, counter, { useReserve: rotation });
     if (leaf >= LEAVES) throw new Error(noLeafMessage(counter, rotation));
     onStep(`Signing with one-time key #${leaf}…`);
@@ -398,9 +536,8 @@ export async function execute(c: Chain, key: PqKey, accountId: bigint, opType: O
   // user confirms it in the wallet. No other request (estimate, preflight, logs) carries it.
   const args = [accountId, opType, opData, until, hex(sig)] as const;
   onStep("Confirm in your wallet…");
-  let receipt;
   try {
-    receipt = await wait(c, await c.walletClient.writeContract({
+    return await wait(c, await c.walletClient.writeContract({
       address: c.deployment.vault,
       abi: vaultAbi,
       functionName: "execute",
@@ -411,21 +548,22 @@ export async function execute(c: Chain, key: PqKey, accountId: bigint, opType: O
     }));
   } catch (e) {
     if (e instanceof BaseError && e.walk((x) => x instanceof UserRejectedRequestError)) throw new SignedButDeclinedError(leaf, until);
+    const after = await readAccount(c, accountId).then((x) => x.nextLeaf, () => null);
+    if (e instanceof MinedRevertError) {
+      // The counter moved past our leaf without our transaction: another device signed first.
+      if (after !== null && after > leaf) {
+        throw new Error(`Another device used this vault key at the same time, so one-time key #${leaf} was used up and nothing changed. Try again.`);
+      }
+      throw new PublishedUnspentError(leaf, await revertCause(c, e.receipt, until, gas));
+    }
     // A transaction mined after the deadline reverts with Expired; say so plainly.
     const now = await c.publicClient.getBlock({ blockTag: "latest" }).then((b) => b.timestamp, () => 0n);
     if (now > until) throw new Error(errorText("Expired"));
-    // The counter moved past our leaf without our transaction: another device signed first.
-    const after = await readAccount(c, accountId).then((x) => x.nextLeaf, () => 0);
-    if (e instanceof Error && /reverted/i.test(e.message) && after > leaf) {
-      throw new Error(
-        `Another device used this vault key at the same time, so one-time key #${leaf} was used up and nothing changed. Try again.`,
-      );
+    if (e instanceof Error && /reverted/i.test(e.message) && after !== null && after > leaf) {
+      throw new Error(`Another device used this vault key at the same time, so one-time key #${leaf} was used up and nothing changed. Try again.`);
     }
     throw e;
   }
-  const [failed] = parseEventLogs({ abi: vaultAbi, eventName: "OpFailed", logs: receipt.logs });
-  if (failed) throw new OpFailedError(opFailure(failed.args.reason), leaf);
-  return receipt;
 }
 
 /**
@@ -476,9 +614,44 @@ export async function startRecovery(
   ) {
     return { alreadyPending: true };
   }
+  // The vault checks the new key before it verifies (and spends) the recovery signature, so a
+  // used key would revert the whole call with the signature in it and the leaf unspent.
+  if (await isKeyUsed(c, next.pub)) {
+    throw new Error(
+      pending.readyAt > 0n
+        ? "A recovery to this new key is already pending (sent from another wallet). Finalize it from that wallet, or start over with a new key. Nothing was signed."
+        : "This new key is already used on this vault. Start over with a new key. Nothing was signed.",
+    );
+  }
+  if (a.recoveryNextLeaf >= LEAVES) throw new Error("All 1,024 one-time keys of the recovery key are used.");
   const pop = await signKeyPop(next, accountId, OpType.StartRecovery, c.chainId, c.deployment.vault);
   const data = encodeAbiParameters([{ type: "address" }, { type: "bytes" }], [c.account, hex(next.pub)]);
   const until = await deadline(c);
+  // Every check of startRecovery runs before the recovery signature is verified, so a call
+  // with a placeholder signature must fail with BadSignature and nothing else. Anything else
+  // would also make the real call revert with its signature public and the leaf unspent.
+  // A bad proof of the new key also reverts with BadSignature, so the proof is checked here
+  // first, against the same digest the vault uses.
+  onStep("Checking the recovery…");
+  if (!lmsVerify(next.pub, keyPopMessage(next.pub, accountId, OpType.StartRecovery, c.chainId, c.deployment.vault), pop)) {
+    throw new Error("The new key's proof did not verify. Nothing was signed with the recovery key; try again.");
+  }
+  try {
+    await c.publicClient.simulateContract({
+      address: c.deployment.vault,
+      abi: vaultAbi,
+      functionName: "startRecovery",
+      args: [accountId, c.account, hex(next.pub), hex(pop), until, placeholderSig(a.recoveryNextLeaf)],
+      account: c.account,
+    });
+    throw new Error(NOT_CHECKED); // a placeholder cannot verify; treat as a broken RPC
+  } catch (e) {
+    const bad = e instanceof BaseError ? e.walk((x) => x instanceof ContractFunctionRevertedError) : null;
+    if (!(bad instanceof ContractFunctionRevertedError) || !bad.data?.errorName) {
+      throw e instanceof Error && e.message === NOT_CHECKED ? e : new Error(NOT_CHECKED);
+    }
+    if (bad.data.errorName !== "BadSignature") throw new Error(`This would fail: ${explain(e)} Nothing was signed.`);
+  }
   // Fixed gas limit, L1 part priced with a placeholder: the recovery signature reaches no
   // RPC before the wallet prompt (see execute and opGas.ts).
   const gas =
@@ -487,7 +660,7 @@ export async function startRecovery(
       c,
       encodeFunctionData({ abi: vaultAbi, functionName: "startRecovery", args: [accountId, c.account, hex(next.pub), hex(pop), until, placeholderSig()] }),
     ));
-  const sig = await withLeafLock(rec.keyId, async () => {
+  const { leaf, sig } = await withLeafLock(rec.keyId, async () => {
     // The recovery key has no rotation of its own: its whole tree is usable.
     const counter = (await readAccount(c, accountId)).recoveryNextLeaf;
     const leaf = nextSafeLeaf(rec.keyId, Math.max(a.recoveryNextLeaf, counter), { useReserve: true });
@@ -499,7 +672,7 @@ export async function startRecovery(
       );
     }
     onStep(`Signing with recovery one-time key #${leaf}…`);
-    return signOp(rec, {
+    const sig = await signOp(rec, {
       chainId: c.chainId,
       vault: c.deployment.vault,
       accountId,
@@ -509,6 +682,7 @@ export async function startRecovery(
       deadline: until,
       opData: fromHex(data),
     });
+    return { leaf, sig };
   });
   onStep("Confirm in your wallet…");
   try {
@@ -522,6 +696,16 @@ export async function startRecovery(
       chain: c.walletClient.chain,
     }));
   } catch (e) {
+    if (e instanceof MinedRevertError) {
+      // Mined but reverted: the recovery signature is public. If its leaf is still open on
+      // chain, only this device may sign the next recovery (it continues past that leaf).
+      const after = await readAccount(c, accountId).then((x) => x.recoveryNextLeaf, () => null);
+      const why = await revertCause(c, e.receipt, until, gas);
+      if (after !== null && after > leaf) throw new Error(`The recovery transaction reverted on chain (${why}). Nothing changed. Try again.`);
+      throw new Error(
+        `The recovery transaction reverted on chain (${why}). Its signature is public but recovery one-time key #${leaf} is not used up yet. Start the recovery again from this device (it continues past #${leaf}), not from another one. Nothing else changed.`,
+      );
+    }
     const now = await c.publicClient.getBlock({ blockTag: "latest" }).then((b) => b.timestamp, () => 0n);
     if (now > until) throw new Error(errorText("Expired"));
     throw e;

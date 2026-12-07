@@ -51,9 +51,11 @@ export const START_RECOVERY_GAS = 1_310_000; // largest sample 780,174
 
 /**
  * execute() without its op body (signature check, leaf bookkeeping, the self-call), worst
- * case plus margin. An op body that needs more than the table assumes (a withdrawal to a
- * contract with an expensive receive hook, say) gets this plus its own estimate, which is
- * made without any signature (eth_estimateGas of runOp from the vault address).
+ * case plus margin. An op body that needs more than the table assumes gets this plus its
+ * own estimate, which is made without any signature (eth_estimateGas of runOp from the
+ * vault address). The app signs nothing when that estimate fails, and it refuses contract
+ * recipients for withdrawals (session.ts): a body whose gas use the estimate cannot predict
+ * would revert execute() with OutOfGas after the signature was published.
  */
 export const EXECUTE_OVERHEAD_GAS = 600_000; // worst case 457,973
 
