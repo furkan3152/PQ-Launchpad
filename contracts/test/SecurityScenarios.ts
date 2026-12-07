@@ -17,7 +17,7 @@ import { network } from "hardhat";
 import { encodeFunctionData, getContractAddress, parseEther, toFunctionSelector, toHex, type Hex } from "viem";
 import { KeyPurpose, OpType, QWADDLE_SIG_LENGTH, opDigest, type LmsPrivateKey } from "@qwaddle/pq-signer";
 
-import { CHAIN_ID, DL, enc, key, keyPop, openPop, openPops, opError, pubHex, treasuryKey } from "../testkit/qwaddle.js";
+import { CHAIN_ID, DL, PROTOCOL_PAYOUT, enc, key, keyPop, openPop, openPops, opError, pubHex, treasuryKey } from "../testkit/qwaddle.js";
 
 const ACCOUNT_CAP = parseEther("5");
 const TVL_CAP = parseEther("100");
@@ -45,7 +45,7 @@ async function deployStack(conn: Conn, caps = { account: ACCOUNT_CAP, tvl: TVL_C
   const nonce = await publicClient.getTransactionCount({ address: deployer!.account.address });
   const predicted = getContractAddress({ from: deployer!.account.address, nonce: BigInt(nonce + 2) });
   const renderer = await viem.deployContract("QwaddleRenderer");
-  const factory = await viem.deployContract("QwaddleFactory", [predicted, renderer.address]);
+  const factory = await viem.deployContract("QwaddleFactory", [predicted, renderer.address, PROTOCOL_PAYOUT]);
   const vault = await viem.deployContract("QwaddleVault", [
     factory.address,
     100n,
@@ -309,6 +309,9 @@ describe("Security scenarios", () => {
       const buyer = await openAcct(env, 2, "sec-victim");
       const col = await createCollection(env, creator, parseEther("1"));
       await col.write.mint([1n, buyer.id], { value: parseEther("1"), account: buyer.w.account });
+      // Mint revenue no longer reaches account 1 (direct payouts); give it a balance to attack.
+      assert.equal((await env.vault.read.getAccount([1n])).balance, 0n);
+      await env.vault.write.depositETH([1n], { value: parseEther("1"), account: buyer.w.account });
       const treasury = await env.vault.read.getAccount([1n]);
       assert.equal(treasury.nextLeaf, 0);
       assert.ok(treasury.balance > 0n);

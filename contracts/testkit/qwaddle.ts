@@ -121,6 +121,9 @@ export const PRIMARY_FEE_BPS = 250n;
 export const ACCOUNT_CAP = 10n ** 18n * 50n;
 export const TVL_CAP = 10n ** 18n * 1000n;
 
+/** Protocol payout wallet used by test deployments: an address with no code and no gas use, so balances are exact. */
+export const PROTOCOL_PAYOUT = "0x000000000000000000000000000000000000Fee5" as const;
+
 export const ARB_SYS = "0x0000000000000000000000000000000000000064";
 
 /**
@@ -139,7 +142,7 @@ export async function installArbSys(conn: Awaited<ReturnType<typeof network.crea
  * ArbSys is installed unless `arbSys: false` (then collections use the dev-chain fallback).
  */
 export async function deploy(
-  opts: { launchesOpen?: boolean; accountCap?: bigint; tvlCap?: bigint; arbSys?: boolean } = {},
+  opts: { launchesOpen?: boolean; accountCap?: bigint; tvlCap?: bigint; arbSys?: boolean; protocolPayout?: Hex } = {},
 ) {
   const conn = await network.create();
   const { viem } = conn;
@@ -155,7 +158,7 @@ export async function deploy(
 /** Deploys renderer, factory and vault on an existing connection (the treasury key is derived per vault). */
 export async function deployStack(
   conn: Awaited<ReturnType<typeof network.create>>,
-  opts: { accountCap?: bigint; tvlCap?: bigint; recoveryDelay?: bigint } = {},
+  opts: { accountCap?: bigint; tvlCap?: bigint; recoveryDelay?: bigint; protocolPayout?: Hex } = {},
 ) {
   const { viem } = conn;
   const publicClient = await viem.getPublicClient();
@@ -163,7 +166,7 @@ export async function deployStack(
   const nonce = await publicClient.getTransactionCount({ address: deployer.account.address });
   const predicted = getContractAddress({ from: deployer.account.address, nonce: BigInt(nonce + 2) });
   const renderer = await viem.deployContract("QwaddleRenderer");
-  const factory = await viem.deployContract("QwaddleFactory", [predicted, renderer.address]);
+  const factory = await viem.deployContract("QwaddleFactory", [predicted, renderer.address, opts.protocolPayout ?? PROTOCOL_PAYOUT]);
   const vault = await viem.deployContract("QwaddleVault", [
     factory.address,
     MARKET_FEE_BPS,

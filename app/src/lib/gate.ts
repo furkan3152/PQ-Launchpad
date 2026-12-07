@@ -6,7 +6,7 @@
  */
 import { isAddress, parseEventLogs, zeroAddress, type Address, type Hex, type Log } from "viem";
 import { factoryAbi } from "../abi.generated";
-import { logsUpToHead, type Chain, type Reader } from "./chain";
+import { scanLogs, type Chain, type Reader } from "./chain";
 
 const lc = (a: string) => a.toLowerCase();
 
@@ -42,7 +42,6 @@ interface EventStore {
 }
 const stores = new Map<string, EventStore>();
 const locks = new Map<string, Promise<Log[]>>();
-const CHUNK = 20_000n;
 
 /** All factory logs since deployment, fetched incrementally and kept in memory. */
 export function factoryLogs(r: Reader): Promise<Log[]> {
@@ -54,15 +53,8 @@ export function factoryLogs(r: Reader): Promise<Log[]> {
 
 async function fetchLogs(r: Reader, key: string): Promise<Log[]> {
   const store = stores.get(key) ?? { to: BigInt(r.deployment.deployBlock) - 1n, logs: [] };
-  const head = await r.publicClient.getBlockNumber({ cacheTime: 0 });
-  for (let from = store.to + 1n; from <= head; from += CHUNK) {
-    const to = from + CHUNK - 1n > head ? head : from + CHUNK - 1n;
-    const logs = await logsUpToHead(() => r.publicClient.getLogs({ address: r.deployment.factory, fromBlock: from, toBlock: to }));
-    store.logs.push(...logs);
-    store.to = to;
-  }
   stores.set(key, store);
-  return store.logs;
+  return scanLogs(r, r.deployment.factory, store);
 }
 
 // --------------------------------------------------------------- reads
@@ -121,8 +113,9 @@ export async function readGate(r: Reader, account?: Address | null): Promise<Gat
 const official = new Map<string, Promise<boolean>>();
 
 /**
- * True for house collections: created by the admin for the house account (#1, the
- * treasury), so their primary revenue goes to the treasury. Cached: it never changes.
+ * True for house collections: created by the admin for the house account (#1). Their
+ * revenue is not kept in the vault; it goes straight to the collection's payout wallet
+ * (the owner's wallet for Genesis). Cached: it never changes.
  */
 export function isOfficial(r: Reader, collection: Address): Promise<boolean> {
   const key = `${r.chainId}:${lc(collection)}`;
@@ -137,7 +130,16 @@ export function isOfficial(r: Reader, collection: Address): Promise<boolean> {
 
 // --------------------------------------------------------------- admin txs
 
-async function send(c: Chain, functionName: "setCreatorAllowed" | "openLaunches" | "transferAdmin" | "acceptAdmin", args: readonly unknown[], onStep?: (s: string) => void) {
+type AdminFn =
+  | "setCreatorAllowed"
+  | "openLaunches"
+  | "transferAdmin"
+  | "acceptAdmin"
+  | "proposeProtocolPayout"
+  | "cancelProtocolPayout"
+  | "executeProtocolPayout";
+
+async function send(c: Chain, functionName: AdminFn, args: readonly unknown[], onStep?: (s: string) => void) {
   onStep?.("Confirm in your wallet…");
   const hash = await c.walletClient.writeContract({
     address: c.deployment.factory,
@@ -176,4 +178,50 @@ export function transferAdmin(c: Chain, to: Address, onStep?: (s: string) => voi
 /** Pending admin only. */
 export function acceptAdmin(c: Chain, onStep?: (s: string) => void) {
   return send(c, "acceptAdmin", [], onStep);
+}
+
+// --------------------------------------------------------------- protocol payout
+
+export interface ProtocolPayout {
+  /** Wallet that receives the primary fee and the market fee, sent directly in each mint and sale. */
+  address: Address;
+  /** Change waiting out the timelock (readyAt in unix seconds), or null. */
+  pending: { address: Address; readyAt: number } | null;
+  /** Timelock length in seconds. */
+  delay: number;
+}
+
+/** Null on deployments from before direct payouts (the reads revert). */
+export async function readProtocolPayout(r: Reader): Promise<ProtocolPayout | null> {
+  const f = { address: r.deployment.factory, abi: factoryAbi } as const;
+  try {
+    const [address, pending, readyAt, delay] = await Promise.all([
+      r.publicClient.readContract({ ...f, functionName: "protocolPayout" }),
+      r.publicClient.readContract({ ...f, functionName: "pendingProtocolPayout" }),
+      r.publicClient.readContract({ ...f, functionName: "protocolPayoutReadyAt" }),
+      r.publicClient.readContract({ ...f, functionName: "PAYOUT_DELAY" }),
+    ]);
+    return {
+      address,
+      pending: pending === zeroAddress ? null : { address: pending, readyAt: Number(readyAt) },
+      delay: Number(delay),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Admin only. Starts the timelock; a new proposal replaces a pending one and restarts it. */
+export function proposeProtocolPayout(c: Chain, to: Address, onStep?: (s: string) => void) {
+  return send(c, "proposeProtocolPayout", [checkAddress(to)], onStep);
+}
+
+/** Admin only. */
+export function cancelProtocolPayout(c: Chain, onStep?: (s: string) => void) {
+  return send(c, "cancelProtocolPayout", [], onStep);
+}
+
+/** Admin only, once the timelock has passed. */
+export function executeProtocolPayout(c: Chain, onStep?: (s: string) => void) {
+  return send(c, "executeProtocolPayout", [], onStep);
 }

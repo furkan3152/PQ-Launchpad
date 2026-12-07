@@ -178,7 +178,7 @@ function StudioGate({ gate }: { gate: GateState }) {
             </h1>
             <p className="sg-lead">
               {open
-                ? "Any wallet can launch a collection now. Connect the wallet that will run it: mint revenue and royalties are paid into its PQ vault account."
+                ? "Any wallet can launch a collection now. Connect the wallet that will run it: mint revenue and royalties are sent straight to that wallet, never held in the vault."
                 : "We're minting our own collection before anyone else launches, so the marketplace, the vault and the fees are proven with real use."}
             </p>
 
@@ -743,7 +743,11 @@ function DetailsStep({ draft, setDraft, next }: { draft: Draft; setDraft: (d: Dr
               {(id, d) => <Input id={id} aria-describedby={d} type="datetime-local" value={f.end} onChange={set("end")} disabled={locked} invalid={!!endErr} />}
             </Field>
           </div>
-          <Callout icon="info">Collections cannot be changed after launch: no owner, no upgrades. Mint revenue and royalties are paid into your PQ vault account.</Callout>
+          <Callout icon="info">
+            Collections cannot be changed after launch: no owner, no upgrades. Mint revenue (minus the primary fee) and
+            royalties are sent straight to this wallet in each mint and sale, never held in the vault. Your PQ account's cosigner can point
+            them to another wallet later. Use a normal wallet: one that refuses ETH stops your own mint.
+          </Callout>
         </div>
         <div className="panel-f st-foot">
           <Button variant="primary" iconRight="right" onClick={next}>

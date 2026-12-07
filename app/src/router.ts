@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-/** Tiny hash router: #/, #/c/<address>, #/c/<address>/<tokenId>, #/create, #/me (alias #/vault), #/me/<tab>, #/admin, #/admin/treasury-keys. */
+/** Tiny hash router: #/, #/c/<address>, #/c/<address>/<tokenId>, #/create, #/me (alias #/vault), #/me/<tab>, #/admin, #/admin/treasury-keys, #/treasury, #/docs, #/docs/<section>. */
 export type Route =
   | { page: "explore" }
   | { page: "collection"; address: `0x${string}`; tab: "items" | "activity" }
@@ -8,7 +8,9 @@ export type Route =
   | { page: "create" }
   | { page: "me"; tab: string }
   | { page: "admin" }
-  | { page: "treasury-keys" };
+  | { page: "treasury-keys" }
+  | { page: "treasury" }
+  | { page: "docs"; section?: string };
 
 export function parse(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
@@ -21,6 +23,8 @@ export function parse(hash: string): Route {
   if (parts[0] === "me" || parts[0] === "vault") return { page: "me", tab: parts[1] ?? "collected" };
   if (parts[0] === "admin" && parts[1] === "treasury-keys") return { page: "treasury-keys" };
   if (parts[0] === "admin") return { page: "admin" };
+  if (parts[0] === "treasury") return { page: "treasury" };
+  if (parts[0] === "docs") return parts[1] ? { page: "docs", section: decodeURIComponent(parts[1]) } : { page: "docs" };
   return { page: "explore" };
 }
 

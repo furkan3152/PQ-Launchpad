@@ -56,12 +56,12 @@ Taslak tarayıcıda otomatik kaydedilir; JSON olarak dışa/içe aktarılabilir.
 - `seal()` sonrası hiçbir şey değişemez; mint ancak mühürden sonra açılır.
 - Her token'ın tohumu mint anında sabitlenir; trait'ler ağırlıklı olarak bu tohumdan seçilir.
 - `tokenURI` ve `imageOf` görseli zincirde SVG olarak üretir (`QwaddleRenderer`). En kötü durum (16 tamamen gürültülü katman, 255 renk) yaklaşık 5,5 milyon gaz tutar; bu bir view çağrısı ve RPC sınırlarının çok altında.
-- Mint edilen NFT doğrudan alıcının PQ hesabına yazılır. Mint geliri (platform payı düşüldükten sonra) yaratıcının PQ hesabına gider.
+- Mint edilen NFT doğrudan alıcının PQ hesabına yazılır. Mint geliri kasada tutulmaz (kontratlar denetlenmedi): platform payı (%2,5) protokol cüzdanına, kalanı koleksiyonun ödeme cüzdanına (varsayılan: yaratıcının cüzdanı, Genesis için sahibin cüzdanı) aynı işlemde doğrudan gider.
 
 ## Marketplace
 
 - İlan, iptal, transfer ve unvault PQ imzalı; satın alma tek işlem.
-- Satış: platform ücreti (varsayılan %1), koleksiyonun royalty'si ve kalan tutar satıcının PQ bakiyesine yazılır.
+- Satış: platform ücreti (varsayılan %1) protokol cüzdanına, royalty koleksiyonun ödeme cüzdanına aynı işlemde doğrudan gider; kalan tutar satıcının PQ bakiyesine yazılır. Ödeme cüzdanı ETH'yi reddederse o pay satıcıya yazılır, satış engellenemez.
 - Activity akışı kasanın olaylarından okunur: mint, ilan, satış, transfer, unvault.
 - Kasadan çıkan NFT normal bir ERC-721 olur ve `everLeft` işareti kalıcıdır. Arayüz, hiç kasadan çıkmamış token'larda "PQ-only history" rozetini gösterir.
 
@@ -75,7 +75,8 @@ Taslak tarayıcıda otomatik kaydedilir; JSON olarak dışa/içe aktarılabilir.
 
 | Bileşen | Durum |
 |---|---|
-| Kasadaki NFT'ler, PQ bakiyeler (satış, mint geliri, royalty) | PQ (beta'da PQ **ve** cüzdan) |
+| Kasadaki NFT'ler, PQ bakiyeler (yatırılan ETH, satıcı payı) | PQ (beta'da PQ **ve** cüzdan) |
+| Mint geliri, royalty, platform ücretleri (kasada tutulmaz, normal cüzdanlara gider) | Klasik |
 | Anahtar döndürme, kurtarma | PQ |
 | Zincir üstündeki sanat ve metadata (trait modu) | Değiştirilemez, kimsenin anahtarı yok |
 | Kullanıcının normal cüzdanı, kasaya giren ödemeler | Klasik |
@@ -88,8 +89,8 @@ Bu yüzden iletişimde "quantum-proof", "tamamen kuantuma dayanıklı", "ilk", "
 ## Güvenlik ve bilinen sınırlar
 
 - Kod **denetlenmedi**. Mainnet öncesinde bağımsız denetim gerekiyor.
-- Beta tavanları: hesap başına 5 ETH, toplam 100 ETH (kurulumda değiştirilebilir, sonra sabit). Tavanlar yalnızca ETH yatırmaya uygulanır; satış ve mint gelirleri tavana takılmaz, böylece biri TVL'yi doldurarak satışları durduramaz.
-- Fabrika admini bir ECDSA cüzdandır; kuantum saldırgan bu rolü ele geçirip launch kapısını açabilir. Fonlara dokunamaz ve "resmi" işaretini yalnızca hazine hesabına ödeme yapan koleksiyonlara verebilir.
+- Beta tavanları: hesap başına 5 ETH, toplam 100 ETH (kurulumda değiştirilebilir, sonra sabit). Tavanlar yalnızca ETH yatırmaya uygulanır; satıcı payları tavana takılmaz, böylece biri TVL'yi doldurarak satışları durduramaz.
+- Fabrika admini bir ECDSA cüzdandır; kuantum saldırgan bu rolü ele geçirip launch kapısını açabilir. Kasadaki fonlara dokunamaz; protokol ödeme cüzdanını yalnızca 48 saatlik açık zaman kilidiyle değiştirebilir; "resmi" işaretini yalnızca hesap #1 adına (o hesabın cosigner'ı olarak) oluşturduğu koleksiyonlara verebilir.
 - **Trait seçimi:** commit-reveal kullanılıyor. Mint bir taahhüt kaydeder; trait'ler mint'ten sonraki bloğun hash'iyle belirlenir, yani mint eden işlem kendi çekilişini göremez ve buna göre geri dönemez. Blok hash'ini zincirin sequencer'ı üretir; sequencer'ın hash'i öğütmeyeceğine güvenilir.
 - Anahtar dosyası tarayıcıda. Yedek indirilmeli; kurtarma kodu kaybolursa ve cüzdan da kaybolursa hesap kurtarılamaz.
 - Barındırılan metadata modundaki görseller yalnızca `ipfs://`, `https://` ve `data:image` olarak gösterilir; script çalıştırılmaz.

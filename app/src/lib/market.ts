@@ -5,7 +5,7 @@
  */
 import { BaseError, ContractFunctionRevertedError, parseEventLogs, toFunctionSelector, type Address, type Log } from "viem";
 import { collectionAbi, factoryAbi, vaultAbi } from "../abi.generated";
-import { logsUpToHead, type Reader } from "./chain";
+import { logsUpToHead, scanLogs, type Reader } from "./chain";
 import { isOfficial } from "./gate";
 
 /** Runs `fn` over `items` with at most `n` calls in flight. */
@@ -55,6 +55,11 @@ export interface Collection {
   sealed: boolean;
   /** Created by the factory admin (house collection). Fixed at creation. */
   official: boolean;
+  /**
+   * Wallet that receives mint proceeds (minus the primary fee) and royalties, sent directly
+   * in each mint and sale (QwaddleVault.collectionPayout). Null on older deployments.
+   */
+  payout: Address | null;
 }
 
 type ColFn =
@@ -76,7 +81,7 @@ type ColFn =
 export async function readCollection(r: Reader, address: Address): Promise<Collection> {
   const read = <T>(functionName: ColFn) =>
     r.publicClient.readContract({ address, abi: collectionAbi, functionName } as never) as Promise<T>;
-  const [name, symbol, description, price, maxSupply, totalMinted, maxPerWallet, royaltyBps, creatorAccountId, creator, startTime, endTime, onchainTraits, sealed, official] =
+  const [name, symbol, description, price, maxSupply, totalMinted, maxPerWallet, royaltyBps, creatorAccountId, creator, startTime, endTime, onchainTraits, sealed, official, payout] =
     await Promise.all([
       read<string>("name"),
       read<string>("symbol"),
@@ -93,6 +98,9 @@ export async function readCollection(r: Reader, address: Address): Promise<Colle
       read<boolean>("onchainTraits"),
       read<boolean>("sealed_"),
       isOfficial(r, address).catch(() => false),
+      (r.publicClient.readContract({ address: r.deployment.vault, abi: vaultAbi, functionName: "collectionPayout", args: [address] }) as Promise<Address>).catch(
+        () => null,
+      ),
     ]);
   return {
     address,
@@ -111,6 +119,7 @@ export async function readCollection(r: Reader, address: Address): Promise<Colle
     onchainTraits,
     sealed,
     official,
+    payout,
   };
 }
 
@@ -294,7 +303,8 @@ export function collectionImage(r: Reader, col: Collection): Promise<string | nu
 export type Activity =
   | { kind: "mint"; block: bigint; tx: string; account: bigint; collection: Address; first: bigint; quantity: bigint }
   | { kind: "list"; block: bigint; tx: string; listingId: bigint; account: bigint; collection: Address; tokenId: bigint; price: bigint }
-  | { kind: "sale"; block: bigint; tx: string; listingId: bigint; account: bigint; seller: bigint; collection: Address; tokenId: bigint; price: bigint }
+  /** `account` is the buyer account; `buyer` is the wallet that sent the purchase (anyone can buy into any account). */
+  | { kind: "sale"; block: bigint; tx: string; listingId: bigint; account: bigint; buyer: Address; seller: bigint; collection: Address; tokenId: bigint; price: bigint }
   | { kind: "transfer"; block: bigint; tx: string; from: bigint; account: bigint; collection: Address; tokenId: bigint }
   | { kind: "unvault"; block: bigint; tx: string; account: bigint; collection: Address; tokenId: bigint; to: Address }
   /** A listing closed by its seller (OP_CANCEL). Closures caused by a sale, send or unvault are folded into those rows. */
@@ -321,15 +331,8 @@ export function vaultLogs(r: Reader): Promise<Log[]> {
 
 async function fetchLogs(r: Reader, key: string): Promise<Log[]> {
   const store = stores.get(key) ?? { to: BigInt(r.deployment.deployBlock) - 1n, logs: [] };
-  const head = await r.publicClient.getBlockNumber({ cacheTime: 0 });
-  for (let from = store.to + 1n; from <= head; from += CHUNK) {
-    const to = from + CHUNK - 1n > head ? head : from + CHUNK - 1n;
-    const logs = await logsUpToHead(() => r.publicClient.getLogs({ address: r.deployment.vault, fromBlock: from, toBlock: to }));
-    store.logs.push(...logs);
-    store.to = to;
-  }
   stores.set(key, store);
-  return store.logs;
+  return scanLogs(r, r.deployment.vault, store);
 }
 
 export async function activity(r: Reader): Promise<Activity[]> {
@@ -349,7 +352,7 @@ export async function activity(r: Reader): Promise<Activity[]> {
       case "Sold": {
         const li = listings.get(l.args.listingId);
         if (li) {
-          out.push({ kind: "sale", ...base, listingId: l.args.listingId, account: l.args.buyerAccount, seller: li.seller, collection: li.collection, tokenId: li.tokenId, price: l.args.price });
+          out.push({ kind: "sale", ...base, listingId: l.args.listingId, account: l.args.buyerAccount, buyer: l.args.buyer, seller: li.seller, collection: li.collection, tokenId: li.tokenId, price: l.args.price });
         }
         break;
       }

@@ -13,7 +13,7 @@ import { Menu, Sheet, type MenuItem } from "./Overlay";
 import { Qelvin } from "./Qelvin";
 import { colLink, eth, itemLink, short, useLoad } from "./core";
 
-type NavId = "explore" | "create" | "vault" | "admin";
+type NavId = "explore" | "create" | "vault" | "docs" | "admin";
 
 function activeNav(route: Route): NavId | null {
   switch (route.page) {
@@ -25,6 +25,8 @@ function activeNav(route: Route): NavId | null {
       return "create";
     case "me":
       return "vault";
+    case "docs":
+      return "docs";
     case "admin":
     case "treasury-keys":
       return "admin";
@@ -228,6 +230,7 @@ async function switchWallet() {
 function accountItems(isAdmin: boolean, disconnect: () => void): (MenuItem | "sep")[] {
   return [
     { label: "Vault", icon: "vault", href: "/me" },
+    { label: "Docs", icon: "info", href: "/docs" },
     ...(isAdmin ? [{ label: "Admin", icon: "settings" as const, href: "/admin" }] : []),
     "sep",
     { label: "Switch wallet", icon: "swap", onSelect: () => void switchWallet() },
@@ -310,6 +313,9 @@ export function Header({ route, query, setQuery }: { route: Route; query: string
           </a>
           <a href="#/me" aria-current={cur("vault")}>
             Vault
+          </a>
+          <a href="#/docs" aria-current={cur("docs")}>
+            Docs
           </a>
           {(gate?.isAdmin || gate?.isPendingAdmin) && (
             <a href="#/admin" className="admin-link" aria-current={cur("admin")}>
@@ -467,13 +473,15 @@ export function Footer() {
         </span>
         <span>Pixel penguins, held in a hash-based signature vault. {networkLabel()}.</span>
         <span className="beta">{IS_TESTNET_OR_DEV ? "Unaudited beta: use test funds only." : "Unaudited beta: only use amounts you can afford to lose."}</span>
-        {contracts && (
-          <span className="ftr-links">
+        <span className="ftr-links">
+          <a href="#/docs">Docs</a>
+          <a href="#/treasury">Treasury</a>
+          {contracts && (
             <a href={contracts} target="_blank" rel="noreferrer noopener">
               Contracts
             </a>
-          </span>
-        )}
+          )}
+        </span>
       </div>
     </footer>
   );

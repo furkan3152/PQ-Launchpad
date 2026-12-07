@@ -265,5 +265,8 @@ export function useGateActions() {
     cancelAdminTransfer: () =>
       run("Cancel admin proposal", (step) => gateTx.transferAdmin(need(), "0x0000000000000000000000000000000000000000", step)),
     acceptAdmin: () => run("Accept admin role", (step) => gateTx.acceptAdmin(need(), step)),
+    proposeProtocolPayout: (to: Address) => run("Propose fee wallet", (step) => gateTx.proposeProtocolPayout(need(), to, step)),
+    cancelProtocolPayout: () => run("Cancel fee wallet change", (step) => gateTx.cancelProtocolPayout(need(), step)),
+    executeProtocolPayout: () => run("Apply fee wallet change", (step) => gateTx.executeProtocolPayout(need(), step)),
   };
 }

@@ -10,6 +10,7 @@ import {
   type Address,
   type EIP1193Provider,
   type Hex,
+  type Log,
   type PublicClient,
   type WalletClient,
 } from "viem";
@@ -160,6 +161,51 @@ export async function logsUpToHead<T>(query: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Errors a provider gives when one getLogs answer would be too large (not rate limits). */
+const TOO_MANY = /too many|more than \d+|response size|too large|exceed(s|ed)? (the )?(max|limit)|limit exceeded|block range/i;
+
+/**
+ * getLogs for one contract over [from, to]. When the provider refuses the answer as too large,
+ * the range is halved and each half is fetched on its own, down to single blocks.
+ */
+export async function getLogsSplit(r: Reader, address: Address, from: bigint, to: bigint): Promise<Log[]> {
+  try {
+    return await logsUpToHead(() => r.publicClient.getLogs({ address, fromBlock: from, toBlock: to }));
+  } catch (e) {
+    const text = `${(e as { details?: string }).details ?? ""} ${(e as Error).message ?? ""}`;
+    if (to <= from || /rate/i.test(text) || !TOO_MANY.test(text)) throw e;
+    const mid = from + (to - from) / 2n;
+    return [...(await getLogsSplit(r, address, from, mid)), ...(await getLogsSplit(r, address, mid + 1n, to))];
+  }
+}
+
+export interface LogStore {
+  /** Last block kept in `logs`; never closer to head than LOG_CONFIRMATIONS. */
+  to: bigint;
+  logs: Log[];
+}
+const LOG_CHUNK = 20_000n;
+/** Blocks near head are fetched fresh on every scan and not cached, so a reorg there is picked up. */
+export const LOG_CONFIRMATIONS = 12n;
+
+/**
+ * Every log of `address` from the store's block to head. Ranges up to head minus
+ * LOG_CONFIRMATIONS are appended to the store (scanned once per session); the last few
+ * blocks are read again on every call and returned without being cached.
+ */
+export async function scanLogs(r: Reader, address: Address, store: LogStore): Promise<Log[]> {
+  const head = await r.publicClient.getBlockNumber({ cacheTime: 0 });
+  const safe = head > LOG_CONFIRMATIONS ? head - LOG_CONFIRMATIONS : 0n;
+  for (let from = store.to + 1n; from <= safe; from += LOG_CHUNK) {
+    const to = from + LOG_CHUNK - 1n > safe ? safe : from + LOG_CHUNK - 1n;
+    store.logs.push(...(await getLogsSplit(r, address, from, to)));
+    store.to = to;
+  }
+  if (store.to >= head) return store.logs;
+  const tail = await getLogsSplit(r, address, store.to + 1n, head);
+  return tail.length ? [...store.logs, ...tail] : store.logs;
+}
+
 export async function connect(): Promise<Chain> {
   const eth = window.ethereum;
   if (!eth) throw new Error("No browser wallet found. Install an EVM wallet to continue.");
@@ -257,7 +303,7 @@ const ERROR_TEXT: Record<string, string> = {
   OutOfGas: "The transaction ran out of gas. Nothing changed; try again.",
   UnknownOp: "The vault does not know this operation.",
   ZeroAddress: "The address cannot be the zero address.",
-  TransferFailed: "The ETH transfer to that address failed.",
+  TransferFailed: "The ETH transfer failed. If this was a mint, the collection's payout wallet refuses ETH; its creator has to set a normal wallet.",
   BadPublicKey: "The public key is not a valid Qwaddle LMS key.",
   OnlyVault: "Only the vault can run this step.",
   NotRevealed: "The traits are not revealed yet. They appear once the reveal is stored on chain.",
@@ -274,6 +320,7 @@ const ERROR_TEXT: Record<string, string> = {
   BadLayer: "A trait layer is not a valid 32x32 image for this palette.",
   BadQuantity: "Mint between 1 and 20 at a time.",
   BadConfig: "The collection settings are not valid.",
+  NotReady: "No fee wallet change is pending, or its waiting time has not passed yet.",
   NotAdmin: "Only the launchpad admin can do this.",
   LaunchesClosed: "The launchpad is not open yet. Only the admin and allowlisted creators can launch.",
   AlreadyOpen: "The launchpad is already open to everyone.",

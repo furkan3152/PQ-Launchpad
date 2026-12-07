@@ -303,6 +303,14 @@ function Identity({ col, state }: { col: Collection; state: ReturnType<typeof mi
         <span>{col.onchainTraits ? "Fully on-chain art" : "Hosted metadata"}</span>
         <span className="dot" aria-hidden>·</span>
         <CopyAddress address={col.address} label="Copy contract address" />
+        {col.official && (
+          <>
+            <span className="dot" aria-hidden>·</span>
+            <a className="cp-treasury" href="#/treasury">
+              Treasury
+            </a>
+          </>
+        )}
       </div>
       {col.description && (
         <p ref={desc} className={`cp-desc ${more ? "" : "clamp"}`}>

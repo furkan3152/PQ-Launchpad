@@ -25,7 +25,7 @@ import {
   treasuryHandoffDigest,
   verifyTreasuryHandoff,
 } from "@qwaddle/pq-signer";
-import { installArbSys, opError } from "../testkit/qwaddle.js";
+import { PROTOCOL_PAYOUT, installArbSys, opError } from "../testkit/qwaddle.js";
 import {
   HANDOFF_KIND,
   HANDOFF_RESUME_MARGIN,
@@ -88,7 +88,7 @@ type Env = Awaited<ReturnType<typeof setup>>;
 /** Deploy steps of scripts/deploy.ts: renderer, factory, vault (deployer = cosigner of account 1), Genesis. */
 async function deployLikeScript(e: Env) {
   const renderer = await e.viem.deployContract("QwaddleRenderer");
-  const factory = await e.viem.deployContract("QwaddleFactory", [e.predicted, renderer.address]);
+  const factory = await e.viem.deployContract("QwaddleFactory", [e.predicted, renderer.address, PROTOCOL_PAYOUT]);
   const vault = await e.viem.deployContract("QwaddleVault", [
     factory.address,
     100n,
@@ -127,6 +127,8 @@ async function deployLikeScript(e: Env) {
   ]);
   const [gAddr] = await factory.read.collections([0n, 1n]);
   const col = await e.viem.getContractAt("QwaddleCollection", gAddr!);
+  // Genesis revenue goes to the owner's wallet (PROTOCOL_PAYOUT), set while the deployer is still cosigner.
+  await vault.write.setCollectionPayout([gAddr!, PROTOCOL_PAYOUT]);
   await col.write.setPalette([("0x" + genesis.palette.map((h) => h.slice(1)).join("")) as Hex]);
   for (const [c, cat] of genesis.categories.entries()) {
     await col.write.addCategory([cat.name]);
@@ -171,6 +173,7 @@ describe("Treasury hand-off", () => {
     assert.equal(await factory.read.isOfficial([col.address]), true);
     assert.equal(await col.read.sealed_(), true);
     assert.equal(await col.read.creatorAccountId(), 1n);
+    assert.equal(getAddress(await vault.read.collectionPayout([col.address])), getAddress(PROTOCOL_PAYOUT));
 
     // Deployer sends the hand-off (same function as deploy.ts).
     const logs: string[] = [];
@@ -187,7 +190,12 @@ describe("Treasury hand-off", () => {
     assert.equal(getAddress(await vault.read.cosignerOf([1n])), getAddress(e.owner.account.address));
     assert.equal(await vault.read.pendingCosigner([1n]), "0x0000000000000000000000000000000000000000");
 
-    // Treasury funds (deposited here; mint revenue lands the same way).
+    // After the hand-off only the owner's wallet can change where Genesis revenue goes.
+    await assert.rejects(vault.write.setCollectionPayout([col.address, e.deployer.account.address], { account: e.deployer.account }), /NotCosigner/);
+    await vault.write.setCollectionPayout([col.address, e.owner.account.address], { account: e.owner.account });
+    assert.equal(getAddress(await vault.read.collectionPayout([col.address])), getAddress(e.owner.account.address));
+
+    // Account 1 receives no revenue any more; it can still hold ETH deposited to it.
     await vault.write.depositETH([1n], { value: parseEther("1"), account: e.stranger.account });
 
     // The deployer can no longer do anything for account 1.

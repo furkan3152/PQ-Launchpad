@@ -719,7 +719,12 @@ function MyActivity({ data }: { data: VaultData }) {
 
 // --------------------------------------------------------------- wallet
 
-const CREDIT: Record<number, string> = { 1: "Sale proceeds", 2: "Royalty", 3: "Market fee", 4: "Mint revenue" };
+/**
+ * Credited reasons. Current vaults credit only 1 (sale) and 5 (a fee or royalty whose payout
+ * wallet refused it, given to the seller instead); 2-4 appear on deployments from before
+ * direct payouts, when revenue was credited inside the vault.
+ */
+const CREDIT: Record<number, string> = { 1: "Sale proceeds", 2: "Royalty", 3: "Market fee", 4: "Mint revenue", 5: "Sale proceeds (refused payout)" };
 
 interface Flow {
   kind: "deposit" | "withdraw" | "credit";
@@ -746,7 +751,7 @@ async function balanceFlows(r: NonNullable<ReturnType<typeof useApp>["reader"]>,
     } else if (l.eventName === "Credited" && l.args.accountId === id) {
       const reason = Number(l.args.reason);
       flows.push({ kind: "credit", label: CREDIT[reason] ?? "Credit", amount: l.args.amount, ...base });
-      if (reason === 1) totals.sales += l.args.amount;
+      if (reason === 1 || reason === 5) totals.sales += l.args.amount;
       else if (reason === 2) totals.royalties += l.args.amount;
       else if (reason === 3) totals.fees += l.args.amount;
       else if (reason === 4) totals.mints += l.args.amount;
@@ -794,15 +799,18 @@ function Wallet() {
                 <Skeleton w={160} h={34} />
               )}
             </div>
-            <p className="small muted">Held by the vault for PQ #{s.accountId.toString()}. Sale proceeds, royalties and mint revenue land here.</p>
+            <p className="small muted">
+              Held by the vault for PQ #{s.accountId.toString()}: your deposits and marketplace sale proceeds. Mint revenue and royalties of
+              collections you launch are not kept here; they are sent straight to the collection's payout wallet.
+            </p>
           </div>
           <div className="panel-b vw-totals">
             {flows ? (
               <KeyValues
                 rows={[
                   { k: "Sale proceeds", v: `${eth(flows.totals.sales, 6)} ETH` },
-                  { k: "Royalties", v: `${eth(flows.totals.royalties, 6)} ETH` },
-                  { k: "Mint revenue", v: `${eth(flows.totals.mints, 6)} ETH` },
+                  ...(flows.totals.royalties > 0n ? [{ k: "Royalties", v: `${eth(flows.totals.royalties, 6)} ETH` }] : []),
+                  ...(flows.totals.mints > 0n ? [{ k: "Mint revenue", v: `${eth(flows.totals.mints, 6)} ETH` }] : []),
                   ...(flows.totals.fees > 0n ? [{ k: "Market fees", v: `${eth(flows.totals.fees, 6)} ETH` }] : []),
                   { k: "Deposited", v: `${eth(flows.totals.deposited, 6)} ETH` },
                   { k: "Withdrawn", v: `${flows.totals.withdrawn > 0n ? "−" : ""}${eth(flows.totals.withdrawn, 6)} ETH` },

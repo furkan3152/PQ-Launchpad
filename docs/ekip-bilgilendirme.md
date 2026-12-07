@@ -25,7 +25,7 @@
 
 ### 1.1 Qwaddle nedir?
 
-Qwaddle, Robinhood Chain (Arbitrum Orbit tabanlı bir EVM ağı) üzerinde çalışan bir **NFT launchpad'i ve buna bağlı bir marketplace'tir**. Creator'lar birkaç tıkla kendi NFT koleksiyonlarını yayınlar; koleksiyoncular bu NFT'leri mint eder, alır, satar. Arayüz piksel sanat tarzındadır, ama asıl fark arka plandadır: mint edilen her NFT ve kasa içindeki satışlardan gelen gelirler, **kuantum sonrası (post-quantum, PQ) bir imzayla korunan bir kasada (vault)** tutulur.
+Qwaddle, Robinhood Chain (Arbitrum Orbit tabanlı bir EVM ağı) üzerinde çalışan bir **NFT launchpad'i ve buna bağlı bir marketplace'tir**. Creator'lar birkaç tıkla kendi NFT koleksiyonlarını yayınlar; koleksiyoncular bu NFT'leri mint eder, alır, satar. Arayüz piksel sanat tarzındadır, ama asıl fark arka plandadır: mint edilen her NFT ve kasa içindeki satışlarda satıcıya düşen paylar, **kuantum sonrası (post-quantum, PQ) bir imzayla korunan bir kasada (vault)** tutulur.
 
 Pratikte şöyle çalışır: Her kullanıcı bir kez bir **PQ hesap** açar. Bu hesap, tek ve değiştirilemez bir akıllı kontrat olan `QwaddleVault` içinde yaşar. Hesaptaki NFT'ler ve ETH bakiyesi ancak **NIST SP 800-208'de tanımlı LMS (hash tabanlı) imza** ile hareket ettirilebilir. Beta sürümünde buna ek olarak, hesaba bağlı normal cüzdanın da (MetaMask, Robinhood Wallet vb.) işlemi göndermesi gerekir. Kullanıcı bir NFT'yi istediği an kasadan çıkarıp normal bir ERC-721 olarak OpenSea gibi yerlerde kullanabilir; o andan sonra NFT klasik güvenliğe döner. Kısacası: **kasadaki varlıklar yalnızca post-quantum imzayla hareket eder; zincirin kendisi, normal cüzdanlar ve kasa dışındaki varlıklar klasik kalır.**
 
@@ -78,7 +78,7 @@ Bugün neredeyse bütün blokzincir cüzdanları **ECDSA** (eliptik eğri imzas�
 | **Mint** | Koleksiyondan yeni bir NFT basmak. Qwaddle'da NFT doğrudan alıcının PQ hesabına (kasaya) düşer. | `mint(quantity, toAccountId)` payable → vault'a `recordMint`. |
 | **Listing (ilan)** | Kasadaki bir NFT'yi belirli bir fiyattan satışa koymak. | `LIST` op'u → `listings[listingId]`. `CANCEL` ile iptal. |
 | **Royalty (telif)** | Her ikincil satıştan creator'a giden pay. Kasa içi satışlarda zorunlu. | Koleksiyon başına sabit, en fazla %10 (`royaltyBps ≤ 1000`). |
-| **Treasury hesabı** | Platform ücretlerinin yazıldığı Qwaddle'ın kendi PQ hesabı. | `treasuryAccountId` (constructor'da sabit). |
+| **Treasury hesabı** | Qwaddle'ın kendi PQ hesabı (#1), Genesis'in sahibi. Gelir almaz; ücretler protokol cüzdanına doğrudan gider. | Hesap 1 (constructor'da açılır). |
 | **Op (işlem türü)** | İmzalı işlemlerin adı: `WITHDRAW_ETH`, `UNVAULT_NFT`, `TRANSFER_NFT`, `LIST`, `CANCEL`, `ROTATE_KEY`, `SET_COSIGNER`, `CANCEL_RECOVERY`, `ROTATE_RECOVERY`. | `opType` + `opData`, `execute(...)` ile gönderilir. |
 | **ROTATE (anahtar yenileme)** | Yaprakları bitmeye yaklaşan anahtarı yepyeni bir anahtarla değiştirmek. | `ROTATE_KEY(newPubKey)`, `keyEpoch++`. |
 | **Tavanlar** | Beta'da riski sınırlamak için hesap başına ve toplamda kasaya girebilecek ETH sınırı. | `ACCOUNT_DEPOSIT_CAP`, `GLOBAL_TVL_CAP`; sonradan değiştirilemez. |
@@ -135,7 +135,7 @@ Bugün neredeyse bütün blokzincir cüzdanları **ECDSA** (eliptik eğri imzas�
 | `LMSVerifier` (library) | `verify(pubKey, message, sig) → bool`. RFC 8554'e göre imzayı doğrular. Sıkı ayrıştırma: tam uzunluk (2.508 bayt), sabit `lmsType`/`otsType`. | Durum tutmaz, para tutmaz, kimseyi tanımaz. |
 | `QwaddleVault` | PQ hesapları açar; ETH ve NFT'leri tutar; imzalı işlemleri (`execute`) doğrular ve uygular; listeleme/satın alma; ücret, royalty ve tavanlar; kurtarma. | Owner, upgrade, pause, rescue fonksiyonu **yoktur**. Kimse kullanıcının varlığını PQ imzası olmadan hareket ettiremez. |
 | `QwaddleFactory` | `createCollection(...)` ile yeni koleksiyon kontratı üretir ve kaydeder. Vault, yalnızca bu kayıttaki koleksiyonları kabul eder. | Koleksiyonları sonradan değiştiremez. |
-| `QwaddleCollection` (ERC-721) | Fiyat, arz, cüzdan başı limit, başlangıç/bitiş zamanı ve royalty'si sabit bir koleksiyon. `mint(quantity, toAccountId)` ile NFT'yi doğrudan vault'a basar ve geliri vault'taki PQ hesaplara yazdırır. | Owner'ı yok; `setBaseURI` yok; creator'ın normal cüzdanına para çekme yolu yok. |
+| `QwaddleCollection` (ERC-721) | Fiyat, arz, cüzdan başı limit, başlangıç/bitiş zamanı ve royalty'si sabit bir koleksiyon. `mint(quantity, toAccountId)` ile NFT'yi doğrudan vault'a basar ve geliri vault üzerinden aynı işlemde koleksiyonun ödeme cüzdanına gönderir. | Owner'ı yok; `setBaseURI` yok; koleksiyonda para birikmez. |
 
 ### 3.3 İstemci: tarayıcıdaki imzalayıcı
 
@@ -215,7 +215,7 @@ sequenceDiagram
 |---|---|
 | **Kullanıcı ne görür?** | Creator sihirbazı: ad, sembol, görsellerin/metadata'nın yüklenmesi (baseURI), arz, fiyat, cüzdan başı limit, başlangıç/bitiş zamanı, royalty oranı. Önizleme ve "Yayınla" butonu; cüzdanda tek onay. |
 | **Zincirde ne olur?** | `QwaddleFactory.createCollection(name, symbol, baseURI, maxSupply, price, maxPerWallet, startTime, endTime, royaltyBps, creatorAccountId)` yeni bir `QwaddleCollection` kontratı dağıtır ve kaydeder. Tüm parametreler kalıcıdır. |
-| **PQ neyi korur?** | Mint gelirleri creator'ın normal cüzdanına değil, **PQ hesabına** yazılır. Creator'ın cüzdan anahtarını ele geçiren biri koleksiyondan para çekemez, çünkü öyle bir fonksiyon yok. Koleksiyon dağıtımı ise normal bir ECDSA işlemidir (klasik). |
+| **PQ neyi korur?** | Koleksiyon ayarları değişmez. Mint geliri ve royalty bilinçli olarak kasada tutulmaz (denetlenmemiş beta): koleksiyonun ödeme cüzdanına (varsayılan: oluşturan cüzdan) aynı işlemde gider; bu cüzdanı yalnızca creator hesabının cosigner'ı değiştirebilir. Koleksiyon dağıtımı normal bir ECDSA işlemidir (klasik). |
 
 Creator'ın önce bir PQ hesabı olması gerekir (`creatorAccountId`).
 
@@ -224,8 +224,8 @@ Creator'ın önce bir PQ hesabı olması gerekir (`creatorAccountId`).
 | | |
 |---|---|
 | **Kullanıcı ne görür?** | Koleksiyon sayfasında adet seçer, "Mint" der, cüzdanında ödemeyi onaylar. NFT birkaç saniye içinde "Kasam" sayfasında "kasada" rozetiyle görünür. |
-| **Zincirde ne olur?** | `collection.mint(quantity, toAccountId)` ödemeyle çağrılır. Koleksiyon zaman/arz/limit kontrollerini yapar, NFT'yi **vault adresine** basar ve vault'ta `recordMint(...)` ile `toAccountId`'ye kaydettirir. Ödeme ayrılır: platform payı `treasuryAccountId`'ye, kalanı creator'ın PQ hesabına (iç bakiye) yazılır. |
-| **PQ neyi korur?** | NFT hiçbir an normal bir cüzdanda durmaz; doğuştan kasadadır. Creator'ın geliri PQ bakiyesindedir. **Klasik kalan kısım:** ödeme, alıcının normal cüzdanından (ECDSA) gelir. |
+| **Zincirde ne olur?** | `collection.mint(quantity, toAccountId)` ödemeyle çağrılır. Koleksiyon zaman/arz/limit kontrollerini yapar, NFT'yi **vault adresine** basar ve vault'ta `recordMint(...)` ile `toAccountId`'ye kaydettirir. Ödeme ayrılır ve aynı işlemde doğrudan gönderilir: platform payı protokol cüzdanına, kalanı koleksiyonun ödeme cüzdanına (bkz. bölüm 8). Kasada gelir tutulmaz. |
+| **PQ neyi korur?** | NFT hiçbir an normal bir cüzdanda durmaz; doğuştan kasadadır. Mint geliri bilinçli olarak kasada tutulmaz (denetlenmemiş beta): creator'ın normal cüzdanına gider ve klasik güvenliktedir. **Klasik kalan kısım:** ödeme, alıcının normal cüzdanından (ECDSA) gelir. |
 
 ```mermaid
 sequenceDiagram
@@ -239,7 +239,7 @@ sequenceDiagram
     C->>V: NFT'leri vault'a bas
     C->>V: recordMint(...) — yalnızca fabrika koleksiyonu çağırabilir
     V->>V: ownerAccount[col][id] = accountId
-    V->>V: treasury += %2,5 ; creator += kalan (PQ bakiyeleri)
+    V-->>V: %2,5 → protokol cüzdanı ; kalan → koleksiyon cüzdanı (aynı işlemde, doğrudan)
 ```
 
 ### 4.4 Vault'a NFT koyma (deposit)
@@ -265,7 +265,7 @@ sequenceDiagram
 | | |
 |---|---|
 | **Kullanıcı ne görür?** | İlandaki "Satın al" butonu, cüzdanda ödeme onayı. NFT "Kasam"a düşer. |
-| **Zincirde ne olur?** | `buy(listingId, toAccountId)` tam fiyatla çağrılır (imzasız). Vault ilanın aktif olduğunu ve ödemenin tam olduğunu kontrol eder, NFT'nin sahipliğini `toAccountId`'ye geçirir, fiyatı böler: platform ücreti → treasury, royalty → creator, kalan → satıcının PQ bakiyesi. İlan kapanır. |
+| **Zincirde ne olur?** | `buy(listingId, toAccountId)` tam fiyatla çağrılır (imzasız). Vault ilanın aktif olduğunu ve ödemenin tam olduğunu kontrol eder, NFT'nin sahipliğini `toAccountId`'ye geçirir, fiyatı böler: kalan → satıcının PQ bakiyesi; platform ücreti → protokol cüzdanı ve royalty → koleksiyonun ödeme cüzdanı, aynı işlemde doğrudan (reddedilirse satıcıya yazılır). İlan kapanır. |
 | **PQ neyi korur?** | NFT kasadan hiç çıkmadan el değiştirir. Satıcının parası **PQ bakiyesine** yazılır; normal cüzdana otomatik gitmez. Ödemenin kendisi alıcının normal cüzdanından gelir (klasik). |
 
 ```mermaid
@@ -534,9 +534,10 @@ LMS içinde bu digest ayrıca `Q = H(I ‖ q ‖ D_MESG ‖ C ‖ digest)` ile b
 | Bileşen | Durum | Açıklama |
 |---|---|---|
 | Vault'taki NFT'ler | **PQ** (beta'da PQ **ve** cüzdan) | Hareket için LMS imzası şart; ECDSA tek başına varlık çıkaramaz. Kırılmış bir cüzdan anahtarı hesabı kilitleyebilir (bkz. 7.2). |
-| PQ hesap bakiyeleri (satış geliri, mint geliri, royalty, platform ücreti) | **PQ** (beta'da PQ **ve** cüzdan) | Çekim yalnızca LMS imzasıyla. |
+| PQ hesap bakiyeleri (yatırılan ETH, satıcı payı) | **PQ** (beta'da PQ **ve** cüzdan) | Çekim yalnızca LMS imzasıyla. |
+| Mint geliri, royalty, platform ücretleri | Klasik | Kasada tutulmaz; aynı işlemde normal cüzdanlara gider (denetlenmemiş beta). |
 | Anahtar değişimi, kurtarma | **PQ** | Kurtarma yalnızca PQ kurtarma anahtarıyla, zaman kilitli. Tek faktördür: cosigner gerekmez. |
-| Fabrika admini (launch kapısı, "resmi" işareti) | Klasik | ECDSA cüzdan. Fonlara ve vault'a dokunamaz; resmi işareti yalnızca hazine hesabına (#1) ödeme yapan koleksiyonlara verebilir. Kuantum saldırgan bu rolü ele geçirebilir. |
+| Fabrika admini (launch kapısı, "resmi" işareti) | Klasik | ECDSA cüzdan. Kasadaki fonlara ve vault'a dokunamaz. Protokol ödeme cüzdanını yalnızca 48 saatlik açık zaman kilidiyle değiştirebilir. Resmi işareti yalnızca hesap #1 adına, o hesabın cosigner'ı olarak oluşturduğu koleksiyonlara verir. Kuantum saldırgan bu rolü ele geçirebilir. |
 | Kullanıcının normal cüzdanı | Klasik | MetaMask, Robinhood Wallet vb. (ECDSA). |
 | Vault'a giren ödemeler (mint, satın alma, ETH yatırma) | Klasik | Para kasaya ulaşana kadar ECDSA'ya bağlı. |
 | Vault'tan çıkmış NFT, çekilmiş ETH | Klasik | Normal ERC-721 / ETH. Arayüz uyarır. |
@@ -563,13 +564,13 @@ Beta'da her yetkili işlem **iki şart** ister:
 
 ### 7.3 Admin yokluğu ve tavanlar
 
-- **Vault'ta admin yok:** Owner, upgrade, pause, rescue fonksiyonu yok. Ekibimiz dahil kimse kullanıcı varlıklarını donduramaz, taşıyamaz, "kurtaramaz". Fabrikada bir admin var (ECDSA cüzdan): yalnızca launch kapısını yönetir (creator izin listesi, `openLaunches`, admin devri) ve "resmi" işaretini yalnızca hazine hesabına (#1) ödeme yapan koleksiyonlara verir.
+- **Vault'ta admin yok:** Owner, upgrade, pause, rescue fonksiyonu yok. Ekibimiz dahil kimse kullanıcı varlıklarını donduramaz, taşıyamaz, "kurtaramaz". Fabrikada bir admin var (ECDSA cüzdan): yalnızca launch kapısını yönetir (creator izin listesi, `openLaunches`, admin devri) ve "resmi" işaretini yalnızca hesap #1 adına oluşturulan koleksiyonlara verir; ayrıca protokol ödeme cüzdanını 48 saatlik açık zaman kilidiyle değiştirebilir.
   - **Artısı:** Ekibin anahtarı çalınsa bile kullanıcı varlıklarına dokunulamaz; ekibe güvenmek gerekmez (koda ve zincirin kendisine güven yine gerekir).
   - **Eksisi:** Bir hata bulunursa kontrat yamanamaz. Çözüm yeni bir vault sürümü dağıtmak ve kullanıcıların varlıklarını taşımasıdır. MVP'de doğrudan PQ imzalı göç (`MIGRATE`) yok; taşıma kasadan çıkarıp yeni kasaya koyarak yapılır ve bu geçiş sırasında varlık kısa süre klasik güvenlikte olur.
 - **Tavanlar** (constructor'da sabit, değiştirilemez):
   - `ACCOUNT_DEPOSIT_CAP` — hesap başına mevduat tavanı.
   - `GLOBAL_TVL_CAP` — tüm kasa için toplam tavan.
-  - Tavanlar yalnızca `depositETH`'e uygulanır. Satış, mint ve royalty gelirleri tavana takılmaz; aksi hâlde biri TVL'yi doldurarak tüm satışları ve ücretli mintleri durdurabilirdi. Bu yüzden bir hesabın bakiyesi satış geliriyle tavanı aşabilir.
+  - Tavanlar yalnızca `depositETH`'e uygulanır. Satıcı payları tavana takılmaz (mint geliri ve royalty zaten kasaya girmez); aksi hâlde biri TVL'yi doldurarak tüm satışları ve ücretli mintleri durdurabilirdi. Bu yüzden bir hesabın bakiyesi satış geliriyle tavanı aşabilir.
   - Amaç: Denetimsiz kodda olası en büyük kaybı sınırlamak. Tavan artırmak = yeni sürüm dağıtmak.
 - **Royalty tavanı:** Koleksiyon başına en fazla %10.
 
@@ -594,30 +595,34 @@ Beta'da her yetkili işlem **iki şart** ister:
 
 Ücretler constructor'da sabitlenir ve **sonradan değişmez**. Aşağıdakiler MVP spesifikasyonundaki varsayılan önerilerdir.
 
-| Kalem | Oran | Kim öder? | Nereye yazılır? |
+**Doğrudan ödeme (direct payout):** Kontratlar harici olarak denetlenmedi (denetlenmemiş beta), bu yüzden **kasada hiçbir gelir tutulmaz**. Mint geliri, platform ücretleri ve royalty'ler mint ya da satış işleminin içinde, aynı işlemde doğrudan normal EVM cüzdanlarına gönderilir. Kasada yalnızca kullanıcıların kendi parası kalır (yatırdıkları ETH ve sattıkları NFT'lerin satıcı payı).
+
+| Kalem | Oran | Kim öder? | Nereye gider? |
 |---|---|---|---|
-| Birincil mint ücreti | %2,5 | Mint fiyatından kesilir | Platform treasury PQ hesabı |
-| Mint gelirinin kalanı | %97,5 | — | Creator'ın PQ hesabı |
-| İkincil satış (marketplace) ücreti | %1 | Satış fiyatından kesilir | Platform treasury PQ hesabı |
-| Royalty | Koleksiyona göre, en fazla %10 | Satış fiyatından kesilir | Creator'ın PQ hesabı |
-| Satıcı payı | Fiyat − %1 − royalty | — | Satıcının PQ hesabı |
+| Birincil mint ücreti | %2,5 | Mint fiyatından kesilir | Protokol cüzdanı (`factory.protocolPayout`, sahibin normal cüzdanı), doğrudan |
+| Mint gelirinin kalanı | %97,5 | — | Koleksiyonun ödeme cüzdanı (`vault.collectionPayout`), doğrudan. Genesis için sahibin normal cüzdanı |
+| İkincil satış (marketplace) ücreti | %1 | Satış fiyatından kesilir | Protokol cüzdanı, doğrudan |
+| Royalty | Koleksiyona göre, en fazla %10 | Satış fiyatından kesilir | Koleksiyonun ödeme cüzdanı, doğrudan |
+| Satıcı payı | Fiyat − %1 − royalty | — | Satıcının PQ hesabı (kasada, kullanıcının kendi parası) |
 | Gas | Ağın ücreti | İşlemi gönderen cüzdan | Ağa (bize değil) |
+
+Yuvarlama: ücret ve royalty aşağı yuvarlanır; mintte artık (dust) koleksiyon cüzdanına, satışta satıcıya gider.
 
 **Örnek 1 — mint:** Fiyat 0,02 ETH, 3 adet = 0,06 ETH
 
 | | ETH |
 |---|---|
 | Ödenen | 0,0600 |
-| Platform (%2,5) | 0,0015 |
-| Creator PQ bakiyesi | 0,0585 |
+| Protokol cüzdanı (%2,5) | 0,0015 |
+| Koleksiyonun ödeme cüzdanı | 0,0585 |
 
 **Örnek 2 — ikincil satış:** Fiyat 1 ETH, royalty %5
 
 | | ETH |
 |---|---|
 | Alıcının ödediği | 1,00 |
-| Platform (%1) | 0,01 |
-| Creator royalty (%5) | 0,05 |
+| Protokol cüzdanı (%1) | 0,01 |
+| Koleksiyonun ödeme cüzdanı (royalty %5) | 0,05 |
 | Satıcının PQ bakiyesi | 0,94 |
 
 ```
@@ -625,16 +630,20 @@ Beta'da her yetkili işlem **iki şart** ister:
                  │                                             │
                  ▼                                             ▼
         ┌──────────────────┐                         ┌──────────────────┐
-        │ QwaddleCollection │                         │   QwaddleVault    │
+        │ QwaddleCollection │──recordMint──▶ vault    │   QwaddleVault    │
         └────────┬─────────┘                         └────────┬─────────┘
        %2,5      │      %97,5                    %1   │ royalty │  kalan
       ┌──────────┴──────────┐               ┌─────────┼─────────┼──────────┐
       ▼                     ▼               ▼         ▼                    ▼
- [treasury PQ]       [creator PQ]     [treasury PQ] [creator PQ]     [satıcı PQ]
-      └──────── hepsi vault içinde PQ bakiyesi; çekim yalnızca WITHDRAW_ETH (LMS + cosigner) ────────┘
+ [protokol cüzdanı] [koleksiyon cüzdanı] [protokol] [koleksiyon]      [satıcı PQ]
+      └─── aynı işlemde doğrudan gönderilir (event Payout) ───┘        kasada, LMS + cosigner ile çekilir
 ```
 
-Önemli: Platformun kendi geliri de bir PQ hesabındadır ve aynı kurallarla (LMS + cosigner) çekilir. Ekibin bu hesap dışında hiçbir hesaptan para çekme yetkisi yoktur.
+Ödeme cüzdanları:
+- **Protokol cüzdanı** deploy sırasında `PROTOCOL_PAYOUT` ile ayarlanır (mainnet'te sahibin normal cüzdanı). Fabrika admini bunu yalnızca **48 saatlik açık bir zaman kilidiyle** değiştirebilir (`proposeProtocolPayout`, en az 48 saat sonra `executeProtocolPayout`, arada `cancelProtocolPayout` ile iptal). Bekleyen değişiklik herkese görünür (`pendingProtocolPayout`, `protocolPayoutReadyAt`). Böylece çalınan bir admin anahtarı geliri anında yönlendiremez. `cancelProtocolPayout` çağrısını admin **veya o anki protokol ödeme cüzdanı** yapabilir; admin rolünü devralan (`acceptAdmin`) bekleyen değişikliği de siler. Bu sayede anahtarı çalan kişi admin rolünü başka adrese taşısa bile ödeme cüzdanı değişikliği iptal edebilir. Bu veto yalnızca ödeme cüzdanı admin anahtarından **farklı** bir anahtarsa gerçek bir korumadır; ikisi aynı anahtarsa 48 saat yalnızca uyarı süresidir.
+- **Koleksiyon cüzdanı** varsayılan olarak koleksiyonu oluşturan cüzdandır; yalnızca creator hesabının o anki cosigner'ı `setCollectionPayout` ile değiştirebilir. Genesis için deploy betiği bunu hemen sahibin cüzdanına (`GENESIS_PAYOUT`, varsayılan `PROTOCOL_PAYOUT`) çevirir. Bu değişikliğin **bekleme süresi yoktur**: creator hesabının cosigner anahtarı (ECDSA) çalınırsa, o koleksiyonun mint geliri ve royalty'leri sahibi LMS imzasıyla cosigner'ı değiştirene kadar hemen başka cüzdana yönlendirilebilir. Varsayılan mainnet kurulumunda (Genesis ödeme cüzdanı = devir cüzdanı = cosigner) bu ek bir risk getirmez, çünkü o anahtarın sahibi geliri zaten alır; ödeme cüzdanı cosigner'dan ayrı, daha soğuk bir cüzdansa bu bilinçli bir ödünleşimdir. Deploy betiği devirden önce `vault.collectionPayout(genesis)` değerini zincirde kontrol eder ve deployer anahtarına gidiyorsa durur (yeniden başlatma yolunda da).
+- Ödemeler bir cüzdana gider; cüzdanın ETH'yi reddetmesi durumunda: mintte platform ücreti koleksiyon cüzdanına eklenir, koleksiyon cüzdanı reddederse mint geri alınır (yalnızca o creator'ın kendi koleksiyonu etkilenir). Satışta reddedilen ücret ya da royalty satıcının PQ bakiyesine yazılır (event `PayoutFailed`); yani hiçbir ödeme adresi bir satışı engelleyemez. Her ödeme çağrısı sabit 100.000 gas alır ve gönderen düşük gas limitiyle ödemeyi başarısız kılamaz.
+- Hazine hesabı (PQ #1) Genesis'in sahibi olan ev hesabı olarak kalır; gelir almaz, ama floor'dan alınan NFT'leri tutabilir.
 
 ---
 
@@ -751,7 +760,7 @@ LMS standart (RFC 8554, NIST SP 800-208), test vektörleri mevcut, doğrulayıc�
 Hiçbir şey. İmza tek bir zincire, kasaya, hesaba, anahtar dönemine, yaprağa ve işlem içeriğine bağlıdır; ayrıca beta'da işlemi yalnızca hesabın cüzdanı gönderebilir. Aynı imza ikinci kez çalışmaz çünkü yaprak tüketilmiştir.
 
 **11. Ekip platform ücretlerini nasıl çeker?**
-Platform gelirleri de bir PQ hesabındadır (treasury). Ekip de bu hesabın LMS anahtarı ve cosigner cüzdanıyla, herkesle aynı kurallar altında çeker. Bu anahtarların yedekleri ve kurtarma kiti ayrıca, güvenli biçimde saklanmalıdır.
+Çekmesine gerek yoktur: kontratlar denetlenmediği için platform ücretleri ve Genesis geliri kasada tutulmaz, her mint ve satışta aynı işlemde doğrudan sahibin normal cüzdanına (protokol cüzdanı) gider. Hazine hesabı (#1) Genesis'in sahibi olarak kalır; anahtar yedekleri ve kurtarma kiti yine güvenli biçimde saklanmalıdır.
 
 **12. Bir bug bulunursa kontratı güncelleyebilir miyiz?**
 Hayır. Kontratlar değiştirilemez. Yeni bir sürüm dağıtılır ve kullanıcılar varlıklarını taşır. Bu yüzden tavanlar düşük tutulur ve test kapsamı çok geniştir.

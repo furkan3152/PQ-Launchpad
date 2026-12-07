@@ -1,0 +1,53 @@
+/*
+ * Public treasury page (#/treasury). Read-only ledger: payout address, revenue paid out,
+ * and the house vault account's holdings, floor buys and withdrawals.
+ */
+.tr { display: flex; flex-direction: column; gap: var(--s-8); padding-top: var(--s-8); padding-bottom: var(--s-12); }
+.tr-head { display: flex; flex-direction: column; gap: var(--s-2); max-width: 760px; }
+.tr-lede { color: var(--text-2); font-size: var(--fs-15); }
+
+.tr-policy { --fr: var(--gold-edge); }
+.tr-policy .panel-b { display: flex; flex-direction: column; gap: var(--s-2); }
+
+.tr-grid { display: grid; gap: var(--s-5); grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.tr-panel .panel-h .tr-ic { color: var(--ice); flex: none; }
+.tr-aside { margin-left: auto; }
+
+.tr-stats { display: grid; gap: var(--s-4); grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.tr-rev { margin-bottom: var(--s-5); }
+.tr-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s-2) var(--s-4); align-items: center; }
+
+.tr-sec { display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; }
+.tr-total { font-family: var(--font-mono); color: var(--text-2); font-size: var(--fs-14); }
+.tr-cards { --min: 180px; }
+.tr-more { display: flex; justify-content: center; margin-top: var(--s-3); }
+.tr-err { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-3); min-width: 0; }
+.tr-err .callout { max-width: 100%; overflow-wrap: anywhere; }
+
+.tr-addr { display: inline-flex; align-items: center; gap: var(--s-2); min-width: 0; flex-wrap: wrap; }
+.tr-ext, .tr-tx { color: var(--text-2); display: inline-flex; align-items: center; gap: 4px; }
+.tr-ext:hover, .tr-tx:hover { color: var(--ice); }
+.tr-tx { font-size: var(--fs-13); white-space: nowrap; }
+
+.tr-item { display: inline-flex; align-items: center; gap: var(--s-2); min-width: 0; max-width: 100%; color: var(--text); }
+.tr-item:hover { color: var(--ice); }
+.tr-thumb { width: 32px; height: 32px; flex: none; overflow: hidden; display: block; }
+.tr-thumb img { width: 100%; height: 100%; image-rendering: pixelated; display: block; }
+
+.tr-hist summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-13); }
+.tr-hist ul { list-style: none; margin: var(--s-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-2); }
+.tr-hist li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); font-size: var(--fs-13); }
+.tr-hist li > span:first-child { color: var(--text-2); min-width: 72px; }
+
+.cp-treasury { color: var(--text-2); text-decoration: underline; text-decoration-color: var(--line-3); text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.cp-treasury:hover { color: var(--text); text-decoration-color: var(--ice); }
+
+@media (max-width: 899px) {
+  .tr-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 639px) {
+  .tr { gap: var(--s-6); padding-top: var(--s-5); }
+  .tr-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tr-cards { --min: 150px; }
+  .tr-kv { grid-template-columns: minmax(0, 1fr); gap: var(--s-1); }
+}

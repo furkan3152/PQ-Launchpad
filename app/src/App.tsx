@@ -8,6 +8,8 @@ const Studio = lazy(() => import("./pages/Studio").then((m) => ({ default: m.Stu
 const Profile = lazy(() => import("./pages/Profile").then((m) => ({ default: m.Profile })));
 const Admin = lazy(() => import("./pages/Admin").then((m) => ({ default: m.Admin })));
 const TreasuryOnly = lazy(() => import("./pages/Admin").then((m) => ({ default: m.TreasuryOnly })));
+const Treasury = lazy(() => import("./pages/Treasury").then((m) => ({ default: m.Treasury })));
+const Docs = lazy(() => import("./pages/Docs").then((m) => ({ default: m.Docs })));
 const TreasuryKeys = lazy(() => import("./pages/TreasuryKeys").then((m) => ({ default: m.TreasuryKeys })));
 import { BottomTabBar, Footer, Header } from "./components/Shell";
 import { ToastRegion } from "./components/Toasts";
@@ -103,6 +105,8 @@ export function App() {
           {route.page === "admin" && <AdminGate />}
           {/* Local key generation only: no wallet, admin role or deployment needed. */}
           {route.page === "treasury-keys" && <TreasuryKeys />}
+          {route.page === "treasury" && <Treasury />}
+          {route.page === "docs" && <Docs section={route.section} />}
         </div>
         </Suspense>
       </main>

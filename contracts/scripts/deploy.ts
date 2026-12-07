@@ -16,6 +16,21 @@
  * the public keys alone do not show which chain they were made for.
  *
  * Env:
+ *   PROTOCOL_PAYOUT        wallet that receives the primary fee and the market fee, sent directly
+ *                          in each mint and sale (the vault holds no revenue). Required off the
+ *                          dev chain (the owner's normal wallet on mainnet); defaults to the
+ *                          deployer on 31337. Changeable later only by the factory admin through
+ *                          the 48 h timelock (proposeProtocolPayout / executeProtocolPayout).
+ *                          On mainnet it must equal the hand-off wallet unless PAYOUT_DIFFERS_OK=1.
+ *   GENESIS_PAYOUT         wallet that receives Genesis mint revenue and royalties (default:
+ *                          PROTOCOL_PAYOUT). Set with vault.setCollectionPayout right after Genesis
+ *                          is created, while the deployer is still cosigner of account 1. Account 1
+ *                          stays the house vault account that owns Genesis; it receives no revenue.
+ *                          GENESIS_RESUME / FINISH use the same default (else the factory's
+ *                          protocolPayout on-chain). Before the hand-off the script checks
+ *                          vault.collectionPayout(genesis) on-chain and stops if it is not this
+ *                          wallet, or (off the dev chain) if it is the deployer key, unless
+ *                          GENESIS_PAYOUT_DEPLOYER_OK=1.
  *   TREASURY_COSIGNER      cosigner wallet of treasury account 1. Defaults to the deployer
  *                          on 31337/46630 only; required on any other chain.
  *   MARKET_FEE_BPS (100), PRIMARY_FEE_BPS (250), ACCOUNT_CAP_ETH (5), TVL_CAP_ETH (100),
@@ -189,6 +204,43 @@ async function setupGenesis(address: Address, genesis: GenesisTraits) {
 }
 let gasUsed = 0n;
 
+/**
+ * Points Genesis revenue at `payout` (vault.setCollectionPayout). Needs the deployer to be the
+ * cosigner of account 1, so it runs before the hand-off. Skipped when already set.
+ */
+async function ensureGenesisPayout(vaultAddress: Address, genesisAddress: Address, payout: Address) {
+  const v = await viem.getContractAt("QwaddleVault", vaultAddress);
+  const current = getAddress(await v.read.collectionPayout([genesisAddress]));
+  if (current === payout) {
+    console.log(`Genesis payout is ${payout}`);
+    return;
+  }
+  const r = await publicClient.waitForTransactionReceipt({ hash: await v.write.setCollectionPayout([genesisAddress, payout]) });
+  if (r.status !== "success") throw new Error(`setCollectionPayout ${r.transactionHash} reverted`);
+  gasUsed += r.gasUsed;
+  console.log(`Genesis payout set to ${payout} (was ${current})`);
+}
+
+/**
+ * Refuses to go on (hand-off, admin transfer) unless Genesis revenue goes to `want`. Off the dev
+ * chain it also refuses a payout equal to the deployer hot key, unless GENESIS_PAYOUT_DEPLOYER_OK=1.
+ * After the hand-off the deployer can no longer change the payout, so this runs before it.
+ */
+async function assertGenesisPayout(vaultAddress: Address, genesisAddress: Address, want: Address, deployerAddr: Address) {
+  const v = await viem.getContractAt("QwaddleVault", vaultAddress);
+  const current = getAddress(await v.read.collectionPayout([genesisAddress]));
+  if (current !== getAddress(want)) {
+    throw new Error(`Genesis payout on-chain is ${current}, expected ${want}. Nothing further was sent.`);
+  }
+  if (!DEV && current === getAddress(deployerAddr) && process.env.GENESIS_PAYOUT_DEPLOYER_OK !== "1") {
+    throw new Error(
+      `Genesis payout is the deployer key ${current}. Set GENESIS_PAYOUT (or PROTOCOL_PAYOUT) to the owner's wallet, ` +
+        `or rerun with GENESIS_PAYOUT_DEPLOYER_OK=1 if this is intended. Nothing further was sent.`,
+    );
+  }
+  console.log(`Genesis payout checked on-chain: ${current}`);
+}
+
 async function printHandoffNextSteps(vault: { read: unknown }, factory: { read: unknown }, h: Handoff, tx: Hex | null) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   console.log((await handoffNextSteps(vault as any, factory as any, h, tx)).join("\n"));
@@ -282,6 +334,22 @@ if (process.env.GENESIS_RESUME || process.env.FINISH === "1") {
     process.exit(1);
   }
   if (needSetup) await setupGenesis(resumeAddress!, genesis!);
+  // Same default as a fresh run: GENESIS_PAYOUT, else PROTOCOL_PAYOUT, else the factory's
+  // protocolPayout on-chain (the PROTOCOL_PAYOUT the first run deployed with).
+  const genesisAddr = resumeAddress ?? (dep.genesis ? getAddress(dep.genesis) : undefined);
+  if (genesisAddr) {
+    const want = process.env.GENESIS_PAYOUT
+      ? address("GENESIS_PAYOUT", process.env.GENESIS_PAYOUT)
+      : process.env.PROTOCOL_PAYOUT
+        ? address("PROTOCOL_PAYOUT", process.env.PROTOCOL_PAYOUT)
+        : getAddress(await factory.read.protocolPayout());
+    const current = getAddress(await vault.read.collectionPayout([genesisAddr]));
+    if (current !== want) {
+      if (!deployerIsCosigner) throw new Error(`Genesis payout is ${current}; only the cosigner of account 1 (${acct1.cosigner}) can set it to ${want}`);
+      await ensureGenesisPayout(dep.vault, genesisAddr, want);
+    }
+    if (deployerIsCosigner) await assertGenesisPayout(dep.vault, genesisAddr, want, me);
+  }
   let handoffTx: Hex | null = null;
   if (sendIt) {
     const r = await sendHandoff(publicClient, vault, me, resumeHandoff!, onchainPub(acct1.main));
@@ -349,6 +417,14 @@ if (!treasuryMain || !treasuryRecovery) {
         `Treasury keys are derived per vault; generate them for ${predicted}.`,
     );
   }
+}
+
+const protocolPayout = DEV
+  ? address("PROTOCOL_PAYOUT", env("PROTOCOL_PAYOUT", deployerAddress))
+  : address("PROTOCOL_PAYOUT", required("PROTOCOL_PAYOUT", `on chain ${chainId} (the owner's wallet that receives the fees)`));
+const genesisPayout = address("GENESIS_PAYOUT", env("GENESIS_PAYOUT", protocolPayout));
+if (protocolPayout.toLowerCase() === predicted.toLowerCase() || genesisPayout.toLowerCase() === predicted.toLowerCase()) {
+  throw new Error("PROTOCOL_PAYOUT / GENESIS_PAYOUT must be a wallet, not the vault");
 }
 
 const treasuryCosigner =
@@ -423,6 +499,14 @@ if (deployGenesis) {
 if (handoff) {
   const warn = checkHandoffVsNewAdmin(handoff, newAdmin, chainId === MAINNET, process.env.HANDOFF_OWNER_DIFFERS_OK === "1");
   if (warn) console.log(warn);
+  // Revenue goes to the owner's wallet: a different payout than the hand-off wallet is usually a typo.
+  for (const [name, p] of [["PROTOCOL_PAYOUT", protocolPayout], ["GENESIS_PAYOUT", genesisPayout]] as const) {
+    if (getAddress(p) !== getAddress(handoff.cosigner)) {
+      const msg = `${name} (${p}) differs from the hand-off wallet (${handoff.cosigner})`;
+      if (chainId === MAINNET && process.env.PAYOUT_DIFFERS_OK !== "1") throw new Error(`${msg}. Rerun with PAYOUT_DIFFERS_OK=1 if this is intended. Nothing was sent.`);
+      console.log(`WARNING: ${msg}`);
+    }
+  }
 }
 
 const balance = await publicClient.getBalance({ address: deployerAddress });
@@ -449,6 +533,8 @@ const summary: [string, string][] = [
   ["account cap", `${formatEther(accountCap)} ETH`],
   ["TVL cap", `${formatEther(tvlCap)} ETH`],
   ["recovery delay", `${recoveryDelay} s (${Number(recoveryDelay) / 86_400} days)`],
+  ["protocol payout", `${protocolPayout} (primary + market fee, sent directly)`],
+  ["Genesis payout", deployGenesis ? `${genesisPayout} (mint revenue + royalties, sent directly)` : "-"],
   ["treasury cosigner", treasuryCosigner],
   [
     "account 1 hand-off",
@@ -506,7 +592,7 @@ if (balance < needed) {
 
 const deployBlock = await publicClient.getBlockNumber();
 const renderer = await viem.deployContract("QwaddleRenderer");
-const factory = await viem.deployContract("QwaddleFactory", [predicted, renderer.address]);
+const factory = await viem.deployContract("QwaddleFactory", [predicted, renderer.address, protocolPayout]);
 const vault = await viem.deployContract("QwaddleVault", [
   factory.address,
   marketFeeBps,
@@ -558,6 +644,8 @@ if (deployGenesis) {
   out.genesis = address!;
   writeFileSync(deploymentFile, JSON.stringify(out, null, 2) + "\n");
   console.log(`Genesis collection created at ${address} (if the setup stops, rerun with GENESIS_RESUME=${address})`);
+  // Before the hand-off: only the cosigner of account 1 (the deployer, now) can set it.
+  await ensureGenesisPayout(vault.address, address!, genesisPayout);
   await setupGenesis(address!, genesis);
 }
 
@@ -566,6 +654,7 @@ if (deployGenesis) {
 // If this or a later step fails, rerun with FINISH=1 (or GENESIS_RESUME=<genesis>) and the
 // same env: it skips what is already done.
 let handoffTx: Hex | null = null;
+if (deployGenesis && out.genesis) await assertGenesisPayout(vault.address, out.genesis, genesisPayout, getAddress(deployerAddress));
 if (handoff) {
   const r = await sendHandoff(publicClient, vault, getAddress(deployerAddress), handoff, treasuryMain);
   handoffTx = r ? r.transactionHash : null;

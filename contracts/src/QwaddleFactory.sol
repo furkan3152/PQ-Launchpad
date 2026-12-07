@@ -7,27 +7,38 @@ import {QwaddleRenderer} from "./QwaddleRenderer.sol";
 
 /**
  * @title QwaddleFactory
- * @notice Launchpad. Deploys immutable QwaddleCollection contracts whose revenue goes to
- *         the creator's PQ account. Only collections created here can enter the vault.
+ * @notice Launchpad. Deploys immutable QwaddleCollection contracts. Only collections
+ *         created here can enter the vault.
+ *
+ * Direct payouts: the vault holds no revenue. Mint revenue and royalties go straight to
+ * each collection's payout wallet (QwaddleVault.collectionPayout); the primary fee and
+ * the market fee go straight to `protocolPayout` (the owner's wallet). The admin can change protocolPayout only through
+ * a public timelock (proposeProtocolPayout, then executeProtocolPayout at least
+ * PAYOUT_DELAY later), so a stolen admin key cannot redirect fees at once. The admin or the
+ * current protocolPayout wallet can cancel a pending change, and accepting the admin role
+ * clears any pending change. The veto is only real if the payout wallet is a different key
+ * from the admin key.
  *
  * Launch gate: at first only the admin (the team) and creators it allowlists can launch,
  * so the house collection mints first. `openLaunches()` makes launching permissionless
- * for good; it cannot be undone. The admin cannot touch funds, NFTs, listings, fees or
- * any existing collection, and nothing it does affects the vault.
+ * for good; it cannot be undone. Apart from the timelocked protocolPayout, the admin
+ * cannot touch funds, NFTs, listings, fees or any existing collection.
  *
  * Official collections: a collection is marked official only when the admin creates it
- * for the house account (vault account 1, the treasury). All its mint revenue therefore
- * goes to an account that needs an LMS signature to spend from, so whoever holds the
- * admin's ECDSA key cannot create an official collection that pays anyone else.
+ * for the house account (vault account 1). Creating it also needs msg.sender to be account
+ * 1's cosigner (changed only with an LMS signature), and its revenue goes to that wallet
+ * until the same cosigner changes it, so the admin's ECDSA key alone cannot create an
+ * official collection that pays anyone else.
  *
- * The admin key is an ECDSA key. Whoever holds it can allowlist creators, open launches
- * and hand the admin role on; these only change who may launch.
+ * The admin key is an ECDSA key. Whoever holds it can allowlist creators, open launches,
+ * hand the admin role on and (with the timelock) change protocolPayout.
  *
  * Deployed before the vault with the vault's precomputed address; the vault constructor
  * checks that the address matches.
  */
 contract QwaddleFactory {
     uint256 public constant HOUSE_ACCOUNT = 1;
+    uint256 public constant PAYOUT_DELAY = 48 hours;
 
     address public immutable vault;
     QwaddleRenderer public immutable renderer;
@@ -39,29 +50,70 @@ contract QwaddleFactory {
     address public pendingAdmin;
     bool public launchesOpen;
     mapping(address => bool) public allowedCreator;
+    /// Wallet that receives the primary fee and the market fee.
+    address public protocolPayout;
+    /// Pending protocolPayout change and the time it can be executed (0 = none).
+    address public pendingProtocolPayout;
+    uint64 public protocolPayoutReadyAt;
 
     event CollectionCreated(address indexed collection, uint256 indexed creatorAccountId, string name, string symbol);
     event CreatorAllowed(address indexed creator, bool allowed);
     event LaunchesOpened();
     event AdminTransferStarted(address indexed from, address indexed to);
     event AdminTransferred(address indexed from, address indexed to);
+    event ProtocolPayoutProposed(address indexed to, uint64 readyAt);
+    event ProtocolPayoutCancelled(address indexed to);
+    event ProtocolPayoutChanged(address indexed from, address indexed to);
 
     error NotCreator();
     error BadConfig();
     error NotAdmin();
     error LaunchesClosed();
     error AlreadyOpen();
+    error NotReady();
 
     modifier onlyAdmin() {
         if (msg.sender != admin) revert NotAdmin();
         _;
     }
 
-    constructor(address vault_, QwaddleRenderer renderer_) {
+    constructor(address vault_, QwaddleRenderer renderer_, address protocolPayout_) {
+        if (protocolPayout_ == address(0) || protocolPayout_ == vault_) revert BadConfig();
         vault = vault_;
         renderer = renderer_;
         admin = msg.sender;
+        protocolPayout = protocolPayout_;
         emit AdminTransferred(address(0), msg.sender);
+        emit ProtocolPayoutChanged(address(0), protocolPayout_);
+    }
+
+    /// @notice Start changing protocolPayout. Replaces a pending proposal and restarts the delay.
+    function proposeProtocolPayout(address to) external onlyAdmin {
+        if (to == address(0) || to == vault) revert BadConfig();
+        uint64 readyAt = uint64(block.timestamp + PAYOUT_DELAY);
+        pendingProtocolPayout = to;
+        protocolPayoutReadyAt = readyAt;
+        emit ProtocolPayoutProposed(to, readyAt);
+    }
+
+    /// @notice The admin or the current protocolPayout wallet can cancel. The payout
+    ///         wallet's veto still works if a stolen admin key moves the admin role.
+    function cancelProtocolPayout() external {
+        if (msg.sender != admin && msg.sender != protocolPayout) revert NotAdmin();
+        address to = pendingProtocolPayout;
+        if (to == address(0)) revert NotReady();
+        delete pendingProtocolPayout;
+        delete protocolPayoutReadyAt;
+        emit ProtocolPayoutCancelled(to);
+    }
+
+    function executeProtocolPayout() external onlyAdmin {
+        address to = pendingProtocolPayout;
+        if (to == address(0) || block.timestamp < protocolPayoutReadyAt) revert NotReady();
+        delete pendingProtocolPayout;
+        delete protocolPayoutReadyAt;
+        emit ProtocolPayoutChanged(protocolPayout, to);
+        protocolPayout = to;
     }
 
     /// @notice Lets `creator` launch before launches open. No effect once they are open.
@@ -89,13 +141,22 @@ contract QwaddleFactory {
         emit AdminTransferred(admin, msg.sender);
         admin = msg.sender;
         pendingAdmin = address(0);
+        // A new admin starts with no pending payout change; it must propose (and wait) again.
+        address p = pendingProtocolPayout;
+        if (p != address(0)) {
+            delete pendingProtocolPayout;
+            delete protocolPayoutReadyAt;
+            emit ProtocolPayoutCancelled(p);
+        }
     }
 
     function canLaunch(address who) public view returns (bool) {
         return launchesOpen || who == admin || allowedCreator[who];
     }
 
-    /// @notice msg.sender must be the cosigner of `c.creatorAccountId`. With an empty
+    /// @notice msg.sender must be the cosigner of `c.creatorAccountId`. Mint revenue and
+    ///         royalties go to msg.sender's wallet until the creator account's cosigner
+    ///         changes it with QwaddleVault.setCollectionPayout. With an empty
     ///         baseURI the collection starts in on-chain trait setup mode: msg.sender
     ///         uploads the traits and seals it before minting opens.
     function createCollection(QwaddleCollection.Config calldata c) external returns (address) {

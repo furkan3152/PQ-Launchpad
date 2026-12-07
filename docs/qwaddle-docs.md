@@ -1,0 +1,406 @@
+# Qwaddle documentation
+
+Qwaddle is an NFT marketplace and launchpad on Robinhood Chain. Items and sale proceeds sit in a vault that only moves them with a post-quantum signature (LMS, RFC 8554) plus your normal wallet.
+
+> **Unaudited beta.** The contracts have not had an external security review. Only use amounts you can afford to lose. On the testnet, use test funds only.
+
+This page is written for collectors first, then creators, then technical readers. Every number below comes from the contracts and the app code. Where a value is set at deployment, the in-app version of this page also shows the value read live from the chain.
+
+## Contents
+
+1. [What Qwaddle is](#1-what-qwaddle-is)
+2. [How it works in one picture](#2-how-it-works-in-one-picture)
+3. [Getting started](#3-getting-started)
+4. [Genesis](#4-genesis)
+5. [Marketplace](#5-marketplace)
+6. [Utility, treasury and launchpad](#6-utility-treasury-and-launchpad)
+7. [Security model](#7-security-model)
+8. [Technical reference](#8-technical-reference)
+9. [FAQ](#9-faq)
+
+## 1. What Qwaddle is
+
+Qwaddle is a marketplace and launchpad for pixel-art NFTs on Robinhood Chain, an EVM chain. You can mint, list, buy and send items, and approved creators can launch their own collections.
+
+**Why it exists.** Normal crypto wallets sign with ECDSA. A large enough quantum computer could, in theory, work out an ECDSA private key from its public key. Hash-based signatures such as LMS rest only on the security of a hash function (SHA-256 here) and are designed to resist that kind of attack.
+
+**The hybrid design.** Qwaddle does not replace your wallet. Your wallet still sends transactions and pays gas, so everything stays compatible with normal EVM tools. On top of that, every action that moves an item or ETH out of your vault account also needs a one-time LMS signature made in your browser. During the beta, the vault requires both.
+
+## 2. How it works in one picture
+
+```text
+  YOUR BROWSER             ROBINHOOD CHAIN
+ +--------------+        +-----------------+
+ | PQ key (LMS) |--sig-->|   QwaddleVault  |
+ | 1,024 leaves |        |                 |
+ +--------------+        |  PQ #N account  |
+ +--------------+   tx   |  - NFTs         |
+ | Wallet       |------->|  - ETH balance  |
+ | (cosigner,   |        |  - listings     |
+ |  pays gas)   |        +--------+--------+
+ +--------------+                 |
+                         mint/sale payouts
+                                  v
+                       payout wallets (fees,
+                       mint revenue, royalty)
+```
+
+| Part | What it is | What it protects |
+|---|---|---|
+| **Wallet (cosigner)** | Your normal EVM wallet. It sends every transaction and pays gas. | It must send every vault action, so a stolen PQ key file alone cannot move anything. |
+| **PQ key** | An LMS key (RFC 8554, H10/W4) built in your browser from a secret that is stored encrypted with your password. It has 1,024 one-time signing leaves. | It must sign every action that takes something out of your account, so a broken or stolen wallet key alone cannot move anything. |
+| **Vault account (PQ #N)** | Your account inside the QwaddleVault contract, numbered PQ #1, PQ #2, and so on. | It holds your NFTs, your ETH balance (deposits and sale proceeds) and your listings. |
+| **Recovery code** | A second LMS key, shown once as a 64-character code. | It can move the account to a new wallet and key after a waiting period, if you lose the wallet or the key. |
+
+Buying, minting and depositing need only the wallet: putting things into the vault is safe. Taking things out (listing, sending, withdrawing) needs the PQ key as well.
+
+## 3. Getting started
+
+### Connect your wallet and add the network
+
+1. Open the app and click **Connect wallet**. Any browser wallet that supports EVM chains works.
+2. The app asks the wallet to switch to Robinhood Chain (chain ID 4663; the testnet is 46630). If the wallet does not know the network, the app asks it to add it with the public RPC (`https://rpc.mainnet.chain.robinhood.com`, testnet `https://rpc.testnet.chain.robinhood.com`).
+3. You need a little ETH on Robinhood Chain for gas.
+
+### Create a PQ account
+
+Open **Vault** and follow the three steps.
+
+1. **Set a password** (10 characters or more). It encrypts your key in this browser with AES-256-GCM, using a key stretched from the password with PBKDF2-SHA256 (600,000 iterations). The password never leaves your browser and cannot be reset.
+2. **Save the recovery code.** It is 64 hexadecimal characters in groups of four, shown **once** and stored nowhere. Write it on paper and keep it offline.
+3. **Open the account.** The browser builds your LMS key (a few seconds), both keys sign a proof that you hold them, and your wallet sends one transaction. Your encrypted key file then downloads automatically. Keep that file as a backup.
+
+### Unlock and lock
+
+- **Unlock:** open **Vault** and enter your password. The unlocked key lives only in this tab's memory.
+- **Lock:** click **Lock vault**, disconnect the wallet, or reload the page. Switching accounts in your wallet also reloads the page.
+
+### Use a second device
+
+On the other device, connect the same wallet, open **Vault**, choose **Import key file**, pick your key file and enter its password. The key file carries a record of which one-time leaves were used. To stay safe when another device may have signed something that has not reached the chain yet, a device that has no record of a key skips 16 leaves past the on-chain counter.
+
+### What to keep safe
+
+| Keep | Why |
+|---|---|
+| Wallet seed phrase | The wallet must send every vault action and pays for mints and purchases. |
+| Key file and password | Together they unlock your PQ key. Neither works alone. |
+| Recovery code (on paper, offline) | It is the only way back if you lose the key file, the password or the wallet. |
+
+Never share the recovery code or the password, and never type them into any other site.
+
+## 4. Genesis
+
+Genesis (Qwaddle Genesis, symbol QWG) is the house collection: pixel penguins drawn on a 32x32 grid and stored fully on-chain.
+
+<!-- live:genesis -->
+
+| Rule | Value |
+|---|---|
+| Supply | 3,333 |
+| Price | Fixed in ETH when the collection is created: the ETH equivalent of about 2 USD at launch. Because it is fixed in ETH, its USD value moves with the ETH price. |
+| Limit | 3 per wallet (counted per sending wallet address). A single mint transaction can carry at most 20 items. |
+| Royalty | 5% of every resale on the Qwaddle marketplace |
+| Mint window | Opens when the traits are sealed, no end time |
+| Official badge | Genesis is created by the factory admin for the house account (PQ #1), which marks it as official. |
+
+Minted items go straight into your vault account, so you need a PQ account (and an unlocked vault) to mint.
+
+### On-chain pixel traits
+
+Each Genesis item has one trait in each of 10 categories: Background, Body, Belly, Feet, Neck, Charm, Eyes, Beak, Headwear and Held Item. The image and metadata are rendered by the contracts themselves. After the creator seals the collection, nobody can change the art, the traits or their weights.
+
+### The reveal step
+
+Traits are drawn from the hash of the chain block **after** your mint. This keeps anyone, including you, from picking the result in the mint transaction itself.
+
+- **Why it takes a moment:** until that next block exists, nobody knows the result. Until the result is stored, the item shows "Revealing".
+- **How it is stored:** right after a mint the app asks you to confirm a second transaction, `reveal`, that stores the result. Any later mint, transfer, listing or sale in the collection also stores it, and anyone may call `reveal`.
+- **How long:** the result must be stored within 256 chain blocks of the mint (about a minute when the chain is busy). If you closed the app, open the item and click **Reveal now**.
+- **Fallback:** if nothing stores it within 256 blocks, the item gets the fallback traits: the most common trait of each category (the earlier one on a tie). There is no second draw, so waiting can never buy a rarer item.
+- While an item is revealing, it cannot be listed or withdrawn from the vault. This stops anyone from buying it at a fixed price before its traits are known.
+
+### Rarity
+
+Each trait has a weight; the chance of a trait is its weight divided by the total weight of its category. The app ranks items by adding up how unlikely each of their traits is (the sum of −log(chance)); rank 1 is the rarest. Ranks are hidden until at least 100 items and 10% of the supply are minted (or the whole supply is out).
+
+Rarest trait in each category (from `brand/genesis/traits.json`, the file the deployment uploads):
+
+| Category | Traits | Rarest trait | Chance |
+|---|---|---|---|
+| Background | 11 | Absolute Zero | 1.5% |
+| Body | 10 | Aurora, Starlit | 2.5% each |
+| Belly | 10 | Glow Core | 1.5% |
+| Feet | 10 | Golden | 1% |
+| Neck | 9 | Hash Chain | 3% |
+| Charm | 9 | Medal of Waddle | 3% |
+| Eyes | 11 | Qubit Glow | 1% |
+| Beak | 9 | Golden | 1.5% |
+| Headwear | 13 | Frost Crown | 0.3% |
+| Held Item | 12 | Merkle Kite | about 1% (100 of 10,150) |
+
+Fallback traits: Aurora Night, Emperor, Plain, Orange, None, None, Bright, Classic, None, None (in the order above).
+
+## 5. Marketplace
+
+All trades happen inside the vault, between PQ accounts. Each action below shows how many one-time signatures it uses.
+
+| Action | Who approves | One-time signatures |
+|---|---|---|
+| Mint | Wallet (pays the price) | 0 |
+| Buy | Wallet (pays the exact listed price) | 0 |
+| Deposit ETH into your account | Wallet | 0 |
+| Deposit an NFT from your wallet | Wallet (approve, then deposit) | 0 |
+| List an item | PQ key + wallet | 1 |
+| Cancel a listing | PQ key + wallet | 1 |
+| Send an item to another PQ account | PQ key + wallet | 1 |
+| Withdraw ETH | PQ key + wallet | 1 |
+| Withdraw an NFT to a wallet | PQ key + wallet | 1 |
+
+### List and cancel
+
+Set a price in ETH (above 0). Each item can have one active listing. The item must be revealed. A listing ends when it sells, when you cancel it, or when the item leaves your account. Listings also stop being valid when you rotate your key, change your cosigner wallet or complete a recovery; list again afterwards.
+
+### Buy
+
+The buyer pays the exact listed price from the wallet. The item moves into the buyer's PQ account. Fees and royalties come out of the price, so the buyer pays nothing extra apart from gas.
+
+### Send between PQ accounts
+
+Enter the receiving PQ account number. The item moves inside the vault and stays under post-quantum signatures. Transfers cannot be undone, so check the number.
+
+### ETH in your vault account
+
+Your account balance holds ETH you deposited and your sale proceeds. **Withdraw** sends it to any address (by default the connected wallet).
+
+### Move an NFT to your wallet and back
+
+- **Withdraw to wallet:** the NFT becomes a normal ERC-721 token in your wallet. From then on it is protected only by your wallet's ECDSA key, not by your PQ key. The contract also records that the item has left the vault, and that record stays.
+- **Deposit back:** from **Vault**, tab **In your wallet**, deposit it into a PQ account (approve, then deposit). Sending a Qwaddle NFT to the vault address with a plain transfer is refused; use the deposit button.
+
+### Fees and royalties
+
+<!-- live:fees -->
+
+| What | Rate | Paid by | Goes to |
+|---|---|---|---|
+| Market fee | 1% of the sale price | Seller (out of the price) | Protocol payout wallet |
+| Creator royalty | Set per collection, 0 to 10%. Genesis: 5% | Seller (out of the price) | The collection's payout wallet |
+| Seller's share | Price minus fee minus royalty | | Seller's PQ account balance |
+| Primary fee on mints | 2.5% of the mint payment | Out of the mint payment | Protocol payout wallet |
+| Mint revenue | Mint payment minus the primary fee | | The collection's payout wallet |
+
+- Fees and royalties are rounded down to the wei. The remainder goes to the seller (sales) or to the collection (mints).
+- Rates are fixed when the vault is deployed and can never be changed for that deployment. The contract allows at most 10% for each fee and 10% for royalties. The 1% and 2.5% above are the deployment defaults; the in-app page shows the live values.
+- **Example:** a Genesis item sells for 1 ETH. The market fee is 0.01 ETH, the royalty 0.05 ETH, and the seller's account is credited 0.94 ETH.
+- **The vault holds no revenue.** Fees, mint revenue and royalties are sent directly to normal wallets inside the same mint or sale transaction. Only the seller's share stays in the vault, in the seller's own account.
+- If a payout wallet refuses a sale payment, that amount is credited to the seller instead, so no payout address can block sales. If the protocol wallet refuses a mint fee, the fee goes to the collection's payout wallet. If the collection's payout wallet refuses, mints of that collection fail.
+
+## 6. Utility, treasury and launchpad
+
+### Burn-to-launch
+
+The current contracts have no burn function and no launch credits. Burning items to launch a collection is not available.
+
+### Treasury and the house account
+
+PQ #1 is the house vault account. It owns the Genesis collection and can hold items, but it receives no fees, mint revenue or royalties: those go to the payout wallets described above.
+
+The **Treasury** page (footer link, or `#/treasury`) is read-only and needs no wallet. Every figure on it comes from contract state and contract events:
+
+- the protocol payout wallet, the Genesis payout wallet, any pending payout change and recent changes;
+- revenue paid out, from the vault's `Payout` events (Genesis mint revenue, primary fee, market fee, Genesis royalties), including refused payouts;
+- what PQ #1 holds, purchases made into PQ #1, and withdrawals from it.
+
+The house account may buy items from the market, and every purchase made into PQ #1 is listed on the Treasury page. This is the team's current policy and can change. It is not an offer, a promise of future purchases, or an investment.
+
+### Changing the protocol payout wallet
+
+Only the factory admin can change it, and only in two steps: a proposal, then execution at least **48 hours** later. The pending change is public. The admin or the current payout wallet can cancel it, and a change of admin clears it.
+
+### Launchpad status
+
+<!-- live:launch -->
+
+Launching is closed to other creators until the admin opens it. Until then only the admin and wallets on the creator allowlist can create collections. Opening launches is a one-way switch: once open, anyone can launch, and it cannot be closed again.
+
+### For creators (once you can launch)
+
+- Use **Create**. You need a PQ account; the wallet that creates the collection must be that account's cosigner.
+- **Art:** upload a palette and 32x32 pixel layers in up to 16 categories with up to 64 traits each (weights 1 to 10,000), then seal. Or point to existing metadata with a base URI. After launch the collection has no owner and cannot be changed.
+- **Settings:** supply, price, per-wallet limit, start and end time, royalty 0 to 10%.
+- **Payouts:** mint revenue (minus the primary fee) and royalties are sent straight to the wallet that created the collection. The account's current cosigner can point them at another wallet. Use a normal wallet as the payout address.
+- **Name rules:** name up to 64 characters, symbol up to 16, description up to 1,000; printable ASCII without `"` and `\`.
+
+## 7. Security model
+
+### What the post-quantum signature protects
+
+Everything inside the vault: your NFTs, your ETH balance and your listings. During the beta, every action that takes something out needs both a valid LMS signature and a transaction from your cosigner wallet. Neither one alone can move your assets.
+
+### What it does not protect
+
+- **Your wallet.** Its ECDSA key sends transactions, pays gas and pays for mints and purchases. ETH and NFTs held in the wallet itself are protected by that key only.
+- **NFTs withdrawn to a wallet,** and any sale on another marketplace.
+- **The chain itself.** Robinhood Chain is an Arbitrum Orbit chain (the contracts read its ArbSys precompile). The chain, its bridge and its infrastructure rely on classical cryptography.
+- **The sequencer.** It orders transactions and produces blocks. It could influence the block hashes that traits are drawn from, and it is trusted not to.
+- **The website.** The app builds and signs your operations in your browser. A tampered front-end with your password could ask you to approve something else, and your wallet cannot decode what the PQ key signed. Use the official site.
+- **Admin and payout keys.** The factory admin key, the payout wallets and the deployer are ECDSA keys. The admin cannot touch user funds, NFTs, listings or existing collections; it controls the launch gate, the creator allowlist and (with the 48-hour delay) the protocol payout wallet.
+
+### One-time leaves, and why the app tracks them
+
+An LMS key has 1,024 leaves, and each leaf may sign only one message. Signing two different messages with the same leaf would weaken the key. So:
+
+- the vault spends a leaf as soon as its signature checks out, even if the action then fails;
+- the app records a leaf as used **before** it signs, and the next signature uses the higher of the chain's counter and the local record plus one;
+- where the browser supports it, tabs take turns, so two tabs cannot pick the same leaf;
+- a downloaded key file carries these records to other devices, and a device with no record of a key skips 16 leaves.
+
+Leaf 0 of each key signs only its proof of possession. The signature meter in your account turns orange when fewer than 10% of the leaves are left.
+
+### Key rotation
+
+**Rotate key** (Vault, Security tab) moves the account to a fresh tree of 1,024 leaves made from the same secret. It uses one signature. Your items and balance stay, but open listings end. Rotate before the meter runs out.
+
+### Recovery with a delay
+
+If you lose the wallet, the key file or the password:
+
+1. Connect the wallet that should control the account, enter the recovery code and choose a password for the new key.
+2. Wait the recovery delay (3 days in the deployment defaults; the Security tab shows the live value; the contract allows 1 hour to 90 days).
+3. Finalize from that wallet. The account then has the new wallet and key; open listings end.
+
+During the delay the current key and wallet can cancel the recovery. A pending recovery shows at the top of the Security tab. Starting a recovery needs only the recovery code, which is why it waits and can be cancelled.
+
+### Changing the cosigner wallet
+
+Sign the change with your PQ key from the current wallet; the new wallet must then accept it. Open listings end.
+
+### Beta limits
+
+<!-- live:limits -->
+
+- ETH deposits are capped per account and for the whole vault (deployment defaults: 5 ETH per account, 100 ETH in total; the in-app page shows the live values). Sale proceeds are not capped, so nobody can block purchases by filling the vault.
+- The vault has no owner, no upgrade path, no pause and no rescue function.
+- Unaudited beta: the contracts have not had an external security review.
+
+### Verify the contracts yourself
+
+<!-- live:network -->
+
+Open the addresses in [section 8](#deployments) on the explorer (mainnet: `https://robinhoodchain.blockscout.com`, testnet: `https://explorer.testnet.chain.robinhood.com`). When the source is verified there, compare it with `contracts/src` in the repository. The contracts compile with Solidity 0.8.28, optimizer on with 200 runs, EVM version cancun.
+
+## 8. Technical reference
+
+### Contracts
+
+| Contract | Role |
+|---|---|
+| `QwaddleVault` | PQ accounts, NFT custody, ETH balances, listings and sales, payouts, recovery. No owner. |
+| `QwaddleFactory` | Launchpad: creates collections, launch gate and creator allowlist, protocol payout wallet with a 48-hour timelock. Only its collections can enter the vault. |
+| `QwaddleCollection` | One ownerless ERC-721 per launch. Mints straight into the vault; on-chain traits with the reveal step, or a base URI. |
+| `QwaddleRenderer` | Builds the SVG image and JSON metadata on-chain. |
+| `LMSVerifier` | Library: RFC 8554 verification with the SHA-256 precompile; the vault only accepts H10/W4. |
+| `PixelLayers` | Library: checks and stores the 32x32 run-length-encoded pixel layers. |
+
+### Operation types
+
+| Code | Name | `opData` | How it is sent |
+|---|---|---|---|
+| 1 | `OP_OPEN` | main pub ‖ recovery pub ‖ cosigner (packed) | `openAccount` (leaf-0 proofs) |
+| 2 | `OP_WITHDRAW_ETH` | `(address to, uint256 amount)` | `execute` |
+| 3 | `OP_UNVAULT_NFT` | `(address collection, uint256 tokenId, address to)` | `execute` |
+| 4 | `OP_TRANSFER_NFT` | `(address collection, uint256 tokenId, uint256 toAccount)` | `execute` |
+| 5 | `OP_LIST` | `(address collection, uint256 tokenId, uint256 price)` | `execute` |
+| 6 | `OP_CANCEL` | `(uint256 listingId)` | `execute` |
+| 7 | `OP_ROTATE_KEY` | `(bytes newPub, bytes pop)` | `execute` |
+| 8 | `OP_SET_COSIGNER` | `(address newCosigner)` | `execute`, then `acceptCosigner` |
+| 9 | `OP_CANCEL_RECOVERY` | empty | `execute` |
+| 10 | `OP_START_RECOVERY` | `(address newCosigner, bytes newMainPub)` | `startRecovery` (recovery key) |
+| 11 | `OP_ROTATE_RECOVERY` | `(bytes newPub, bytes pop)` | `execute` |
+
+`execute(accountId, opType, opData, deadline, sig)` must be sent by the account's cosigner before `deadline`. The leaf index is read from the signature. If the operation itself fails after the signature checks out, the leaf stays spent and the vault emits `OpFailed`.
+
+### Signature format
+
+- LMS parameter set `LMS_SHA256_M32_H10` (type 6) with `LMOTS_SHA256_N32_W4` (type 3): 2^10 = 1,024 leaves.
+- Public key: 56 bytes = LMS type (4) ‖ LM-OTS type (4) ‖ I (16) ‖ T[1] root (32).
+- Signature: 2,508 bytes = q (4) ‖ LM-OTS type (4) ‖ C (32) ‖ 67 × 32-byte y ‖ LMS type (4) ‖ 10 × 32-byte path.
+- A public key can back only one account role, ever.
+- Keys come from a 32-byte secret: each (purpose, chain ID, vault address, key epoch) gets its own tree, so a key is never shared across chains, deployments, roles or rotations.
+
+### Digest and domain separation
+
+Every signed operation signs this 32-byte message:
+
+```text
+keccak256(abi.encode(
+  DOMAIN_TAG,        // keccak256("QWADDLE_V2")
+  block.chainid,
+  vault address,
+  accountId,
+  keyEpoch,          // goes up on rotation and recovery
+  leaf,
+  opType,
+  deadline,          // app default: latest block + 30 minutes
+  keccak256(opData)
+))
+```
+
+A signature therefore cannot be replayed on another chain, another vault deployment, another account, after a key change, or after its deadline. Proofs of possession use `openPopDigest` (names both keys and the cosigner) and `keyPopDigest` (names the account and the purpose).
+
+### Events
+
+| Contract | Events |
+|---|---|
+| `QwaddleVault` | `AccountOpened`, `Deposited`, `Withdrawn`, `Credited`, `NftDeposited`, `NftMinted`, `NftMoved`, `NftUnvaulted`, `Listed`, `ListingClosed`, `Sold`, `Payout`, `PayoutFailed`, `CollectionPayoutChanged`, `LeafUsed`, `KeyRotated`, `CosignerProposed`, `CosignerChanged`, `RecoveryKeyRotated`, `OpFailed`, `RecoveryStarted`, `RecoveryCancelled`, `RecoveryFinalized` |
+| `QwaddleFactory` | `CollectionCreated`, `CreatorAllowed`, `LaunchesOpened`, `AdminTransferStarted`, `AdminTransferred`, `ProtocolPayoutProposed`, `ProtocolPayoutCancelled`, `ProtocolPayoutChanged` |
+| `QwaddleCollection` | ERC-721 `Transfer` / `Approval` / `ApprovalForAll`, `TraitsSealed`, `Revealed` |
+
+`Payout` kinds: 1 mint revenue, 2 primary fee, 3 market fee, 4 royalty. `Credited` reasons: 1 sale proceeds, 5 a refused fee or royalty credited to the seller.
+
+### Deployments
+
+| Network | Chain ID | Vault | Factory | Deploy block |
+|---|---|---|---|---|
+| Robinhood Chain | 4663 | not deployed yet | not deployed yet | |
+| Robinhood Chain testnet | 46630 | `0x36868f9f9ec643f7a4164896493bb5bb502dbba5` | `0x89479411ead06bf77ffc9b1a426e45ffbe7368b5` | 162016784 |
+
+The app reads these from `app/public/deployments/<chainId>.json`. The testnet deployment above runs an earlier version of the contracts in which fees, mint revenue and royalties were credited to vault accounts instead of being sent to payout wallets. This document describes the current contracts.
+
+### Verify a signature yourself
+
+`contracts/scripts/verify-user-tx.ts` re-checks real transactions independently: it decodes the calldata, rebuilds the signed digest off-chain and runs the LMS verifier from `@qwaddle/pq-signer` on it (it also checks that a 1-bit change makes the signature fail).
+
+```text
+cd contracts
+RPC_URL=<rpc url> npx tsx scripts/verify-user-tx.ts <txHash> [...]
+```
+
+Without `RPC_URL` it uses the public testnet RPC.
+
+## 9. FAQ
+
+**I lost my password.**
+The key file cannot be decrypted without it, and nobody can reset it. Use the recovery code (Vault, Security tab, Recover an account) to move the account to a new key. It completes after the recovery delay.
+
+**I lost my key file.**
+If this browser still has it, nothing is lost: unlock as usual and download a new backup. Otherwise use the recovery code.
+
+**I lost my recovery code.**
+Your account keeps working with the key file, password and wallet. The contract lets the current key replace the recovery key, but the app has no screen for this yet. Until then, keep the key file backup and password especially safe.
+
+**My wallet was compromised.**
+A wallet key alone cannot move anything out of your vault: that needs your PQ key too. If you still control the wallet, change the cosigner to a new wallet (Security tab). If you lost access, start a recovery from a new wallet with your recovery code. ETH and NFTs held in the wallet itself are not protected by the vault. If both the wallet and your key file with its password are compromised, the attacker can act as you; move what you can and start a recovery.
+
+**My NFT shows "Revealing".**
+Its traits are drawn from the block after the mint and are not stored yet. Open the item and click **Reveal now**, or wait for any mint, transfer, listing or sale in the collection. If nothing stores it within 256 blocks, it gets the fallback traits.
+
+**Why two confirmations when I mint?**
+The first transaction is the mint. The second is the reveal, which stores the traits drawn from the next block. You can skip it; the mint stands either way, but then the item needs a reveal within 256 blocks to avoid the fallback traits.
+
+**Can I list on OpenSea?**
+Only outside the vault. Withdraw the NFT to your wallet; it is then a normal ERC-721 token that any marketplace supporting Robinhood Chain can trade. Post-quantum protection ends when it leaves the vault, and the contracts publish no royalty information for other marketplaces. You can deposit it back at any time.
+
+**Is Qwaddle safe to use?**
+It is an unaudited beta. The design is meant to reduce specific risks, not remove all risk. Only use amounts you can afford to lose.

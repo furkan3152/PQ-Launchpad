@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { parseEther, toHex, type Hex } from "viem";
 import { KeyPurpose, OpType } from "@qwaddle/pq-signer";
 
-import { ACCOUNT_CAP, DAY, DL, deploy, enc, key, keyPop, openPop, openPops, opError, pubHex, signOp } from "../testkit/qwaddle.js";
+import { ACCOUNT_CAP, DAY, DL, PROTOCOL_PAYOUT, deploy, enc, key, keyPop, openPop, openPops, opError, pubHex, signOp } from "../testkit/qwaddle.js";
 
 type Env = Awaited<ReturnType<typeof deploy>>;
 
@@ -237,11 +237,13 @@ describe("QwaddleVault", () => {
   });
 
   describe("launchpad and marketplace", () => {
-    it("mints into the buyer's PQ account and pays the creator's PQ account", async () => {
+    it("mints into the buyer's PQ account and pays the creator's wallet and the protocol directly", async () => {
       const env = await deploy();
       const creator = await openAccount(env, 1, "creator");
       const buyer = await openAccount(env, 2, "buyer");
       const col = await createCollection(env, creator);
+      const bal = (a: `0x${string}`) => env.publicClient.getBalance({ address: a });
+      const creatorBefore = await bal(creator.w.account.address);
       await col.write.mint([3n, buyer.id], { value: parseEther("0.3"), account: buyer.w.account });
 
       for (const id of [1n, 2n, 3n]) {
@@ -250,8 +252,12 @@ describe("QwaddleVault", () => {
       }
       assert.equal((await env.vault.read.holdingsOf([buyer.id])).length, 3);
       const fee = (parseEther("0.3") * 250n) / 10_000n;
-      assert.equal((await env.vault.read.getAccount([1n])).balance, fee);
-      assert.equal((await env.vault.read.getAccount([creator.id])).balance, parseEther("0.3") - fee);
+      // Nothing is credited inside the vault: revenue left in the mint transaction.
+      assert.equal((await env.vault.read.getAccount([1n])).balance, 0n);
+      assert.equal((await env.vault.read.getAccount([creator.id])).balance, 0n);
+      assert.equal(await bal(PROTOCOL_PAYOUT), fee);
+      assert.equal((await bal(creator.w.account.address)) - creatorBefore, parseEther("0.3") - fee);
+      assert.equal(await bal(env.vault.address), 0n);
       await checkAccounting(env);
     });
 
@@ -322,13 +328,17 @@ describe("QwaddleVault", () => {
         env.vault,
         "WrongPrice",
       );
+      const creatorBefore = await env.publicClient.getBalance({ address: creator.w.account.address });
       await env.vault.write.buy([listingId, buyer.id], { value: parseEther("1"), account: buyer.w.account });
 
       assert.equal(await env.vault.read.ownerAccount([col.address, 1n]), buyer.id);
       const fee = parseEther("0.01");
       const royalty = parseEther("0.05");
-      assert.equal((await env.vault.read.getAccount([1n])).balance, fee);
-      assert.equal((await env.vault.read.getAccount([creator.id])).balance, royalty);
+      // Fee and royalty are paid out directly; only the seller's proceeds stay in the vault.
+      assert.equal((await env.vault.read.getAccount([1n])).balance, 0n);
+      assert.equal((await env.vault.read.getAccount([creator.id])).balance, 0n);
+      assert.equal(await env.publicClient.getBalance({ address: PROTOCOL_PAYOUT }), fee);
+      assert.equal((await env.publicClient.getBalance({ address: creator.w.account.address })) - creatorBefore, royalty);
       assert.equal((await env.vault.read.getAccount([seller.id])).balance, parseEther("1") - fee - royalty);
       await revertWithCustomError(
         env.vault.write.buy([listingId, buyer.id], { value: parseEther("1") }),

@@ -32,8 +32,21 @@ import {IQwaddleCollection} from "./interfaces/IQwaddleCollection.sol";
  * finalizeRecovery), so no account can be attached to a wallet that did not agree.
  *
  * Caps: ACCOUNT_BALANCE_CAP and GLOBAL_TVL_CAP limit ETH deposited with depositETH.
- * Sale, royalty, fee and mint credits are not capped, so no third party can block buys
- * or mints by filling the vault.
+ * Sale credits are not capped, so no third party can block buys by filling the vault.
+ *
+ * Direct payouts: the vault holds no revenue. Inside the mint or buy transaction it sends
+ * the primary fee and the market fee to factory.protocolPayout(), and mint revenue and
+ * royalties to collectionPayout(collection) (event Payout). Only a seller's proceeds
+ * are credited, to the seller's own PQ account. Every payout call gets exactly
+ * PAYOUT_GAS and returns no data, and the sender must leave enough gas for that, so a
+ * failure cannot be forced with a low gas limit. If a payout fails (event PayoutFailed):
+ * - mint: a failed primary fee is added to the creator payout; a failed creator payout
+ *   reverts the mint (it only affects the creator's own collection);
+ * - buy: the failed market fee or royalty is credited to the seller instead, so no
+ *   payout address can block a secondary sale.
+ * Payout addresses are expected to be wallets (EOAs or simple smart wallets).
+ * A collection's payout wallet is the wallet that created it (collection.creator()) until
+ * the creator account's current cosigner sets another with setCollectionPayout.
  *
  * There is no owner, no upgrade path, no pause and no rescue function.
  */
@@ -46,6 +59,12 @@ contract QwaddleVault is ReentrancyGuard {
     uint256 public constant MAX_FEE_BPS = 1_000;
     uint256 public constant MAX_ROYALTY_BPS = 1_000;
     uint256 public constant TREASURY_ACCOUNT = 1;
+    /// Gas given to every payout call (see the contract notes).
+    uint256 public constant PAYOUT_GAS = 100_000;
+    uint8 public constant PAY_MINT = 1;
+    uint8 public constant PAY_PRIMARY_FEE = 2;
+    uint8 public constant PAY_MARKET_FEE = 3;
+    uint8 public constant PAY_ROYALTY = 4;
 
     uint8 public constant OP_OPEN = 1;
     uint8 public constant OP_WITHDRAW_ETH = 2;
@@ -130,6 +149,8 @@ contract QwaddleVault is ReentrancyGuard {
     mapping(uint256 => NftRef[]) private _holdings;
     mapping(address => mapping(uint256 => uint256)) private _holdingIndex; // 1-based
     mapping(address => uint256[]) private _accountsByCosigner;
+    /// Payout wallet set with setCollectionPayout (0 = collection.creator()).
+    mapping(address => address) private _payout;
 
     // ------------------------------------------------------------------- events
 
@@ -148,6 +169,11 @@ contract QwaddleVault is ReentrancyGuard {
     );
     event ListingClosed(uint256 indexed listingId);
     event Sold(uint256 indexed listingId, uint256 indexed buyerAccount, address buyer, uint256 price);
+    /// ETH sent out of the vault as revenue. kind: PAY_MINT, PAY_PRIMARY_FEE, PAY_MARKET_FEE, PAY_ROYALTY.
+    event Payout(address indexed collection, uint8 indexed kind, address indexed to, uint256 amount);
+    event CollectionPayoutChanged(address indexed collection, address indexed payout);
+    /// A payout `to` refused; see the contract notes for where the amount went instead.
+    event PayoutFailed(address indexed collection, uint8 indexed kind, address indexed to, uint256 amount);
     event LeafUsed(uint256 indexed accountId, bool recoveryKey, uint32 leaf, uint8 opType);
     event KeyRotated(uint256 indexed accountId, uint32 keyEpoch, bytes16 newKeyId);
     event CosignerChanged(uint256 indexed accountId, address cosigner);
@@ -160,9 +186,8 @@ contract QwaddleVault is ReentrancyGuard {
     event RecoveryFinalized(uint256 indexed accountId, uint32 keyEpoch);
 
     uint8 private constant CREDIT_SALE = 1;
-    uint8 private constant CREDIT_ROYALTY = 2;
-    uint8 private constant CREDIT_FEE = 3;
-    uint8 private constant CREDIT_MINT = 4;
+    /// A market fee or royalty whose payout failed, credited to the seller (see buy).
+    uint8 private constant CREDIT_PAYOUT_FALLBACK = 5;
     /// See _touch: gas cap and batch count for the collection's reveal().
     uint256 private constant TOUCH_GAS = 150_000;
     uint256 private constant TOUCH_BATCHES = 2;
@@ -239,6 +264,12 @@ contract QwaddleVault is ReentrancyGuard {
 
     function getListing(uint256 listingId) external view returns (Listing memory) {
         return _listings[listingId];
+    }
+
+    /// Wallet that receives `collection`'s mint revenue (minus the primary fee) and royalties.
+    function collectionPayout(address collection) public view returns (address p) {
+        p = _payout[collection];
+        if (p == address(0)) p = IQwaddleCollection(collection).creator();
     }
 
     function cosignerOf(uint256 accountId) external view returns (address) {
@@ -382,13 +413,14 @@ contract QwaddleVault is ReentrancyGuard {
             }
             _assign(collection, id, toAccountId);
         }
-        if (msg.value > 0) {
-            uint256 fee = msg.value * PRIMARY_FEE_BPS / BPS;
-            uint256 creator = IQwaddleCollection(collection).creatorAccountId();
-            if (fee > 0) _creditTagged(TREASURY_ACCOUNT, fee, CREDIT_FEE);
-            _creditTagged(creator, msg.value - fee, CREDIT_MINT);
-        }
         emit NftMinted(toAccountId, collection, firstTokenId, quantity);
+        if (msg.value > 0) {
+            // Rounding: the fee rounds down, the creator payout gets the rest.
+            uint256 fee = msg.value * PRIMARY_FEE_BPS / BPS;
+            uint256 rest = msg.value - fee;
+            if (!_pay(collection, PAY_PRIMARY_FEE, factory.protocolPayout(), fee)) rest = msg.value;
+            if (!_pay(collection, PAY_MINT, collectionPayout(collection), rest)) revert TransferFailed();
+        }
     }
 
     /// @notice Buy a listed NFT into `toAccountId`, paying exactly the listed price.
@@ -406,12 +438,31 @@ contract QwaddleVault is ReentrancyGuard {
         _move(collection, tokenId, seller, toAccountId);
         _touch(collection);
 
+        // Rounding: fee and royalty round down, the seller gets the rest.
         uint256 fee = price * MARKET_FEE_BPS / BPS;
         uint256 royalty = price * IQwaddleCollection(collection).royaltyBps() / BPS;
-        if (fee > 0) _creditTagged(TREASURY_ACCOUNT, fee, CREDIT_FEE);
-        if (royalty > 0) _creditTagged(IQwaddleCollection(collection).creatorAccountId(), royalty, CREDIT_ROYALTY);
         _creditTagged(seller, price - fee - royalty, CREDIT_SALE);
         emit Sold(listingId, toAccountId, msg.sender, price);
+
+        // Interactions last. A payout that fails goes to the seller, so it cannot block the sale.
+        uint256 back;
+        if (!_pay(collection, PAY_MARKET_FEE, factory.protocolPayout(), fee)) back = fee;
+        if (!_pay(collection, PAY_ROYALTY, collectionPayout(collection), royalty)) back += royalty;
+        if (back > 0) _creditTagged(seller, back, CREDIT_PAYOUT_FALLBACK);
+    }
+
+    /// Sends `amount` to `to` with exactly PAYOUT_GAS and no return data copied. Reverts
+    /// (OutOfGas) unless the callee can get all of PAYOUT_GAS, so a sender cannot make a
+    /// payout fail by choosing a low gas limit. Returns false if `to` refused.
+    function _pay(address collection, uint8 kind, address to, uint256 amount) private returns (bool ok) {
+        if (amount == 0) return true;
+        // 64/63 for the call's 1/64 rule, plus the call's own cost (value, cold account, new account).
+        if (gasleft() < PAYOUT_GAS * 64 / 63 + 40_000) revert OutOfGas();
+        assembly ("memory-safe") {
+            ok := call(PAYOUT_GAS, to, amount, 0, 0, 0, 0)
+        }
+        if (ok) emit Payout(collection, kind, to, amount);
+        else emit PayoutFailed(collection, kind, to, amount);
     }
 
     // ------------------------------------------------------ signed entry points
@@ -495,6 +546,20 @@ contract QwaddleVault is ReentrancyGuard {
         } else {
             revert UnknownOp();
         }
+    }
+
+    /**
+     * @notice Set the wallet that receives `collection`'s mint revenue and royalties. Only
+     *         the current cosigner of the collection's creator account, so the right follows
+     *         LMS-signed cosigner changes. A wallet that refuses ETH makes the collection's
+     *         mints revert; it never blocks a secondary sale (see buy).
+     */
+    function setCollectionPayout(address collection, address to) external nonReentrant {
+        if (!factory.isCollection(collection)) revert NotCollection();
+        if (msg.sender != _accounts[IQwaddleCollection(collection).creatorAccountId()].cosigner) revert NotCosigner();
+        if (to == address(0) || to == address(this)) revert ZeroAddress();
+        _payout[collection] = to;
+        emit CollectionPayoutChanged(collection, to);
     }
 
     /**

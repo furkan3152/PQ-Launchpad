@@ -3,16 +3,18 @@
  * pending admin; anyone else gets the not-authorized state here as well.
  *
  * Every figure comes from contract reads or the vault / factory event logs:
- * Genesis progress (collection reads), treasury balance (vault account 1), fees
- * (Credited events tagged as fees), sales (Sold events), allowlist and admin
- * proposals (factory events).
+ * Genesis progress (collection reads), revenue paid out (vault Payout events: the vault
+ * holds no revenue, every fee, mint proceed and royalty is sent straight to a wallet),
+ * the fee wallet and its timelocked changes (factory), the house account balance (vault
+ * account 1, which earns nothing), sales (Sold events), allowlist and admin proposals
+ * (factory events).
  */
 import { useState, type ReactNode } from "react";
 import { getAddress, isAddress, parseEventLogs, zeroAddress, type Address } from "viem";
 import { vaultAbi } from "../abi.generated";
 import { useApp, useGate, useGateActions } from "../state";
 import type { Reader } from "../lib/chain";
-import type { GateState } from "../lib/gate";
+import { readProtocolPayout, type GateState, type ProtocolPayout } from "../lib/gate";
 import { blockTime } from "../lib/home";
 import { activity, listCollections, mintState, pool, vaultLogs, type Collection } from "../lib/market";
 import { acceptTreasuryControl, pendingCosignerOf, readAccount } from "../lib/session";
@@ -54,7 +56,11 @@ import {
 } from "../components/ui";
 
 const TREASURY_ACCOUNT = 1n;
-const CREDIT_FEE = 3;
+/** QwaddleVault PAY_* kinds. */
+const PAY_MINT = 1;
+const PAY_PRIMARY_FEE = 2;
+const PAY_MARKET_FEE = 3;
+const PAY_ROYALTY = 4;
 const PHRASE = "OPEN LAUNCHPAD";
 const lc = (a: string) => a.toLowerCase();
 
@@ -67,22 +73,32 @@ interface AdminData {
   createdBy: Map<string, number>;
   sales: number;
   volume: bigint;
-  /** All-time fees credited to the treasury account (primary + market). */
+  /** All-time fees paid out to the fee wallet (primary + market). */
   fees: bigint;
+  /** All-time Genesis mint proceeds and royalties paid out to its payout wallet. */
+  genesisPaid: bigint;
+  /** Balance of the house account (PQ #1). It earns no revenue. */
   treasury: bigint | null;
+  payout: ProtocolPayout | null;
 }
 
 async function loadAdmin(r: Reader): Promise<AdminData> {
-  const [cols, acts, logs, treasury] = await Promise.all([
+  const [cols, acts, logs, treasury, payout] = await Promise.all([
     listCollections(r),
     activity(r),
     vaultLogs(r),
     readAccount(r, TREASURY_ACCOUNT)
       .then((a) => a.balance)
       .catch(() => null),
+    readProtocolPayout(r),
   ]);
-  const fees = parseEventLogs({ abi: vaultAbi, logs, eventName: "Credited" })
-    .filter((l) => l.args.accountId === TREASURY_ACCOUNT && Number(l.args.reason) === CREDIT_FEE)
+  const paid = parseEventLogs({ abi: vaultAbi, logs, eventName: "Payout" });
+  const fees = paid
+    .filter((l) => l.args.kind === PAY_PRIMARY_FEE || l.args.kind === PAY_MARKET_FEE)
+    .reduce((s, l) => s + l.args.amount, 0n);
+  const genesisAddr = cols.find((c) => c.official)?.address;
+  const genesisPaid = paid
+    .filter((l) => genesisAddr && lc(l.args.collection) === lc(genesisAddr) && (l.args.kind === PAY_MINT || l.args.kind === PAY_ROYALTY))
     .reduce((s, l) => s + l.args.amount, 0n);
   const sales = acts.filter((a) => a.kind === "sale");
   const createdBy = new Map<string, number>();
@@ -94,7 +110,9 @@ async function loadAdmin(r: Reader): Promise<AdminData> {
     sales: sales.length,
     volume: sales.reduce((s, a) => s + (a.kind === "sale" ? a.price : 0n), 0n),
     fees,
+    genesisPaid,
     treasury,
+    payout,
   };
 }
 
@@ -271,9 +289,9 @@ function Console({ gate }: { gate: GateState }) {
                 )}
               </div>
               <div className="panel ad-kpi rise" style={riseStyle(2)}>
-                <div className="ad-kpi-k">Treasury balance</div>
+                <div className="ad-kpi-k">Fees paid out</div>
                 {data ? (
-                  <Stat label={`${eth(data.fees, 4)} ETH in fees, all time`} value={eth(data.treasury, 4)} unit={data.treasury === null ? undefined : "ETH"} />
+                  <Stat label="Primary + market fees, sent straight to the fee wallet" value={eth(data.fees, 4)} unit="ETH" />
                 ) : (
                   <KpiSkeleton />
                 )}
@@ -614,6 +632,7 @@ function CreatorsPanel({ gate, data }: { gate: GateState; data: AdminData | unde
 }
 
 function TreasuryPanel({ data }: { data: AdminData | undefined }) {
+  const p = data?.payout;
   return (
     <Panel id="treasury" icon="wallet" title="Fees & treasury">
       <div className="panel-b stack">
@@ -621,17 +640,27 @@ function TreasuryPanel({ data }: { data: AdminData | undefined }) {
           <SkeletonRows rows={3} />
         ) : (
           <>
+            <Callout icon="shield">
+              The vault keeps no revenue. Fees, Genesis mint proceeds and royalties leave in the same transaction, straight to the
+              wallets below. Only sellers' proceeds stay in their own PQ accounts.
+            </Callout>
             <KeyValues
               rows={[
-                { k: "Treasury", v: `PQ #${String(TREASURY_ACCOUNT)}` },
-                { k: "Fees credited, all time", v: `${eth(data.fees, 4)} ETH` },
+                { k: "Fee wallet (primary + market fee)", v: p ? <CopyAddress address={p.address} /> : "not available on this deployment" },
+                {
+                  k: "Genesis payout wallet",
+                  v: data.genesis?.payout ? <CopyAddress address={data.genesis.payout} /> : "—",
+                },
+                { k: "Fees paid out, all time", v: `${eth(data.fees, 4)} ETH` },
+                { k: "Genesis proceeds + royalties paid out", v: `${eth(data.genesisPaid, 4)} ETH` },
                 { k: "Marketplace sales", v: fmtInt(data.sales) },
                 { k: "Sale volume", v: `${eth(data.volume, 4)} ETH` },
-                { k: "Balance", v: data.treasury === null ? "—" : `${eth(data.treasury, 4)} ETH`, total: true },
+                { k: `House account PQ #${String(TREASURY_ACCOUNT)} (earns nothing)`, v: data.treasury === null ? "—" : `${eth(data.treasury, 4)} ETH`, total: true },
               ]}
             />
+            {p && <FeeWallet payout={p} />}
             <div className="row between wrap-row">
-              <span className="hint">Withdrawals are signed with the treasury account's PQ key, from the Vault page of the wallet that cosigns it.</span>
+              <span className="hint">The house account holds Genesis items bought from the floor. It signs with its PQ key, from the Vault page of the wallet that cosigns it.</span>
               <ButtonLink to="/vault" size="sm" icon="vault">
                 Open Vault
               </ButtonLink>
@@ -646,6 +675,78 @@ function TreasuryPanel({ data }: { data: AdminData | undefined }) {
         )}
       </div>
     </Panel>
+  );
+}
+
+/** Timelocked change of the fee wallet: propose, wait PAYOUT_DELAY, execute; cancellable. */
+function FeeWallet({ payout }: { payout: ProtocolPayout }) {
+  const actions = useGateActions();
+  const { gate } = useGate();
+  const { busy } = useApp();
+  const [raw, setRaw] = useState("");
+  const [sending, setSending] = useState<"propose" | "cancel" | "execute" | null>(null);
+  const v = validateAddress(raw);
+  const same = !!v.addr && lc(v.addr) === lc(payout.address);
+  const error = v.error ?? (same ? "That is the current fee wallet." : null);
+  const isAdmin = !!gate?.isAdmin;
+  const now = Math.floor(Date.now() / 1000);
+  const ready = !!payout.pending && now >= payout.pending.readyAt;
+  const hours = Math.round(payout.delay / 3600);
+
+  const act = async (kind: "propose" | "cancel" | "execute") => {
+    setSending(kind);
+    const ok =
+      kind === "propose"
+        ? await actions.proposeProtocolPayout(v.addr!)
+        : kind === "cancel"
+          ? await actions.cancelProtocolPayout()
+          : await actions.executeProtocolPayout();
+    setSending(null);
+    if (ok && kind === "propose") setRaw("");
+  };
+
+  return (
+    <div className="stack tight">
+      {payout.pending ? (
+        <Callout tone={ready ? "aurora" : "danger"} icon="alert">
+          Pending fee wallet change to <span className="mono">{short(payout.pending.address)}</span>, possible from{" "}
+          {new Date(payout.pending.readyAt * 1000).toLocaleString()}. Anyone can see this. If you did not propose it, cancel it and
+          secure the admin wallet.
+          {isAdmin && (
+            <div className="row wrap-row">
+              <Button size="sm" variant="ghost" loading={sending === "cancel"} disabled={!!busy && sending !== "cancel"} onClick={() => void act("cancel")}>
+                Cancel change
+              </Button>
+              <Button size="sm" variant="gold" loading={sending === "execute"} disabled={!ready || (!!busy && sending !== "execute")} onClick={() => void act("execute")}>
+                Apply change
+              </Button>
+            </div>
+          )}
+        </Callout>
+      ) : null}
+      {isAdmin && (
+        <form
+          className="ad-propose"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (v.addr && !error) void act("propose");
+          }}
+        >
+          <Field
+            label="New fee wallet"
+            error={raw.trim() ? error : null}
+            hint={raw.trim() && !error ? v.hint : `Takes effect only after a public ${hours} hour wait, and can be cancelled until then. Use a normal wallet, not a contract.`}
+          >
+            {(id, d) => (
+              <Input id={id} aria-describedby={d} mono value={raw} onChange={(e) => setRaw(e.target.value)} placeholder="0x…" spellCheck={false} autoComplete="off" invalid={!!raw.trim() && !!error} />
+            )}
+          </Field>
+          <Button type="submit" variant="ghost" loading={sending === "propose"} disabled={!v.addr || !!error || (!!busy && sending !== "propose")}>
+            Propose
+          </Button>
+        </form>
+      )}
+    </div>
   );
 }
 
