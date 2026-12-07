@@ -1,0 +1,23 @@
+# Reveal keeper for Qwaddle Genesis on Robinhood Chain testnet (stores mint trait seeds
+# inside their 256-L2-block window). Its key is derived from KEEPER_SEED, which Render
+# generates; the keeper prints its address at start so it can be funded with a little ETH.
+services:
+  - type: worker
+    name: qwaddle-keeper-testnet
+    runtime: node
+    plan: starter
+    region: oregon
+    branch: ccr-2bf5094d-9s3kl8
+    buildCommand: npm ci
+    startCommand: cd contracts && npx tsx scripts/reveal-keeper.ts 10 0
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: COLLECTION
+        value: "0x94E665d3E68666aA8Fc223368B9Aa10ad8cf9530"
+      - key: RPC_URL
+        value: https://rpc.testnet.chain.robinhood.com
+      - key: EXPECT_CHAIN_ID
+        value: "46630"
+      - key: KEEPER_SEED
+        generateValue: true
