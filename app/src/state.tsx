@@ -100,6 +100,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // Actions in flight, and whether a wallet account/network change is waiting for them.
   const inFlight = useRef(0);
   const reloadPending = useRef(false);
+  // A Disconnect from another tab that waits for the action in progress here.
+  const disconnectPending = useRef(false);
 
   // The public reader retries with backoff (and when the browser comes back online or the
   // tab regains focus) until it loads, so one failed fetch does not break the session.
@@ -286,6 +288,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         off();
         setBusy(null);
         inFlight.current--;
+        // A Disconnect from another tab arrived mid-action: apply it now.
+        if (inFlight.current === 0 && disconnectPending.current && isDisconnected()) {
+          disconnectPending.current = false;
+          setSession(null);
+          setChain(null);
+        }
         // A wallet account/network change arrived mid-action: reload once it is over,
         // after a short pause so the outcome can be read.
         if (inFlight.current === 0 && reloadPending.current) window.setTimeout(() => window.location.reload(), 4000);
@@ -364,6 +372,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (!isDisconnectEvent(e)) return;
+      // Not in the middle of an action here: it may still need the unlocked key (a key
+      // rotation rebuilds the key from it). Disconnect once the action is over.
+      if (inFlight.current > 0) {
+        disconnectPending.current = true;
+        return;
+      }
       setSession(null);
       setChain(null);
     };
