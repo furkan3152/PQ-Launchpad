@@ -6,7 +6,7 @@
 import { BaseError, ContractFunctionRevertedError, parseEventLogs, toFunctionSelector, type Address, type Log } from "viem";
 import { collectionAbi, factoryAbi, vaultAbi } from "../abi.generated";
 import { logsUpToHead, type Reader } from "./chain";
-import { isOfficial } from "./gate";
+import { assertCollection, isOfficial, markCollections } from "./gate";
 
 /** Runs `fn` over `items` with at most `n` calls in flight. */
 export async function pool<T, R>(items: readonly T[], n: number, fn: (t: T, i: number) => Promise<R>): Promise<R[]> {
@@ -73,7 +73,12 @@ type ColFn =
   | "onchainTraits"
   | "sealed_";
 
+/**
+ * Reads a collection. Checks first that the factory created it (cached), so a crafted
+ * link to some other contract shows a warning instead of that contract's own answers.
+ */
 export async function readCollection(r: Reader, address: Address): Promise<Collection> {
+  await assertCollection(r, address);
   const read = <T>(functionName: ColFn) =>
     r.publicClient.readContract({ address, abi: collectionAbi, functionName } as never) as Promise<T>;
   const [name, symbol, description, price, maxSupply, totalMinted, maxPerWallet, royaltyBps, creatorAccountId, creator, startTime, endTime, onchainTraits, sealed, official] =
@@ -126,6 +131,7 @@ export async function listCollections(r: Reader): Promise<Collection[]> {
     });
     addrs.push(...page);
   }
+  markCollections(r, addrs);
   return pool(addrs, 6, (a) => readCollection(r, a));
 }
 

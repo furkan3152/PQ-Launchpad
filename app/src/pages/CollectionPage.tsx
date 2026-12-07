@@ -20,6 +20,7 @@ import {
   type Listing,
 } from "../lib/market";
 import { finishReveal, mint } from "../lib/session";
+import { isNotCollection } from "../lib/gate";
 import {
   WalletCapNote,
   AccountRef,
@@ -34,6 +35,7 @@ import {
   Icon,
   IconButton,
   Input,
+  NotCollectionWarning,
   Loading,
   NftCard,
   NftCardSkeleton,
@@ -138,6 +140,7 @@ function useCollection(address: Address) {
 
 export function CollectionPage({ address, tab }: { address: Address; tab: "items" | "activity" }) {
   const { data, error } = useCollection(address);
+  if (isNotCollection(error)) return <NotCollectionWarning address={address} />;
   if (error)
     return (
       <div className="page">

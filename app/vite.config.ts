@@ -7,7 +7,9 @@ const DEFAULT_RPC = "http://127.0.0.1:8545";
 /**
  * Production builds carry the Content-Security-Policy in a <meta> tag as well, so a host
  * that sets no headers still gets it. vercel.json sends the same policy as a header,
- * which also covers frame-ancestors (a meta tag cannot).
+ * which also covers frame-ancestors (a meta tag cannot). The Render static site does not
+ * read vercel.json: its headers are set in the Render dashboard, see docs/render-headers.md.
+ * Where no header is set, src/lib/frame.ts keeps the app from running inside a frame.
  */
 function cspMeta(rpcUrls: string[]): Plugin {
   // Reads go to VITE_RPC_URL and, when set, VITE_RPC_FALLBACK_URL. The wallet RPC

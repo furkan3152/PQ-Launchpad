@@ -103,6 +103,7 @@ export function App() {
           {route.page === "admin" && <AdminGate />}
           {/* Local key generation only: no wallet, admin role or deployment needed. */}
           {route.page === "treasury-keys" && <TreasuryKeys />}
+          {route.page === "notfound" && <NotFound />}
         </div>
         </Suspense>
       </main>
