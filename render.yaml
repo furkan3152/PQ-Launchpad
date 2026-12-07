@@ -22,6 +22,9 @@ services:
       - key: VITE_CHAIN_NAME
         value: Robinhood Chain
       - key: VITE_RPC_URL
+        value: https://rpc.qwaddle.app
+      # Used when the gateway is unreachable (viem fallback transport).
+      - key: VITE_RPC_FALLBACK_URL
         value: https://rpc.mainnet.chain.robinhood.com
       - key: VITE_WALLET_RPC_URL
         value: https://rpc.mainnet.chain.robinhood.com
@@ -45,7 +48,7 @@ services:
         value: max-age=31536000; includeSubDomains
       - path: /*
         name: Content-Security-Policy
-        value: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://rpc.mainnet.chain.robinhood.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+        value: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://rpc.qwaddle.app https://rpc.mainnet.chain.robinhood.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
       - path: /deployments/*
         name: Cache-Control
         value: no-store
