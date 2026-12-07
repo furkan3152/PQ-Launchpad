@@ -135,7 +135,7 @@ export function Admin() {
     if (error) {
       return (
         <div className="page">
-          <EmptyState title="Could not read the launch gate" pose="shield" action={<Button icon="refresh" onClick={refresh}>Try again</Button>}>
+          <EmptyState as="h1" title="Could not read the launch gate" pose="shield" action={<Button icon="refresh" onClick={refresh}>Try again</Button>}>
             {error}
           </EmptyState>
         </div>
@@ -157,6 +157,7 @@ function NotAuthorized() {
   return (
     <div className="page">
       <EmptyState
+        as="h1"
         title="Admin only"
         pose="shield"
         action={

@@ -96,9 +96,17 @@ function readClient(chainId: number, rpc: string, fallbackRpc?: string): PublicC
   }) as PublicClient;
 }
 
+/** Display name of the app's chain, for prompts and error text. */
+function appChainName(): string {
+  return String(import.meta.env.VITE_CHAIN_NAME || KNOWN_NAMES[DEFAULT_CHAIN_ID] || `chain ${DEFAULT_CHAIN_ID}`);
+}
+
+/** The one message for every way a network switch can be refused or skipped. */
+const switchText = () => `Switch your wallet to ${appChainName()} to continue.`;
+
 async function loadDeployment(chainId: number): Promise<Deployment> {
   const res = await fetch(`/deployments/${chainId}.json`, { cache: "no-store" });
-  if (!res.ok) throw new Error(`Qwaddle is not deployed on chain ${chainId}. Switch network in your wallet.`);
+  if (!res.ok) throw new Error(`Qwaddle runs on ${appChainName()}. Switch your wallet to it to continue.`);
   const deployment = (await res.json()) as Deployment;
   if (deployment.chainId !== chainId) throw new Error("Deployment file does not match the chain");
   return deployment;
@@ -125,20 +133,26 @@ async function ensureNetwork(eth: EIP1193Provider) {
     await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId }] });
   } catch (err) {
     const code = (err as { code?: number; data?: { originalError?: { code?: number } } }).code ?? (err as { data?: { originalError?: { code?: number } } }).data?.originalError?.code;
-    if (code !== 4902) throw new Error(`Switch your wallet to ${import.meta.env.VITE_CHAIN_NAME || KNOWN_NAMES[want] || `chain ${want}`} to continue.`);
+    if (code !== 4902) throw new Error(switchText());
     const explorer = import.meta.env.VITE_EXPLORER_URL as string | undefined;
-    await eth.request({
-      method: "wallet_addEthereumChain",
-      params: [
-        {
-          chainId,
-          chainName: String(import.meta.env.VITE_CHAIN_NAME || KNOWN_NAMES[want] || `Chain ${want}`),
-          nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-          rpcUrls: [rpc],
-          ...(explorer ? { blockExplorerUrls: [explorer] } : {}),
-        },
-      ],
-    } as never);
+    try {
+      await eth.request({
+        method: "wallet_addEthereumChain",
+        params: [
+          {
+            chainId,
+            chainName: String(import.meta.env.VITE_CHAIN_NAME || KNOWN_NAMES[want] || `Chain ${want}`),
+            nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+            rpcUrls: [rpc],
+            ...(explorer ? { blockExplorerUrls: [explorer] } : {}),
+          },
+        ],
+      } as never);
+    } catch {
+      throw new Error(switchText());
+    }
+    // Some wallets resolve the add even when the user then declines the switch.
+    if (Number(await eth.request({ method: "eth_chainId" })) !== want) throw new Error(switchText());
   }
 }
 
@@ -160,14 +174,33 @@ export async function logsUpToHead<T>(query: () => Promise<T>): Promise<T> {
   }
 }
 
-export async function connect(): Promise<Chain> {
+/**
+ * Connects the browser wallet. With `silent` (page load) it only reuses an account the
+ * wallet already authorised for this site (eth_accounts): no prompt, no network switch,
+ * and null when there is no such account or the wallet is on another chain.
+ */
+export async function connect(opts: { silent: true }): Promise<Chain | null>;
+export async function connect(opts?: { silent?: false }): Promise<Chain>;
+export async function connect({ silent = false }: { silent?: boolean } = {}): Promise<Chain | null> {
   const eth = window.ethereum;
-  if (!eth) throw new Error("No browser wallet found. Install an EVM wallet to continue.");
-  const accounts = (await eth.request({ method: "eth_requestAccounts" })) as Address[];
-  if (!accounts[0]) throw new Error("Wallet returned no account");
-  await ensureNetwork(eth);
+  if (!eth) {
+    if (silent) return null;
+    throw new Error("No browser wallet found. Install an EVM wallet to continue.");
+  }
+  const accounts = (await eth.request({ method: silent ? "eth_accounts" : "eth_requestAccounts" })) as Address[];
+  if (!accounts[0]) {
+    if (silent) return null;
+    throw new Error("Wallet returned no account");
+  }
+  if (!silent) await ensureNetwork(eth);
   const chainId = Number(await eth.request({ method: "eth_chainId" }));
-  const deployment = await loadDeployment(chainId);
+  let deployment: Deployment;
+  try {
+    deployment = await loadDeployment(chainId);
+  } catch (e) {
+    if (silent) return null;
+    throw e;
+  }
   const chain = chainDef(chainId);
   const transport = custom(eth);
   const walletClient = createWalletClient({ chain, transport, account: accounts[0] });
@@ -216,15 +249,19 @@ export function explorerAddress(address: string): string | null {
   return base ? `${base.replace(/\/$/, "")}/address/${address}` : null;
 }
 
+const DECLINED = "You declined the request in your wallet. Nothing was sent.";
+
 /** Readable message for a failed call, using the contract's custom error names. */
 export function explain(err: unknown): string {
+  // Raw EIP-1193 rejections (eth_requestAccounts, wallet_addEthereumChain) are plain objects.
+  if (!(err instanceof BaseError) && (err as { code?: unknown } | null)?.code === 4001) return DECLINED;
   if (err instanceof BaseError) {
     const revert = err.walk((e) => e instanceof ContractFunctionRevertedError);
     if (revert instanceof ContractFunctionRevertedError) {
       const name = revert.data?.errorName;
       if (name) return errorText(name);
     }
-    if (err.walk((e) => e instanceof UserRejectedRequestError)) return "You declined the request in your wallet. Nothing was sent.";
+    if (err.walk((e) => e instanceof UserRejectedRequestError)) return DECLINED;
     return err.shortMessage;
   }
   return err instanceof Error ? err.message : String(err);

@@ -21,6 +21,8 @@ import {
 } from "../lib/market";
 import { finishReveal, mint } from "../lib/session";
 import { isNotCollection } from "../lib/gate";
+import { addPendingReveal, clearPendingReveal } from "../lib/pendingReveal";
+import { useDocTitle } from "../lib/title";
 import {
   WalletCapNote,
   AccountRef,
@@ -144,7 +146,7 @@ export function CollectionPage({ address, tab }: { address: Address; tab: "items
   if (error)
     return (
       <div className="page">
-        <EmptyState title="Collection not found" action={<ButtonLink to="/" variant="primary">Back to Explore</ButtonLink>}>
+        <EmptyState as="h1" title="Collection not found" action={<ButtonLink to="/" variant="primary">Back to Explore</ButtonLink>}>
           This address is not a Qwaddle collection, or the network cannot be reached.
         </EmptyState>
       </div>
@@ -155,6 +157,7 @@ export function CollectionPage({ address, tab }: { address: Address; tab: "items
 
 function CollectionView({ data, tab }: { data: PageData; tab: "items" | "activity" }) {
   const { col, schema, acts, listings, owners } = data;
+  useDocTitle(col.name);
   const state = mintState(col);
   const showMint = state === "live" || state === "soon";
   const stats = statsFor(col.address, acts, listings);
@@ -381,11 +384,14 @@ function MintBody({ col, state, onDone }: { col: Collection; state: "live" | "so
       // Store the trait draw right away: if nothing in the collection does it within 256 L2
       // blocks, the items get the fallback traits. The mint stands even if this is declined.
       if (col.onchainTraits) {
+        // Remembered until stored, so a reload mid-flow can still offer the reveal.
+        addPendingReveal({ chainId: chain.chainId, collection: col.address, name: col.name, block: receipt.blockNumber.toString() });
         try {
           revealed = await finishReveal(chain, col.address, step);
         } catch {
           revealed = false;
         }
+        if (revealed) clearPendingReveal(chain.chainId, col.address);
       }
     });
     setPending(false);

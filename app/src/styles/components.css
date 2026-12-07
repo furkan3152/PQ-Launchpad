@@ -784,7 +784,7 @@ button.chip:hover { --fr: var(--frame-2); }
 /* ================================================================ empty state */
 .empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: var(--s-12) var(--s-6); text-align: center; }
 .empty .qv { margin-bottom: 2px; }
-.empty h3 { font-family: var(--font-brand); font-weight: 700; font-size: var(--fs-20); letter-spacing: 0; margin-top: 6px; }
+.empty .empty-t { font-family: var(--font-brand); font-weight: 700; font-size: var(--fs-20); letter-spacing: 0; margin-top: 6px; }
 .empty p { max-width: 420px; color: var(--text-2); }
 .empty .actions { margin-top: var(--s-3); display: flex; gap: var(--s-3); flex-wrap: wrap; justify-content: center; }
 .empty.compact { padding: var(--s-8) var(--s-4); }
@@ -898,6 +898,12 @@ button.chip:hover { --fr: var(--frame-2); }
 .steps li.now::before { background: var(--ice); box-shadow: none; animation: blink-px 1s steps(1, end) infinite; }
 @media (max-width: 639px) {
   .toasts { left: var(--s-4); right: var(--s-4); width: auto; top: auto; bottom: calc(var(--bottom-bar-h) + var(--s-3) + env(safe-area-inset-bottom, 0px)); }
+  /* A sheet or dialog is open: its actions sit at the bottom, so the stack moves to the top
+   * and shows only the newest toast, never covering the sheet's buttons. It also stops short
+   * of the header's right end, where the Close button (44px, inset --s-6) is, so a tall or
+   * full-screen sheet keeps its Close button free. */
+  body:has(> .scrim) .toasts { top: calc(var(--s-3) + env(safe-area-inset-top, 0px)); bottom: auto; right: calc(var(--s-6) + 44px + var(--s-3)); }
+  body:has(> .scrim) .toast:not(:last-child) { display: none; }
 }
 
 /* collection name + seal */

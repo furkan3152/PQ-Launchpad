@@ -280,11 +280,21 @@ export function AccountPill() {
 
 // ---------------------------------------------------------------- header
 
+/** Shell sheets stay mounted across routes: close them when the page changes under them. */
+function useCloseOnNavigate(setOpen: (open: boolean) => void) {
+  useEffect(() => {
+    const close = () => setOpen(false);
+    window.addEventListener("hashchange", close);
+    return () => window.removeEventListener("hashchange", close);
+  }, [setOpen]);
+}
+
 export function Header({ route, query, setQuery }: { route: Route; query: string; setQuery: (q: string) => void }) {
   const { gate } = useApp();
   const nav = activeNav(route);
   const locked = useCreateLocked();
   const [searchOpen, setSearchOpen] = useState(false);
+  useCloseOnNavigate(setSearchOpen);
   const cur = (id: NavId) => (nav === id ? ("page" as const) : undefined);
   return (
     <header className="hdr">
@@ -336,6 +346,7 @@ export function BottomTabBar({ route }: { route: Route }) {
   const nav = activeNav(route);
   const locked = useCreateLocked();
   const [open, setOpen] = useState(false);
+  useCloseOnNavigate(setOpen);
   const cur = (id: NavId) => (nav === id ? ("page" as const) : undefined);
   return (
     <>

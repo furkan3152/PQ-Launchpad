@@ -5,6 +5,7 @@ import * as gateTx from "./lib/gate";
 import { readGate, type GateState } from "./lib/gate";
 import type { KeyFile } from "./lib/keystore";
 import { dropKey, type PqKey } from "./lib/pq";
+import { isDisconnectEvent, isDisconnected, setDisconnected } from "./lib/walletPref";
 
 export interface Session {
   file: KeyFile;
@@ -31,6 +32,15 @@ export interface Toast {
   retry?: () => void;
 }
 
+export interface RunOptions {
+  quietError?: boolean;
+}
+
+/** Toasts left once an action with this label starts again: its older error toasts go. */
+export function withoutStaleErrors(ts: Toast[], label: string): Toast[] {
+  return ts.filter((t) => !(t.kind === "err" && t.title === label));
+}
+
 interface Ctx {
   /** Connected wallet's chain, or the public RPC reader when no wallet is connected. */
   reader: Reader | null;
@@ -42,11 +52,15 @@ interface Ctx {
   /** Bumped after every successful transaction so views reload. */
   version: number;
   connectWallet: () => Promise<void>;
-  /** Forgets the connected wallet in this tab (the wallet itself stays authorised). */
+  /** Forgets the connected wallet in every tab, also after a restart, until the user connects again (the wallet itself stays authorised). */
   disconnect: () => void;
   setSession: (s: Session | null) => void;
-  /** Runs an action with a progress line and a result toast. */
-  run: (label: string, fn: (step: (s: string) => void) => Promise<unknown>) => Promise<boolean>;
+  /**
+   * Runs an action with a progress line and a result toast. A new attempt clears the
+   * earlier error toast of the same action. `quietError` skips the error toast (and its
+   * Retry) for actions that show their own error inline, such as unlocking with a password.
+   */
+  run: (label: string, fn: (step: (s: string) => void) => Promise<unknown>, opts?: RunOptions) => Promise<boolean>;
   toasts: Toast[];
   dismissToast: (id: number) => void;
   /** Shows a non-transaction notice. */
@@ -139,11 +153,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const run = useCallback<Ctx["run"]>(
-    async function runAction(label, fn) {
+    async function runAction(label, fn, opts) {
       const id = nextId.current++;
       setMessage(null);
       setBusy(label);
-      setToasts((ts) => [...ts, { id, kind: "pending", title: label, detail: null, phase: "prepare", txs: [], tx: false, hidden: true }]);
+      setToasts((ts) => [...withoutStaleErrors(ts, label), { id, kind: "pending", title: label, detail: null, phase: "prepare", txs: [], tx: false, hidden: true }]);
       let sawTx = false;
       const off = onTx((e) => {
         sawTx = true;
@@ -173,13 +187,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
       } catch (e) {
         const text = explain(e);
         setMessage({ kind: "err", text: `${label}: ${text}` });
+        if (opts?.quietError) {
+          dismissToast(id);
+          return false;
+        }
         patch(id, {
           kind: "err",
           hidden: false,
           detail: text,
           retry: () => {
             dismissToast(id);
-            void runAction(label, fn);
+            void runAction(label, fn, opts);
           },
         });
         return false;
@@ -192,19 +210,70 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [patch, autoDismiss, dismissToast],
   );
 
+  // After a reload, reuse the wallet account this site is already authorised for (no
+  // prompt). The vault stays locked: the unlocked key is never kept across reloads.
+  const chainRef = useRef<Chain | null>(null);
+  chainRef.current = chain;
+  useEffect(() => {
+    let live = true;
+    if (!isDisconnected()) {
+      connect({ silent: true }).then(
+        (c) => {
+          if (live && c) setChain((prev) => prev ?? c);
+        },
+        () => undefined,
+      );
+    }
+    // Registered once: a connected app reloads when the wallet's account or network changes.
+    const eth = window.ethereum;
+    const reload = () => {
+      if (chainRef.current) window.location.reload();
+    };
+    eth?.on?.("accountsChanged", reload);
+    eth?.on?.("chainChanged", reload);
+    return () => {
+      live = false;
+      eth?.removeListener?.("accountsChanged", reload);
+      eth?.removeListener?.("chainChanged", reload);
+    };
+  }, []);
+
+  // Ask before leaving while a transaction is waiting for the wallet or the chain.
+  const txPending = toasts.some((t) => t.kind === "pending" && t.tx);
+  useEffect(() => {
+    if (!txPending) return;
+    const guard = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", guard);
+    return () => window.removeEventListener("beforeunload", guard);
+  }, [txPending]);
+
   const connectWallet = useCallback(async () => {
     await run("Connect wallet", async () => {
       const c = await connect();
+      setDisconnected(false);
       setSession(null);
       setChain(c);
-      window.ethereum?.on?.("accountsChanged", () => window.location.reload());
-      window.ethereum?.on?.("chainChanged", () => window.location.reload());
     });
   }, [run, setSession]);
 
   const disconnect = useCallback(() => {
+    setDisconnected(true);
     setSession(null);
     setChain(null);
+  }, [setSession]);
+
+  // A Disconnect in another tab disconnects this one too.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (!isDisconnectEvent(e)) return;
+      setSession(null);
+      setChain(null);
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, [setSession]);
 
   return (

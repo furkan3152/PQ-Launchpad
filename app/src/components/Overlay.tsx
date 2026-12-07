@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode,
 import { createPortal } from "react-dom";
 import { Icon, type IconName } from "./Icon";
 import { IconButton } from "./Button";
+import { popOverlay, pushOverlay, type BackEntry } from "../lib/overlayHistory";
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -101,6 +102,25 @@ export function useFocusTrap(
   }, [active]);
 }
 
+/** Closes the dialog on browser back while `active`; non-dismissible dialogs stay open. */
+export function useBackToClose(active: boolean, onClose: () => void, dismissible = true) {
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const dismissRef = useRef(dismissible);
+  dismissRef.current = dismissible;
+  useEffect(() => {
+    if (!active) return;
+    const entry: BackEntry = {
+      id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
+      popped: false,
+      close: () => closeRef.current(),
+      dismissible: () => dismissRef.current,
+    };
+    pushOverlay(entry);
+    return () => popOverlay(entry);
+  }, [active]);
+}
+
 export interface ModalProps {
   open: boolean;
   onClose: () => void;
@@ -123,6 +143,7 @@ export function Modal({ open, onClose, title, children, footer, dismissible = tr
   const titleId = useId();
   const descId = useId();
   useFocusTrap(ref, open, dismissible ? onClose : undefined, initialFocus);
+  useBackToClose(open, onClose, dismissible);
   if (!open) return null;
   return createPortal(
     <div className="scrim modal-scrim" onMouseDown={(e) => dismissible && e.target === e.currentTarget && onClose()}>
@@ -170,6 +191,7 @@ export function Sheet({ open, onClose, title, children, footer, variant = "botto
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useFocusTrap(ref, open, onClose, initialFocus);
+  useBackToClose(open, onClose);
   if (!open) return null;
   return createPortal(
     <div className="scrim sheet-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
