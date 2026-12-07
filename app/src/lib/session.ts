@@ -837,6 +837,18 @@ export async function buy(c: Chain, listingId: bigint, toAccountId: bigint, pric
   return wait(c, await c.walletClient.writeContract({ ...request, account: c.account, chain: c.walletClient.chain }));
 }
 
+
+/**
+ * Gas for a collection call that can also store pending trait batches (mint, reserveMint,
+ * reveal). Another mint landing between the estimate and our transaction can make the call
+ * store one more batch (~30k gas each), so an exact estimate can run out of gas. Only the
+ * gas actually used is charged, so the headroom costs nothing.
+ */
+async function collectionGas(c: Chain, req: Parameters<Chain["publicClient"]["estimateContractGas"]>[0]): Promise<bigint> {
+  const est = await c.publicClient.estimateContractGas(req);
+  return (est * 12n) / 10n + 150_000n;
+}
+
 export async function mint(c: Chain, collection: Address, quantity: bigint, toAccountId: bigint, value: bigint) {
   // The payment goes straight to `collection`; never send it to a contract the factory did not make.
   await assertCollection(c, collection);
@@ -848,6 +860,7 @@ export async function mint(c: Chain, collection: Address, quantity: bigint, toAc
     value,
     account: c.account,
     chain: c.walletClient.chain,
+    gas: await collectionGas(c, { address: collection, abi: collectionAbi, functionName: "mint", args: [quantity, toAccountId], value, account: c.account } as never),
   }));
 }
 
@@ -865,6 +878,7 @@ export async function reserveMint(c: Chain, collection: Address, quantity: bigin
     args: [quantity],
     account: c.account,
     chain: c.walletClient.chain,
+    gas: await collectionGas(c, { address: collection, abi: collectionAbi, functionName: "reserveMint", args: [quantity], account: c.account } as never),
   }));
 }
 
@@ -901,6 +915,7 @@ export async function finishReveal(c: Chain, collection: Address, onStep?: (s: s
       args: [goal - done],
       account: c.account,
       chain: c.walletClient.chain,
+      gas: await collectionGas(c, { address: collection, abi: collectionAbi, functionName: "reveal", args: [goal - done], account: c.account } as never),
     }));
     done = await c.publicClient.readContract({ ...read, functionName: "revealedBatches", blockNumber: receipt.blockNumber });
   }
