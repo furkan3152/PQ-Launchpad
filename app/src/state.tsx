@@ -34,7 +34,10 @@ export interface Toast {
 }
 
 export interface RunOptions {
+  /** No error toast: the caller shows the error inline. */
   quietError?: boolean;
+  /** Outcome of each Retry from the error toast. */
+  onRetried?: (ok: boolean) => void;
 }
 
 /** Toasts left once an action with this label starts again: its older error toasts go. */
@@ -57,9 +60,12 @@ interface Ctx {
   disconnect: () => void;
   setSession: (s: Session | null) => void;
   /**
-   * Runs an action with a progress line and a result toast. A new attempt clears the
-   * earlier error toast of the same action. `quietError` skips the error toast (and its
-   * Retry) for actions that show their own error inline, such as unlocking with a password.
+   * Runs an action with a progress line and a result toast. Resolves true on success.
+   * A new attempt clears the earlier error toast of the same action. `quietError` skips the
+   * error toast (and its Retry) for actions that show their own error inline, such as
+   * unlocking with a password. A failed run's toast offers Retry (unless the error is marked
+   * noRetry); `onRetried` gets the outcome of each such retry, so a dialog that started the
+   * action can follow it.
    */
   run: (label: string, fn: (step: (s: string) => void) => Promise<unknown>, opts?: RunOptions) => Promise<boolean>;
   toasts: Toast[];
@@ -89,6 +95,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [gateTick, setGateTick] = useState(0);
   const nextId = useRef(1);
   const timers = useRef(new Map<number, number>());
+  // Actions in flight, and whether a wallet account/network change is waiting for them.
+  const inFlight = useRef(0);
+  const reloadPending = useRef(false);
 
   useEffect(() => {
     publicReader().then(setPub, (e) => setReaderError(explain(e)));
@@ -177,10 +186,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const id = nextId.current++;
       setMessage(null);
       setBusy(label);
+      inFlight.current++;
       setToasts((ts) => [...withoutStaleErrors(ts, label), { id, kind: "pending", title: label, detail: null, phase: "prepare", txs: [], tx: false, hidden: true }]);
       let sawTx = false;
+      let sentTx = false;
       const off = onTx((e) => {
         sawTx = true;
+        if (e.phase === "submitted") sentTx = true;
         patch(id, (t) =>
           e.phase === "wallet"
             ? { phase: "wallet", tx: true, hidden: false, detail: "Confirm in your wallet" }
@@ -209,22 +221,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setMessage({ kind: "err", text: `${label}: ${text}` });
         if (opts?.quietError) {
           dismissToast(id);
+          if (sentTx) setVersion((v) => v + 1);
           return false;
         }
+        // An error marked noRetry (e.g. the listing is gone) gets no Retry button.
+        const final = !!(e as { noRetry?: boolean } | null)?.noRetry;
         patch(id, {
           kind: "err",
           hidden: false,
           detail: text,
-          retry: () => {
-            dismissToast(id);
-            void runAction(label, fn, opts);
-          },
+          retry: final
+            ? undefined
+            : () => {
+                dismissToast(id);
+                void runAction(label, fn, opts).then((ok) => opts?.onRetried?.(ok));
+              },
         });
+        // Part of a multi-step action may have landed before the failure: reload views.
+        if (sentTx) setVersion((v) => v + 1);
         return false;
       } finally {
         window.clearTimeout(reveal);
         off();
         setBusy(null);
+        inFlight.current--;
+        // A wallet account/network change arrived mid-action: reload once it is over,
+        // after a short pause so the outcome can be read.
+        if (inFlight.current === 0 && reloadPending.current) window.setTimeout(() => window.location.reload(), 4000);
       }
     },
     [patch, autoDismiss, dismissToast],
@@ -234,6 +257,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // prompt). The vault stays locked: the unlocked key is never kept across reloads.
   const chainRef = useRef<Chain | null>(null);
   chainRef.current = chain;
+  const notifyRef = useRef(notify);
+  notifyRef.current = notify;
   useEffect(() => {
     let live = true;
     if (!isDisconnected()) {
@@ -246,8 +271,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
     // Registered once: a connected app reloads when the wallet's account or network changes.
     const eth = window.ethereum;
+    // Not while an action is waiting on the wallet: that request stays tied to the old
+    // account, so its outcome is shown first and the page reloads once it is over.
     const reload = () => {
-      if (chainRef.current) window.location.reload();
+      if (!chainRef.current) return;
+      if (inFlight.current === 0) {
+        window.location.reload();
+        return;
+      }
+      if (reloadPending.current) return;
+      reloadPending.current = true;
+      notifyRef.current("ok", "Wallet changed", "The page reloads a few seconds after the request in progress finishes.");
     };
     eth?.on?.("accountsChanged", reload);
     eth?.on?.("chainChanged", reload);

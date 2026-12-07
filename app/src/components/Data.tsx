@@ -8,7 +8,8 @@ import { useTicker } from "./motion";
 export function Ticker({ value, format = (n) => Math.round(n).toLocaleString("en-US") }: { value: number; format?: (n: number) => string }) {
   const shown = useTicker(value);
   return (
-    <span className="num" aria-label={format(value)}>
+    <span className="num">
+      <span className="sr-only">{format(value)}</span>
       <span aria-hidden>{format(shown)}</span>
     </span>
   );

@@ -268,7 +268,7 @@ export function AccountPill() {
       trigger={({ ref, ...p }) => (
         <button ref={ref} type="button" className="acct" aria-label={`Account ${short(chain.account)}`} {...p}>
           <span className={`pq-dot ${session ? "" : "setup"}`} title={session ? "PQ vault unlocked" : "PQ key locked"} aria-hidden />
-          <span className="bal">{balance === undefined ? "…" : `${eth(balance, 3)} ETH`}</span>
+          <span className="bal">{balance === undefined ? "…" : `${eth(balance)} ETH`}</span>
           <span className="av">
             <img src="/qelvin-32.png" alt="" width={28} height={28} />
           </span>

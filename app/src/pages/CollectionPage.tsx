@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { formatEther, parseEther, parseEventLogs, type Address } from "viem";
+import { formatEther, parseEventLogs, type Address } from "viem";
 import { collectionAbi, factoryAbi, vaultAbi } from "../abi.generated";
 import { useApp } from "../state";
 import { explain, type Reader } from "../lib/chain";
@@ -23,6 +23,7 @@ import { finishReveal, mint } from "../lib/session";
 import { isNotCollection } from "../lib/gate";
 import { addPendingReveal, clearPendingReveal } from "../lib/pendingReveal";
 import { useDocTitle } from "../lib/title";
+import { parseEthInput, priceRangeCheck } from "../lib/ethText";
 import {
   WalletCapNote,
   AccountRef,
@@ -60,6 +61,8 @@ import {
   TokenImg,
   colLink,
   eth,
+  ethExact,
+  ethN,
   fmtInt,
   mintedPct,
   rarityReady,
@@ -287,7 +290,7 @@ function CollectionView({ data, tab }: { data: PageData; tab: "items" | "activit
   );
 }
 
-const trimEth = (n: number) => (n === 0 ? "0" : n.toLocaleString("en-US", { maximumFractionDigits: 4 }));
+const trimEth = (n: number) => ethN(n);
 
 // ------------------------------------------------------------------ banner + identity
 
@@ -720,14 +723,8 @@ function ActivityPanel({ col, acts }: { col: Collection; acts: Activity[] }) {
 type Sort = "id" | "price-asc" | "price-desc" | "recent" | "rarity";
 type Density = "grid" | "dense" | "list";
 
-function parseEth(s: string): bigint | null {
-  if (!s.trim()) return null;
-  try {
-    return parseEther(s.trim() as `${number}`);
-  } catch {
-    return null;
-  }
-}
+/** A price filter bound: a plain non-negative number ("0,0008" is read as 0.0008); null when empty or invalid. */
+const parseEth = (s: string): bigint | null => parseEthInput(s);
 
 function Items({ data }: { data: PageData }) {
   const { col, schema, acts, listings, owners } = data;
@@ -828,7 +825,8 @@ function Items({ data }: { data: PageData }) {
     setRange({ min: parseEth(minIn), max: parseEth(maxIn) });
     setLimit(PAGE);
   };
-  const priceErr = (minIn.trim() && parseEth(minIn) === null) || (maxIn.trim() && parseEth(maxIn) === null) ? "Enter a number in ETH." : null;
+  const priceCheck = priceRangeCheck(minIn, maxIn);
+  const priceErr = priceCheck.error;
   const nFilters = active.reduce((n, [, s]) => n + s.size, 0) + (buyNow ? 1 : 0) + (priceOn ? 1 : 0);
 
   // Infinite scroll: grow the page when the sentinel nears the viewport.
@@ -872,6 +870,8 @@ function Items({ data }: { data: PageData }) {
       setMaxIn={setMaxIn}
       applyPrice={applyPrice}
       priceErr={priceErr}
+      minBad={priceCheck.minBad}
+      maxBad={priceCheck.maxBad}
     />
   );
 
@@ -952,10 +952,10 @@ function Items({ data }: { data: PageData }) {
                     label="Price"
                     value={
                       range.min !== null && range.max !== null
-                        ? `${eth(range.min)}–${eth(range.max)} ETH`
+                        ? `${ethExact(range.min)}–${ethExact(range.max)} ETH`
                         : range.min !== null
-                          ? `≥ ${eth(range.min)} ETH`
-                          : `≤ ${eth(range.max)} ETH`
+                          ? `≥ ${ethExact(range.min)} ETH`
+                          : `≤ ${ethExact(range.max)} ETH`
                     }
                     onRemove={() => {
                       setRange({ min: null, max: null });
@@ -1162,6 +1162,8 @@ function FilterPanel(p: {
   setMaxIn: (v: string) => void;
   applyPrice: () => void;
   priceErr: string | null;
+  minBad: boolean;
+  maxBad: boolean;
 }) {
   return (
     <div className="cp-filters">
@@ -1191,9 +1193,9 @@ function FilterPanel(p: {
           }}
         >
           <div className="row tight">
-            <Input size="sm" placeholder="Min" aria-label="Minimum price in ETH" inputMode="decimal" value={p.minIn} onChange={(e) => p.setMinIn(e.target.value)} invalid={!!p.priceErr && !!p.minIn.trim()} />
+            <Input size="sm" placeholder="Min" aria-label="Minimum price in ETH" inputMode="decimal" value={p.minIn} onChange={(e) => p.setMinIn(e.target.value)} invalid={p.minBad} />
             <span className="faint">to</span>
-            <Input size="sm" placeholder="Max" aria-label="Maximum price in ETH" inputMode="decimal" value={p.maxIn} onChange={(e) => p.setMaxIn(e.target.value)} invalid={!!p.priceErr && !!p.maxIn.trim()} />
+            <Input size="sm" placeholder="Max" aria-label="Maximum price in ETH" inputMode="decimal" value={p.maxIn} onChange={(e) => p.setMaxIn(e.target.value)} invalid={p.maxBad} />
           </div>
           <div className="row between">
             <span className={`hint ${p.priceErr ? "err" : ""}`} role={p.priceErr ? "alert" : undefined}>

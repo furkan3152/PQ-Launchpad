@@ -24,7 +24,8 @@ import {
   type Listing,
   type WalletItem,
 } from "../lib/market";
-import { depositETH, execute, holdings } from "../lib/session";
+import { depositETH, depositRoom, execute, holdings } from "../lib/session";
+import { DEPOSIT_LIMIT_UNCHECKED, depositError, ethInputError } from "../lib/ethText";
 import { AccountCard, VaultOnboarding, keyUsage, useOnchainAccount, useOnchainAccountState } from "../components/KeyPanel";
 import { RecoverAccount, Security } from "../components/Security";
 import { ActivityTable } from "../components/ActivityTable";
@@ -64,8 +65,11 @@ import {
   TokenImg,
   colLink,
   eth,
+  ethExact,
+  ethN,
   fmtInt,
   itemLink,
+  short,
   riseStyle,
   useAutoRetry,
   useLoad,
@@ -261,7 +265,7 @@ function VaultHeader({ data, listed, created }: { data: VaultData; listed?: numb
         <div className="vh-stats">
           <Stat
             label="Vault balance"
-            value={acct ? <Ticker value={ethNum(acct.balance)} format={(n) => n.toLocaleString("en-US", { maximumFractionDigits: 4 })} /> : <Skeleton w={64} h={22} />}
+            value={acct ? <Ticker value={ethNum(acct.balance)} format={(n) => ethN(n)} /> : <Skeleton w={64} h={22} />}
             unit={acct ? "ETH" : undefined}
           />
           <Stat label="Items" value={num(held?.length)} />
@@ -797,12 +801,22 @@ function Wallet() {
   useAutoRetry(!!acctErr && !acct, !!acct, acctRetry, acctFails);
   useAutoRetry(!!bal.error && walletBal === undefined, walletBal !== undefined, bal.retry, bal.failures);
   useAutoRetry(!!flowsLoad.error && !flows, !!flowsLoad.data, flowsLoad.retry, flowsLoad.failures);
+  // How much more this account can take before a beta deposit cap; undefined while loading
+  // or when it could not be read (the deposit is still simulated before the wallet opens).
+  const roomLoad = useLoad(() => (reader ? depositRoom(reader, s.accountId) : null), [reader, s.accountId, version]);
+  const roomUnchecked = !!roomLoad.error;
+  const room = roomUnchecked ? undefined : roomLoad.data;
 
   const dep = parseEthInput(deposit);
-  const depErr = deposit && (dep === null || dep === 0n) ? "Enter an amount above 0." : dep && walletBal !== undefined && dep > walletBal ? "More than your wallet holds." : null;
+  const depErr = depositError(deposit, walletBal, room);
+  const depHint = [
+    walletBal !== undefined ? `Wallet balance: ${eth(walletBal)} ETH.` : bal.error ? "Could not read your wallet balance. Retrying." : null,
+    roomUnchecked ? DEPOSIT_LIMIT_UNCHECKED : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
   const wd = parseEthInput(withdraw);
-  const wdErr =
-    withdraw && (wd === null || wd === 0n) ? "Enter an amount above 0." : wd && acct && wd > acct.balance ? "More than the vault balance." : null;
+  const wdErr = withdraw.trim() ? (ethInputError(withdraw) ?? (wd && acct && wd > acct.balance ? "More than the vault balance." : null)) : null;
   const toTrim = to.trim();
   const toErr = toTrim && !isAddress(toTrim) ? "Not a valid address." : null;
   const dest = (toTrim || c.account) as Address;
@@ -818,7 +832,7 @@ function Wallet() {
             <div className="price-xl vw-bal-v">
               {acct ? (
                 <>
-                  <Ticker value={ethNum(acct.balance)} format={(n) => n.toLocaleString("en-US", { maximumFractionDigits: 6 })} />
+                  <Ticker value={ethNum(acct.balance)} format={(n) => ethN(n, 6)} />
                   <small>ETH</small>
                 </>
               ) : acctErr ? (
@@ -885,13 +899,13 @@ function Wallet() {
               if (dep && !depErr) void run("Deposit", () => depositETH(c, s.accountId, dep)).then((ok) => ok && setDeposit(""));
             }}
           >
-            <Field label="Amount" error={depErr ?? undefined} hint={walletBal !== undefined ? `Wallet balance: ${eth(walletBal)} ETH` : bal.error ? "Could not read your wallet balance. Retrying." : undefined}>
+            <Field label="Amount" error={depErr ?? undefined} hint={depHint || undefined}>
               {(id, d) => (
-                <PriceInput id={id} aria-describedby={d} value={deposit} invalid={!!depErr} onChange={(e) => setDeposit(e.target.value.replace(/[^\d.]/g, ""))} />
+                <PriceInput id={id} aria-describedby={d} value={deposit} invalid={!!depErr} onChange={(e) => setDeposit(e.target.value)} />
               )}
             </Field>
             <Button type="submit" variant="primary" block icon="download" loading={busy === "Deposit"} disabled={!dep || !!depErr || !!busy}>
-              Deposit ETH
+              {dep && !depErr ? `Deposit ${ethExact(dep)} ETH` : "Deposit ETH"}
             </Button>
             <p className="small faint">Paid from your connected wallet. No vault signature needed.</p>
           </form>
@@ -905,7 +919,7 @@ function Wallet() {
           <div className="panel-b stack">
             <Field label="Amount (ETH)" error={wdErr ?? undefined}>
               {(id, d) => (
-                <PriceInput id={id} aria-describedby={d} value={withdraw} invalid={!!wdErr} onChange={(e) => setWithdraw(e.target.value.replace(/[^\d.]/g, ""))} />
+                <PriceInput id={id} aria-describedby={d} value={withdraw} invalid={!!wdErr} onChange={(e) => setWithdraw(e.target.value)} />
               )}
             </Field>
             {acct && acct.balance > 0n && (
@@ -930,6 +944,12 @@ function Wallet() {
                 )}
               </span>
             </div>
+            {wd && !wdErr && !toErr && isAddress(dest) && (
+              <p className="small muted">
+                Withdraw <b>{ethExact(wd)} ETH</b> to <span className="mono">{short(dest)}</span>
+                {dest.toLowerCase() === c.account.toLowerCase() ? " (this wallet)" : ""}.
+              </p>
+            )}
             <Button
               variant="secondary"
               block

@@ -5,6 +5,7 @@ import {
   encodeAbiParameters,
   parseEventLogs,
   toHex as hex,
+  UserRejectedRequestError,
   type Address,
   type Hex,
 } from "viem";
@@ -17,8 +18,12 @@ import { loadKey, signKeyPop, signOp, signOpenPops, type PqKey } from "./pq";
 
 export const LEAVES = 1024;
 export const LEAF_WARNING = 1000;
-/** Signed ops expire this long after the latest block (seconds). */
-export const OP_TTL = 30n * 60n;
+/**
+ * Signed ops expire this long after the latest block (seconds). The signature is made
+ * right before the wallet prompt, so a short window is enough; it also limits how long a
+ * signed operation the user then declined in the wallet stays usable.
+ */
+export const OP_TTL = 10n * 60n;
 const ZERO = "0x0000000000000000000000000000000000000000";
 
 export type OnchainAccount = Awaited<ReturnType<typeof readAccount>>;
@@ -198,6 +203,23 @@ export class OpFailedError extends Error {
 }
 
 /**
+ * Thrown when the wallet declined the execute() transaction after the operation was
+ * already signed with a one-time key. No transaction was sent, but that signed approval
+ * stays valid on chain until `until` (or until a later vault operation lands).
+ */
+export class SignedButDeclinedError extends Error {
+  constructor(
+    readonly leaf: number,
+    readonly until: bigint,
+  ) {
+    const at = new Date(Number(until) * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    super(
+      `You declined in your wallet, so no transaction was sent. The approval you signed with one-time key #${leaf} stays valid until ${at}. Any vault action you complete after this cancels it.`,
+    );
+  }
+}
+
+/**
  * Runs the operation body as the vault would (eth_call of runOp from the vault address),
  * so a doomed operation is reported before any one-time key is spent on it.
  */
@@ -269,6 +291,7 @@ export async function execute(c: Chain, key: PqKey, accountId: bigint, opType: O
       chain: c.walletClient.chain,
     }));
   } catch (e) {
+    if (e instanceof BaseError && e.walk((x) => x instanceof UserRejectedRequestError)) throw new SignedButDeclinedError(leaf, until);
     // A transaction mined after the deadline reverts with Expired; say so plainly.
     const now = await c.publicClient.getBlock({ blockTag: "latest" }).then((b) => b.timestamp, () => 0n);
     if (now > until) throw new Error(errorText("Expired"));
@@ -380,16 +403,32 @@ export async function finalizeRecovery(c: Chain, accountId: bigint) {
   }));
 }
 
+/** Deposits ETH into a vault account. Simulated first, so a deposit over a beta cap fails with a readable reason before the wallet opens. */
 export async function depositETH(c: Chain, accountId: bigint, value: bigint) {
-  return wait(c, await c.walletClient.writeContract({
+  const { request } = await c.publicClient.simulateContract({
     address: c.deployment.vault,
     abi: vaultAbi,
     functionName: "depositETH",
     args: [accountId],
     value,
     account: c.account,
-    chain: c.walletClient.chain,
-  }));
+  });
+  return wait(c, await c.walletClient.writeContract({ ...request, account: c.account, chain: c.walletClient.chain }));
+}
+
+/** Most ETH account `accountId` can still take before a beta deposit cap (per account or vault-wide). */
+export async function depositRoom(c: Reader, accountId: bigint): Promise<bigint> {
+  const read = { address: c.deployment.vault, abi: vaultAbi } as const;
+  const [acctCap, tvlCap, total, a] = await Promise.all([
+    c.publicClient.readContract({ ...read, functionName: "ACCOUNT_BALANCE_CAP" }),
+    c.publicClient.readContract({ ...read, functionName: "GLOBAL_TVL_CAP" }),
+    c.publicClient.readContract({ ...read, functionName: "totalBalances" }),
+    readAccount(c, accountId),
+  ]);
+  const room = (x: bigint, y: bigint) => (x > y ? x - y : 0n);
+  const r1 = room(acctCap, a.balance);
+  const r2 = room(tvlCap, total);
+  return r1 < r2 ? r1 : r2;
 }
 
 /** Whether the vault may pull this token from `owner` (approved for it, or for all of the owner's tokens). */
@@ -451,16 +490,20 @@ export async function depositNft(
   return wait(c, await c.walletClient.writeContract({ ...request, account: c.account, chain: c.walletClient.chain }));
 }
 
+/**
+ * Buys a listing. Simulated first: a listing that is already sold or cancelled fails with
+ * ListingInactive before the wallet opens, so no network fee is spent on it.
+ */
 export async function buy(c: Chain, listingId: bigint, toAccountId: bigint, price: bigint) {
-  return wait(c, await c.walletClient.writeContract({
+  const { request } = await c.publicClient.simulateContract({
     address: c.deployment.vault,
     abi: vaultAbi,
     functionName: "buy",
     args: [listingId, toAccountId],
     value: price,
     account: c.account,
-    chain: c.walletClient.chain,
-  }));
+  });
+  return wait(c, await c.walletClient.writeContract({ ...request, account: c.account, chain: c.walletClient.chain }));
 }
 
 export async function mint(c: Chain, collection: Address, quantity: bigint, toAccountId: bigint, value: bigint) {

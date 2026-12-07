@@ -1004,7 +1004,7 @@ function VaultBand() {
   const steps = [
     { icon: "sparkle" as const, title: "Mint or buy", text: "New items go straight into your vault account, not a plain wallet." },
     { icon: "key" as const, title: "Sign with your vault key", text: "Listing, transfers and withdrawals need a one-time LMS signature plus your connected wallet." },
-    { icon: "send" as const, title: "Withdraw any time", text: "Move an item out to any wallet address whenever you choose." },
+    { icon: "send" as const, title: "Withdraw any time", text: "Move an item out to your connected wallet whenever you choose." },
   ];
   return (
     <section className="section hm-band panel" aria-labelledby="hm-band">

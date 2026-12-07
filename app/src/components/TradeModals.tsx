@@ -13,10 +13,11 @@
  * cosigner wallet) wrapped in run() for the toast and busy state.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { encodeAbiParameters, formatEther, parseEther, type Address, type Hex } from "viem";
+import { encodeAbiParameters, formatEther, type Address, type Hex } from "viem";
 import { vaultAbi } from "../abi.generated";
 import { useApp } from "../state";
 import { explain, onTx, type Reader } from "../lib/chain";
+import { ethInputError, ethInputText as ethInput, groupInt, parseEthInput } from "../lib/ethText";
 import { OpType } from "../lib/digest";
 import { nextSafeLeaf } from "../lib/keystore";
 import { accountsOfWallet, buy, depositNft, execute, LEAVES, readAccount, vaultApproved } from "../lib/session";
@@ -38,6 +39,7 @@ import {
   Skeleton,
   TokenImg,
   eth,
+  ethExact,
   short,
   useLoad,
 } from "./ui";
@@ -69,35 +71,15 @@ export function payout(price: bigint, feeBps: number, royaltyBps: number) {
   return { fee, royalty, receive: price - fee - royalty };
 }
 
-/** Parses a user-typed ETH amount; null when empty or invalid. */
-export function parseEthInput(s: string): bigint | null {
-  const t = s.trim();
-  if (!/^\d*\.?\d*$/.test(t) || t === "" || t === ".") return null;
-  const [, dec = ""] = t.split(".");
-  if (dec.length > 18) return null;
-  try {
-    return parseEther(t as `${number}`);
-  } catch {
-    return null;
-  }
-}
+export { parseEthInput };
 
-/** Exact small amounts for fee rows: up to 8 decimals, trailing zeros trimmed. */
-export function ethExact(wei: bigint) {
-  const [i, d = ""] = formatEther(wei).split(".");
+/** Network fee estimates: up to 8 decimals (an estimate, not an amount anyone sets). */
+function ethFee(wei: bigint) {
+  const [i = "0", d = ""] = formatEther(wei).split(".");
   const dd = d.slice(0, 8).replace(/0+$/, "");
   if (!dd && wei > 0n && i === "0") return "<0.00000001";
-  return `${Number(i).toLocaleString("en-US")}${dd ? `.${dd}` : ""}`;
+  return `${groupInt(i)}${dd ? `.${dd}` : ""}`;
 }
-
-/** Plain decimal string for an amount, suitable for an input value. */
-const ethInput = (wei: bigint) => {
-  const s = formatEther(wei);
-  // keep at most 6 decimals for chip fills; never round up past the source value
-  const [i, d = ""] = s.split(".");
-  const dd = d.slice(0, 6).replace(/0+$/, "");
-  return dd ? `${i}.${dd}` : i!;
-};
 
 const enc = (col: Address, id: bigint, t: "uint256" | "address", v: bigint | Address) =>
   encodeAbiParameters([{ type: "address" }, { type: "uint256" }, { type: t }], [col, id, v as never]);
@@ -132,36 +114,71 @@ function useVaultOps() {
   const [phase, setPhase] = useState<Phase>("idle");
   const [index, setIndex] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const exec = async (label: string, ops: Op[]) => {
-    if (!chain || !session) return false;
-    setError(null);
+  // A click queued before React re-renders must not start a second run.
+  const busy = useRef(false);
+  // A retry can finish after the dialog was closed; its success callback must not act then.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  /**
+   * Runs `ops` in order. `onOpDone(i)` fires after op i lands; `onOk` fires once all ops
+   * have landed, whether on the first run or on a retry from the toast. The toast's Retry
+   * resumes at the first op that has not landed, so a finished step is never sent again,
+   * and the dialog's phase follows the retried run (success screen, or idle with the error).
+   */
+  const exec = async (label: string, ops: Op[], opts: { onOpDone?: (i: number) => void; onOk?: () => void } = {}) => {
+    if (!chain || !session || busy.current) return false;
+    busy.current = true;
     setIndex(0);
-    let failedAt = -1;
-    const ok = await run(label, async (step) => {
+    let next = 0;
+    const settle = (ok: boolean) => {
+      busy.current = false;
+      setPhase(ok ? "done" : "idle");
+      if (ok && mounted.current) opts.onOk?.();
+    };
+    // Also runs on the toast's Retry, after the first run has settled.
+    const attempt = async (step: (s: string) => void) => {
+      busy.current = true;
+      setError(null);
       const off = onTx((e) => setPhase(e.phase === "wallet" ? "wallet" : "submitted"));
       try {
-        for (let i = 0; i < ops.length; i++) {
-          failedAt = i;
-          setIndex(i);
+        for (; next < ops.length; next++) {
+          const op = ops[next]!;
+          setIndex(next);
           setPhase("sign");
-          await execute(chain, session.key, session.accountId, ops[i]!.op, ops[i]!.data, (s) => {
-            step(ops.length > 1 ? `${ops[i]!.label}: ${s}` : s);
+          await execute(chain, session.key, session.accountId, op.op, op.data, (s) => {
+            step(ops.length > 1 ? `${op.label}: ${s}` : s);
             if (/^Signing/.test(s)) setPhase("sign");
           });
+          opts.onOpDone?.(next);
         }
-        failedAt = -1;
+        setError(null);
       } catch (e) {
-        const text = explain(e);
-        setError(failedAt > 0 ? `${text} ${ops[0]!.label} went through, so check the item before you try again.` : text);
+        setError(next > 0 ? partialText(ops, next, e) : explain(e));
+        setPhase("idle");
         throw e;
       } finally {
         off();
       }
-    });
-    setPhase(ok ? "done" : "idle");
+    };
+    const ok = await run(label, attempt, { onRetried: settle });
+    settle(ok);
     return ok;
   };
   return { phase, index, error, exec, pending: phase !== "idle" && phase !== "done" };
+}
+
+/** Error text when some steps of a multi-step operation landed and a later one did not. */
+function partialText(ops: Op[], failedAt: number, e: unknown) {
+  const landed = ops
+    .slice(0, failedAt)
+    .map((o) => o.label)
+    .join(", ");
+  return `${landed} went through on chain. ${ops[failedAt]!.label} did not: ${explain(e)}`;
 }
 
 /** Numbered step list ("1 Sign with vault key → 2 Confirm in wallet"). */
@@ -386,24 +403,58 @@ export function BuyModal({ address, tokenId, listing, onDone }: BuyModalProps) {
   const short_ = balance !== null && balance < need;
   const pending = phase !== "idle" && phase !== "done";
 
+  // A second click queued before the button turns busy must not open a second payment.
+  const busy = useRef(false);
   const confirm = async () => {
-    if (!chain || !session || !live) return;
-    setError(null);
-    // Re-read right before paying: never send a price the buyer did not see.
-    const now = await recheck();
-    if (!now || now.id !== live.id || now.price !== live.price) return;
-    setPhase("wallet");
-    const off = onTx((e) => setPhase(e.phase === "wallet" ? "wallet" : "submitted"));
-    const ok = await run(`Buy ${col?.name ?? "item"} #${tokenId}`, async () => {
+    if (busy.current || !chain || !session || !live) return;
+    busy.current = true;
+    const agreed = live;
+    // The dialog follows the first run and any retry from the toast: success screen, or
+    // back to idle with the error shown.
+    const settle = (ok: boolean) => {
+      busy.current = false;
+      setPhase(ok ? "done" : "idle");
+    };
+    // Re-read right before paying (also on the toast's Retry): never send a price the
+    // buyer did not see, and never pay for a listing that is gone.
+    const pay = async () => {
+      const now = await recheck();
+      if (now === undefined) throw new Error("Could not check the listing. Nothing was sent; try again.");
+      if (!now || now.id !== agreed.id || now.price !== agreed.price) {
+        const msg = !now
+          ? "This item is no longer listed. Someone else bought it or the seller cancelled. Nothing was charged."
+          : "The listing changed before you paid. Nothing was charged. Check the new price and confirm again.";
+        setError(msg);
+        throw Object.assign(new Error(msg), { noRetry: true });
+      }
       try {
         await buy(chain, now.id, session.accountId, now.price);
       } catch (e) {
-        setError(explain(e));
-        throw e;
+        // Lost a race, or the seller cancelled while the wallet was open: say so plainly.
+        const after = await recheck();
+        if (after === undefined || (after && after.id === now.id)) {
+          setError(explain(e));
+          throw e;
+        }
+        const msg =
+          "This item was just sold or the listing was cancelled, so you did not buy it and the price was not charged. If your wallet sent the transaction, only its network fee was spent.";
+        setError(msg);
+        throw Object.assign(new Error(msg), { noRetry: true });
       }
-    });
-    off();
-    setPhase(ok ? "done" : "idle");
+    };
+    const attempt = async () => {
+      busy.current = true;
+      setError(null);
+      setPhase("wallet");
+      const off = onTx((e) => setPhase(e.phase === "wallet" ? "wallet" : "submitted"));
+      try {
+        await pay();
+      } finally {
+        off();
+      }
+    };
+    const ok = await run(`Buy ${col?.name ?? "item"} #${tokenId}`, attempt, { onRetried: settle });
+    settle(ok);
   };
 
   if (phase === "done")
@@ -426,7 +477,7 @@ export function BuyModal({ address, tokenId, listing, onDone }: BuyModalProps) {
         <div className="tm-success">
           <SuccessHero col={col} tokenId={tokenId} title="Yours now">
             <span className="tm-price">
-              {eth(price)} <small>ETH</small>
+              {ethExact(price)} <small>ETH</small>
             </span>
           </SuccessHero>
           <Callout tone="aurora" icon="vault">
@@ -474,7 +525,7 @@ export function BuyModal({ address, tokenId, listing, onDone }: BuyModalProps) {
         right={
           <>
             <span className="tm-price">
-              {eth(price)} <small>ETH</small>
+              {ethExact(price)} <small>ETH</small>
             </span>
             <span className="tm-sub">Seller · PQ #{(live ?? listing).seller.toString()}</span>
           </>
@@ -483,7 +534,7 @@ export function BuyModal({ address, tokenId, listing, onDone }: BuyModalProps) {
 
       {changed && live && (
         <Callout tone="feet" icon="alert">
-          The listing changed while this window was open. The price is now <b>{eth(live.price)} ETH</b>. Check the total and confirm again.
+          The listing changed while this window was open. The price is now <b>{ethExact(live.price)} ETH</b>. Check the total and confirm again.
         </Callout>
       )}
       {!live && (
@@ -494,10 +545,10 @@ export function BuyModal({ address, tokenId, listing, onDone }: BuyModalProps) {
 
       <KeyValues
         rows={[
-          { k: "Item price", v: `${eth(price)} ETH` },
+          { k: "Item price", v: `${ethExact(price)} ETH` },
           { k: "Market fee & creator earnings", v: <span className="muted">Paid by seller</span> },
-          { k: "Network fee (est.)", v: gasCost === undefined && chain && session ? <Skeleton w={70} /> : gasCost ? `${ethExact(gasCost)} ETH` : "—" },
-          { k: "You pay", v: `${eth(price)} ETH`, total: true },
+          { k: "Network fee (est.)", v: gasCost === undefined && chain && session ? <Skeleton w={70} /> : gasCost ? `${ethFee(gasCost)} ETH` : "—" },
+          { k: "You pay", v: `${ethExact(price)} ETH`, total: true },
         ]}
       />
 
@@ -583,13 +634,21 @@ export function ListModal({ col, tokenId, listing, market, onDone }: ListModalPr
   const [text, setText] = useState(listing ? ethInput(listing.price) : "");
   const [touched, setTouched] = useState(false);
   const [listedAt, setListedAt] = useState<bigint | null>(null);
+  // Set once the "Cancel old listing" step of an edit has landed: from then on the item is
+  // not listed, so a new attempt only lists (cancelling the closed listing again would fail).
+  const [cancelled, setCancelled] = useState(false);
+  const old = cancelled ? null : listing;
+  const editing = !!old;
+  const [runLabels, setRunLabels] = useState<string[]>([]);
+  const [formError, setFormError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const ops = useVaultOps();
   const { data: feeBps } = useLoad(() => (reader ? marketFeeBps(reader) : null), [reader]);
 
   const price = parseEthInput(text);
   const invalid = text.trim() !== "" && (price === null || price === 0n);
-  const same = !!listing && price === listing.price;
+  const inputError = invalid ? (ethInputError(text) ?? "Enter a price above 0.") : null;
+  const same = !!old && price === old.price;
   const floor = market.floor;
   const ratio = price && floor ? Number((price * 10_000n) / floor) / 10_000 : null;
   const far = ratio !== null && (ratio < 0.5 || ratio > 3);
@@ -620,12 +679,24 @@ export function ListModal({ col, tokenId, listing, market, onDone }: ListModalPr
       input.current?.focus();
       return;
     }
-    const list: Op = { label: "List", op: OpType.List, data: enc(col.address, tokenId, "uint256", price) };
-    const all: Op[] = listing
-      ? [{ label: "Cancel old listing", op: OpType.Cancel, data: encodeAbiParameters([{ type: "uint256" }], [listing.id]) }, { ...list, label: "Relist" }]
-      : [list];
-    const ok = await ops.exec(`${listing ? "Edit price" : "List"} ${col.name} #${tokenId}`, all);
-    if (ok) setListedAt(price);
+    setFormError(null);
+    let all: Op[];
+    try {
+      const list: Op = { label: "List", op: OpType.List, data: enc(col.address, tokenId, "uint256", price) };
+      all = old
+        ? [{ label: "Cancel old listing", op: OpType.Cancel, data: encodeAbiParameters([{ type: "uint256" }], [old.id]) }, { ...list, label: "Relist" }]
+        : [list];
+    } catch (e) {
+      setFormError(explain(e));
+      return;
+    }
+    setRunLabels(all.map((o) => o.label));
+    await ops.exec(`${editing ? "Edit price" : "List"} ${col.name} #${tokenId}`, all, {
+      onOpDone: (i) => {
+        if (all[i]!.op === OpType.Cancel) setCancelled(true);
+      },
+      onOk: () => setListedAt(price),
+    });
   };
 
   if (ops.phase === "done" && listedAt !== null)
@@ -643,7 +714,7 @@ export function ListModal({ col, tokenId, listing, market, onDone }: ListModalPr
         <div className="tm-success">
           <SuccessHero col={col} tokenId={tokenId} title={listing ? "New price" : "For sale"}>
             <span className="tm-price">
-              {eth(listedAt)} <small>ETH</small>
+              {ethExact(listedAt)} <small>ETH</small>
             </span>
           </SuccessHero>
           <Callout tone="aurora" icon="check">
@@ -654,14 +725,13 @@ export function ListModal({ col, tokenId, listing, market, onDone }: ListModalPr
     );
 
   const gate = vaultGate(app, () => onDone(false), "list");
-  const labels = listing ? ["Cancel old listing", "Relist"] : ["List"];
-  const progress = opSteps(labels, ops.index, ops.phase);
+  const progress = opSteps(runLabels, ops.index, ops.phase);
 
   return (
     <Modal
       open
       onClose={() => onDone(false)}
-      title={listing ? "Edit price" : "List for sale"}
+      title={editing ? "Edit price" : "List for sale"}
       dismissible={!ops.pending}
       initialFocus={gate ? undefined : input}
       footer={
@@ -678,7 +748,7 @@ export function ListModal({ col, tokenId, listing, market, onDone }: ListModalPr
               disabledReason={same ? "That is the current price" : !price ? "Enter a price" : undefined}
               onClick={() => void submit()}
             >
-              Review and sign
+              {editing ? "Sign and update price" : "Sign and list"}
             </Button>
           </>
         )
@@ -705,8 +775,8 @@ export function ListModal({ col, tokenId, listing, market, onDone }: ListModalPr
         <>
           <Field
             label="Price"
-            error={touched && invalid ? "Enter a price above 0 with at most 18 decimals." : ops.error}
-            hint={!ops.error && !(touched && invalid) && listing ? `Current price ${eth(listing.price)} ETH` : undefined}
+            error={touched && inputError ? inputError : (formError ?? ops.error)}
+            hint={!ops.error && !(touched && invalid) && old ? `Current price ${ethExact(old.price)} ETH` : undefined}
           >
             {(id, describedBy) => (
               <div className="stack tight">
@@ -716,7 +786,7 @@ export function ListModal({ col, tokenId, listing, market, onDone }: ListModalPr
                   aria-describedby={describedBy}
                   value={text}
                   invalid={touched && invalid}
-                  onChange={(e) => setText(e.target.value.replace(/,/g, ".").replace(/[^\d.]/g, ""))}
+                  onChange={(e) => setText(e.target.value)}
                   onBlur={() => setTouched(true)}
                   onKeyDown={(e) => e.key === "Enter" && void submit()}
                 />
@@ -749,6 +819,12 @@ export function ListModal({ col, tokenId, listing, market, onDone }: ListModalPr
             )}
           </Field>
 
+          {cancelled && (
+            <Callout tone="feet" icon="alert">
+              Your old listing is closed, so this item is not for sale right now. Sign again to list it at the new price.
+            </Callout>
+          )}
+
           {far && floor && (
             <Callout tone="feet" icon="alert">
               This price is {ratio! < 0.5 ? "less than half" : "more than 3×"} the floor ({eth(floor)} ETH). Check it before you sign.
@@ -765,8 +841,8 @@ export function ListModal({ col, tokenId, listing, market, onDone }: ListModalPr
           />
 
           {chain && session && (
-            <SignatureNote uses={listing ? 2 : 1}>
-              {listing
+            <SignatureNote uses={editing ? 2 : 1}>
+              {editing
                 ? "Editing the price cancels the current listing and lists again at the new price."
                 : "Your item stays in your vault until it sells. Fixed price, no expiry, cancel any time."}
             </SignatureNote>
@@ -787,10 +863,11 @@ export function CancelListingModal({ col, tokenId, listing, onDone }: { col: Col
   const { chain, session } = app;
   const progress = opSteps(["Cancel"], ops.index, ops.phase);
   const submit = async () => {
-    const ok = await ops.exec(`Cancel listing ${col.name} #${tokenId}`, [
-      { label: "Cancel", op: OpType.Cancel, data: encodeAbiParameters([{ type: "uint256" }], [listing.id]) },
-    ]);
-    if (ok) onDone(true);
+    await ops.exec(
+      `Cancel listing ${col.name} #${tokenId}`,
+      [{ label: "Cancel", op: OpType.Cancel, data: encodeAbiParameters([{ type: "uint256" }], [listing.id]) }],
+      { onOk: () => onDone(true) },
+    );
   };
   const gate = vaultGate(app, () => onDone(false), "cancel");
   return (
@@ -813,7 +890,7 @@ export function CancelListingModal({ col, tokenId, listing, onDone }: { col: Col
         )
       }
     >
-      <ItemSummary col={col} tokenId={tokenId} right={<span className="tm-price">{eth(listing.price)} <small>ETH</small></span>} />
+      <ItemSummary col={col} tokenId={tokenId} right={<span className="tm-price">{ethExact(listing.price)} <small>ETH</small></span>} />
       {ops.pending ? (
         <PendingSteps steps={progress.steps} active={progress.active} />
       ) : (
@@ -866,10 +943,11 @@ export function TransferModal({ col, tokenId, listed, onDone }: { col: Collectio
   const ok = target !== null && target !== "missing" && !self;
   const submit = async () => {
     if (!ok || !checked) return;
-    const done = await ops.exec(`Send ${col.name} #${tokenId} to PQ #${target.id}`, [
-      { label: "Send", op: OpType.TransferNft, data: enc(col.address, tokenId, "uint256", target.id) },
-    ]);
-    if (done) onDone(true);
+    await ops.exec(
+      `Send ${col.name} #${tokenId} to PQ #${target.id}`,
+      [{ label: "Send", op: OpType.TransferNft, data: enc(col.address, tokenId, "uint256", target.id) }],
+      { onOk: () => onDone(true) },
+    );
   };
   const progress = opSteps(["Send"], ops.index, ops.phase);
   const gate = vaultGate(app, () => onDone(false), "send");
@@ -898,7 +976,7 @@ export function TransferModal({ col, tokenId, listed, onDone }: { col: Collectio
               disabledReason={!ok ? "Enter an existing account number" : !checked ? "Tick the box to confirm" : undefined}
               onClick={() => void submit()}
             >
-              Review and sign
+              Sign and send
             </Button>
           </>
         )
@@ -956,10 +1034,11 @@ export function UnvaultModal({ col, tokenId, listed, onDone }: { col: Collection
   const ops = useVaultOps();
   const submit = async () => {
     if (!chain || !checked) return;
-    const done = await ops.exec(`Withdraw ${col.name} #${tokenId}`, [
-      { label: "Withdraw", op: OpType.UnvaultNft, data: enc(col.address, tokenId, "address", chain.account) },
-    ]);
-    if (done) onDone(true);
+    await ops.exec(
+      `Withdraw ${col.name} #${tokenId}`,
+      [{ label: "Withdraw", op: OpType.UnvaultNft, data: enc(col.address, tokenId, "address", chain.account) }],
+      { onOk: () => onDone(true) },
+    );
   };
   const progress = opSteps(["Withdraw"], ops.index, ops.phase);
   const gate = vaultGate(app, () => onDone(false), "withdraw");
@@ -1078,16 +1157,22 @@ export function DepositNftModal({ col, tokenId, onDone }: { col: Collection; tok
     if (!chain || !found || !ready) return;
     setError(null);
     setStage(approved ? "deposit" : "approve");
-    setPhase("pending");
-    const ok = await run(`Deposit ${col.name} #${tokenId}`, async (step) => {
-      try {
-        await depositNft(chain, col.address, tokenId, found.id, step, setStage);
-      } catch (e) {
-        setError(explain(e));
-        throw e;
-      }
-    });
-    setPhase(ok ? "done" : "idle");
+    const settle = (ok: boolean) => setPhase(ok ? "done" : "idle");
+    const ok = await run(
+      `Deposit ${col.name} #${tokenId}`,
+      async (step) => {
+        setPhase("pending");
+        setError(null);
+        try {
+          await depositNft(chain, col.address, tokenId, found.id, step, setStage);
+        } catch (e) {
+          setError(explain(e));
+          throw e;
+        }
+      },
+      { onRetried: settle },
+    );
+    settle(ok);
   };
 
   if (phase === "done" && found)
