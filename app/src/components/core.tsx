@@ -1,18 +1,29 @@
 /** Formatting helpers, data loading hook, on-chain images and links. */
 import { useEffect, useState, type ReactNode } from "react";
-import { formatEther, type Address } from "viem";
+import type { Address } from "viem";
 import { useApp } from "../state";
+import { ethFull, ethNumText, ethShort } from "../lib/ethText";
 import { collectionImage, isNotRevealed, tokenImage, type Collection } from "../lib/market";
 import { Qelvin } from "./Qelvin";
 
-/** Wei to a short ETH string ("0.0125"). null/undefined -> "—". */
+/**
+ * Wei to a short ETH string ("0.0125") for stats and balances: decimals are cut, never
+ * rounded up, and non-zero dust reads "<0.0001". null/undefined -> "—".
+ * Use ethExact for a price someone lists at or pays.
+ */
 export function eth(wei: bigint | null | undefined, digits = 4) {
   if (wei === null || wei === undefined) return "—";
-  const n = Number(formatEther(wei));
-  if (n === 0) return "0";
-  if (n < 0.0001) return "<0.0001";
-  return n.toLocaleString("en-US", { maximumFractionDigits: digits });
+  return ethShort(wei, digits);
 }
+
+/** Every decimal of an amount ("0.00012345"): listing prices and what a buyer pays. null/undefined -> "—". */
+export function ethExact(wei: bigint | null | undefined) {
+  if (wei === null || wei === undefined) return "—";
+  return ethFull(wei);
+}
+
+/** Short ETH text for a plain number (animated tickers), same rules as eth(). */
+export const ethN = ethNumText;
 
 export const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 

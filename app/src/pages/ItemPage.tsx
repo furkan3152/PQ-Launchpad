@@ -54,6 +54,7 @@ import {
   TokenImg,
   colLink,
   eth,
+  ethExact,
   fmtInt,
   rarityReady,
   riseStyle,
@@ -601,7 +602,7 @@ function PricePanel({ data, tokenId, rarity, open }: { data: ItemData; tokenId: 
           <div className="ip-price">
             <div className="ip-price-k">{l ? "Current price" : "Collection floor"}</div>
             <div className="ip-now">
-              <b className="price-xl">{l ? eth(l.price) : eth(floor)}</b>
+              <b className="price-xl">{l ? ethExact(l.price) : eth(floor)}</b>
               <span>ETH</span>
             </div>
           </div>
@@ -889,7 +890,7 @@ function MobileBar({ data, open }: { data: ItemData; open: (m: ModalState) => vo
     <div className="ip-bar show-m">
       <div className="ip-bar-p">
         <span className="label">{l ? "Price" : "Not listed"}</span>
-        <b className="num">{l ? `${eth(l.price)} ETH` : "—"}</b>
+        <b className="num">{l ? `${ethExact(l.price)} ETH` : "—"}</b>
       </div>
       <Button variant={action.primary ? "primary" : "secondary"} icon={action.icon} onClick={action.run}>
         {action.label}

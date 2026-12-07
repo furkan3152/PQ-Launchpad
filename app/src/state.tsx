@@ -74,6 +74,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [gateTick, setGateTick] = useState(0);
   const nextId = useRef(1);
   const timers = useRef(new Map<number, number>());
+  // Actions in flight, and whether a wallet account/network change is waiting for them.
+  const inFlight = useRef(0);
+  const reloadPending = useRef(false);
 
   useEffect(() => {
     publicReader().then(setPub, (e) => setReaderError(explain(e)));
@@ -143,10 +146,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const id = nextId.current++;
       setMessage(null);
       setBusy(label);
+      inFlight.current++;
       setToasts((ts) => [...ts, { id, kind: "pending", title: label, detail: null, phase: "prepare", txs: [], tx: false, hidden: true }]);
       let sawTx = false;
+      let sentTx = false;
       const off = onTx((e) => {
         sawTx = true;
+        if (e.phase === "submitted") sentTx = true;
         patch(id, (t) =>
           e.phase === "wallet"
             ? { phase: "wallet", tx: true, hidden: false, detail: "Confirm in your wallet" }
@@ -173,34 +179,59 @@ export function AppProvider({ children }: { children: ReactNode }) {
       } catch (e) {
         const text = explain(e);
         setMessage({ kind: "err", text: `${label}: ${text}` });
+        // An error marked noRetry (e.g. the listing is gone) gets no Retry button.
+        const final = !!(e as { noRetry?: boolean } | null)?.noRetry;
         patch(id, {
           kind: "err",
           hidden: false,
           detail: text,
-          retry: () => {
-            dismissToast(id);
-            void runAction(label, fn);
-          },
+          retry: final
+            ? undefined
+            : () => {
+                dismissToast(id);
+                void runAction(label, fn);
+              },
         });
+        // Part of a multi-step action may have landed before the failure: reload views.
+        if (sentTx) setVersion((v) => v + 1);
         return false;
       } finally {
         window.clearTimeout(reveal);
         off();
         setBusy(null);
+        inFlight.current--;
+        // A wallet account/network change arrived mid-action: reload once it is over,
+        // after a short pause so the outcome can be read.
+        if (inFlight.current === 0 && reloadPending.current) window.setTimeout(() => window.location.reload(), 4000);
       }
     },
     [patch, autoDismiss, dismissToast],
   );
 
+  const listening = useRef(false);
   const connectWallet = useCallback(async () => {
     await run("Connect wallet", async () => {
       const c = await connect();
       setSession(null);
       setChain(c);
-      window.ethereum?.on?.("accountsChanged", () => window.location.reload());
-      window.ethereum?.on?.("chainChanged", () => window.location.reload());
+      if (listening.current) return;
+      listening.current = true;
+      // The page reloads when the wallet switches account or network, but not while an
+      // action is waiting on the wallet: that request stays tied to the old account, so
+      // finish showing its outcome first.
+      const onChange = () => {
+        if (inFlight.current === 0) {
+          window.location.reload();
+          return;
+        }
+        if (reloadPending.current) return;
+        reloadPending.current = true;
+        notify("ok", "Wallet changed", "The page reloads a few seconds after the request in progress finishes.");
+      };
+      window.ethereum?.on?.("accountsChanged", onChange);
+      window.ethereum?.on?.("chainChanged", onChange);
     });
-  }, [run, setSession]);
+  }, [run, setSession, notify]);
 
   const disconnect = useCallback(() => {
     setSession(null);

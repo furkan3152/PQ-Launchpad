@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { formatEther, parseEther, parseEventLogs, type Address } from "viem";
+import { formatEther, parseEventLogs, type Address } from "viem";
 import { collectionAbi, vaultAbi } from "../abi.generated";
 import { useApp } from "../state";
 import type { Reader } from "../lib/chain";
@@ -20,6 +20,7 @@ import {
   type Listing,
 } from "../lib/market";
 import { finishReveal, mint } from "../lib/session";
+import { ethInputError, parseEthInput } from "../lib/ethText";
 import {
   WalletCapNote,
   AccountRef,
@@ -56,6 +57,8 @@ import {
   TokenImg,
   colLink,
   eth,
+  ethExact,
+  ethN,
   fmtInt,
   mintedPct,
   rarityReady,
@@ -215,7 +218,7 @@ function CollectionView({ data, tab }: { data: PageData; tab: "items" | "activit
   );
 }
 
-const trimEth = (n: number) => (n === 0 ? "0" : n.toLocaleString("en-US", { maximumFractionDigits: 4 }));
+const trimEth = (n: number) => ethN(n);
 
 // ------------------------------------------------------------------ banner + identity
 
@@ -645,14 +648,8 @@ function ActivityPanel({ col, acts }: { col: Collection; acts: Activity[] }) {
 type Sort = "id" | "price-asc" | "price-desc" | "recent" | "rarity";
 type Density = "grid" | "dense" | "list";
 
-function parseEth(s: string): bigint | null {
-  if (!s.trim()) return null;
-  try {
-    return parseEther(s.trim() as `${number}`);
-  } catch {
-    return null;
-  }
-}
+/** A price filter bound: a plain non-negative number ("0,0008" is read as 0.0008); null when empty or invalid. */
+const parseEth = (s: string): bigint | null => parseEthInput(s);
 
 /** Reads every token's trait indices (cached for good by the lib), in batches. */
 function useTraits(col: Collection, ids: bigint[]) {
@@ -776,7 +773,11 @@ function Items({ data }: { data: PageData }) {
     setRange({ min: parseEth(minIn), max: parseEth(maxIn) });
     setLimit(PAGE);
   };
-  const priceErr = (minIn.trim() && parseEth(minIn) === null) || (maxIn.trim() && parseEth(maxIn) === null) ? "Enter a number in ETH." : null;
+  const minErr = ethInputError(minIn, { allowZero: true });
+  const maxErr = ethInputError(maxIn, { allowZero: true });
+  const minV = parseEth(minIn);
+  const maxV = parseEth(maxIn);
+  const priceErr = minErr ?? maxErr ?? (minV !== null && maxV !== null && minV > maxV ? "Min must be at most max." : null);
   const nFilters = active.reduce((n, [, s]) => n + s.size, 0) + (buyNow ? 1 : 0) + (priceOn ? 1 : 0);
 
   // Infinite scroll: grow the page when the sentinel nears the viewport.
@@ -898,10 +899,10 @@ function Items({ data }: { data: PageData }) {
                     label="Price"
                     value={
                       range.min !== null && range.max !== null
-                        ? `${eth(range.min)}–${eth(range.max)} ETH`
+                        ? `${ethExact(range.min)}–${ethExact(range.max)} ETH`
                         : range.min !== null
-                          ? `≥ ${eth(range.min)} ETH`
-                          : `≤ ${eth(range.max)} ETH`
+                          ? `≥ ${ethExact(range.min)} ETH`
+                          : `≤ ${ethExact(range.max)} ETH`
                     }
                     onRemove={() => {
                       setRange({ min: null, max: null });

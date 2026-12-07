@@ -3,7 +3,7 @@ import type { Activity, Collection } from "../lib/market";
 import { pool } from "../lib/market";
 import { explorerTx, type Reader } from "../lib/chain";
 import { useApp } from "../state";
-import { AccountRef, Button, EmptyState, Icon, Table, Td, Th, TokenImg, eth, itemLink, type IconName } from "./ui";
+import { AccountRef, Button, EmptyState, Icon, Table, Td, Th, TokenImg, eth, ethExact, itemLink, type IconName } from "./ui";
 
 const LABEL: Record<Activity["kind"], string> = {
   mint: "Mint",
@@ -139,7 +139,7 @@ export function ActivityTable({
                     )}
                   </span>
                 </Td>}
-                <Td num>{a.kind === "sale" || a.kind === "list" || a.kind === "cancel" ? <>{eth(a.price)} <small className="faint">ETH</small></> : <span className="faint">—</span>}</Td>
+                <Td num>{a.kind === "sale" || a.kind === "list" || a.kind === "cancel" ? <>{ethExact(a.price)} <small className="faint">ETH</small></> : <span className="faint">—</span>}</Td>
                 <Td hideM>
                   {a.kind === "sale" ? (
                     <AccountRef account={a.seller} />
