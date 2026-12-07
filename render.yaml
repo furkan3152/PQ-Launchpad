@@ -60,6 +60,28 @@ services:
       - path: /index.html
         name: Cache-Control
         value: no-cache
+  - type: web
+    name: qwaddle-rpc
+    runtime: node
+    plan: starter
+    region: oregon # same region as qwaddle-keeper-testnet
+    branch: ccr-2bf5094d-9s3kl8
+    rootDir: gateway
+    buildCommand: npm ci || true # zero dependencies; nothing to install
+    startCommand: node server.js
+    healthCheckPath: /health
+    domains:
+      - rpc.qwaddle.app
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: ALLOWED_ORIGINS
+        value: https://qwaddle.app,https://www.qwaddle.app
+      # Comma list, tried in order. Set it in the dashboard (it may hold an API key, e.g.
+      # https://<provider>/v2/<key>,https://rpc.mainnet.chain.robinhood.com).
+      # Left empty, the gateway uses https://rpc.mainnet.chain.robinhood.com.
+      - key: UPSTREAM_URLS
+        sync: false
   - type: worker
     name: qwaddle-keeper-testnet
     runtime: node

@@ -1,0 +1,24 @@
+# SNIPPET ONLY (not applied): add under `services:` in /render.yaml to deploy the gateway.
+# Then point the app's read RPC (VITE_RPC_URL) at https://qwaddle-rpc.onrender.com (or a custom
+# domain such as rpc.qwaddle.app) and add that origin to the site's CSP connect-src.
+# Keep VITE_WALLET_RPC_URL on the chain RPC: this gateway refuses eth_sendRawTransaction.
+  - type: web
+    name: qwaddle-rpc
+    runtime: node
+    plan: starter
+    region: oregon # same region as qwaddle-keeper-testnet
+    branch: ccr-2bf5094d-9s3kl8
+    rootDir: gateway
+    buildCommand: npm ci || true # zero dependencies; nothing to install
+    startCommand: node server.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: ALLOWED_ORIGINS
+        value: https://qwaddle.app,https://www.qwaddle.app
+      # Comma list, tried in order. Set it in the dashboard (it may hold an API key, e.g.
+      # https://<provider>/v2/<key>,https://rpc.mainnet.chain.robinhood.com).
+      # Left empty, the gateway uses https://rpc.mainnet.chain.robinhood.com.
+      - key: UPSTREAM_URLS
+        sync: false
