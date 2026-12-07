@@ -7,6 +7,7 @@ const ItemPage = lazy(() => import("./pages/ItemPage").then((m) => ({ default: m
 const Studio = lazy(() => import("./pages/Studio").then((m) => ({ default: m.Studio })));
 const Profile = lazy(() => import("./pages/Profile").then((m) => ({ default: m.Profile })));
 const Admin = lazy(() => import("./pages/Admin").then((m) => ({ default: m.Admin })));
+const TreasuryKeys = lazy(() => import("./pages/TreasuryKeys").then((m) => ({ default: m.TreasuryKeys })));
 import { BottomTabBar, Footer, Header } from "./components/Shell";
 import { ToastRegion } from "./components/Toasts";
 import { Backdrop, ButtonLink, EmptyState, Loading } from "./components/ui";
@@ -76,12 +77,13 @@ export function App() {
       </a>
       <Header route={route} query={query} setQuery={setQuery} />
       <ResetNotice />
-      {readerError && (
+      {/* The treasury key page works offline and before a deployment exists; network errors are noise there. */}
+      {readerError && route.page !== "treasury-keys" && (
         <div className="strip" role="status">
           Cannot reach the network: {readerError}
         </div>
       )}
-      {!readerError && gateError && (
+      {!readerError && gateError && route.page !== "treasury-keys" && (
         <div className="strip" role="status">
           Could not read the launch gate: {gateError}
         </div>
@@ -96,6 +98,8 @@ export function App() {
           {route.page === "create" && <Studio />}
           {route.page === "me" && <Profile tab={route.tab} />}
           {route.page === "admin" && <AdminGate />}
+          {/* Local key generation only: no wallet, admin role or deployment needed. */}
+          {route.page === "treasury-keys" && <TreasuryKeys />}
         </div>
         </Suspense>
       </main>

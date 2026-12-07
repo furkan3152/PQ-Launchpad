@@ -9,8 +9,10 @@ const DEFAULT_RPC = "http://127.0.0.1:8545";
  * that sets no headers still gets it. vercel.json sends the same policy as a header,
  * which also covers frame-ancestors (a meta tag cannot).
  */
-function cspMeta(rpcUrl: string): Plugin {
-  const rpcOrigin = new URL(rpcUrl).origin;
+function cspMeta(rpcUrls: string[]): Plugin {
+  // Reads go to VITE_RPC_URL and, when set, VITE_RPC_FALLBACK_URL. The wallet RPC
+  // (VITE_WALLET_RPC_URL) is only handed to the wallet, so the page never connects to it.
+  const rpcOrigin = [...new Set(rpcUrls.filter(Boolean).map((u) => new URL(u).origin))].join(" ");
   const policy = [
     "default-src 'self'",
     "script-src 'self'",
@@ -30,10 +32,43 @@ function cspMeta(rpcUrl: string): Plugin {
   };
 }
 
-export default defineConfig(({ mode }) => {
+/** Same defaults as PUBLIC_RPC in src/lib/chain.ts. */
+const PUBLIC_RPC: Record<string, string> = {
+  "4663": "https://rpc.mainnet.chain.robinhood.com",
+  "46630": "https://rpc.testnet.chain.robinhood.com",
+};
+
+/**
+ * True when a URL looks like it carries a provider key: a known keyed provider host, a
+ * /v2/<x> or /v3/<x> style path, or a key-like query parameter. Wallets keep the URL they
+ * are given in wallet_addEthereumChain for good, so it must never carry a key.
+ */
+function looksKeyed(raw: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (/(^|\.)(alchemy\.com|alchemyapi\.io|infura\.io|quiknode\.pro|quicknode\.com|ankr\.com|blastapi\.io|chainstack\.com|drpc\.org|getblock\.io)$/i.test(u.hostname)) {
+    return true;
+  }
+  if (/\/v[0-9]+\/[^/]+/.test(u.pathname)) return true;
+  return [...u.searchParams.keys()].some((k) => /key|token|secret/i.test(k));
+}
+
+export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, process.cwd(), "VITE_");
+  // Same order as WALLET_RPC in src/lib/chain.ts.
+  const walletRpc = env.VITE_WALLET_RPC_URL || PUBLIC_RPC[env.VITE_CHAIN_ID ?? ""] || env.VITE_RPC_URL || "";
+  if (command === "build" && walletRpc && looksKeyed(walletRpc)) {
+    throw new Error(
+      "The wallet RPC (VITE_WALLET_RPC_URL, or VITE_RPC_URL when that is unset) looks like a keyed provider URL. " +
+        "Wallets store it for good. Set VITE_WALLET_RPC_URL to the chain's public endpoint.",
+    );
+  }
   return {
-    plugins: [react(), cspMeta(env.VITE_RPC_URL || DEFAULT_RPC)],
+    plugins: [react(), cspMeta([env.VITE_RPC_URL || DEFAULT_RPC, env.VITE_RPC_FALLBACK_URL ?? ""])],
     worker: { format: "es" },
     server: {
       headers: {

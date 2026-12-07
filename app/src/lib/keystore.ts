@@ -154,11 +154,15 @@ export function parseKeyFile(text: string): KeyFile {
   return f;
 }
 
-/** Downloads the key file with this browser's leaf records in it. */
-export function downloadKeyFile(file: KeyFile) {
+/**
+ * Downloads the key file with this browser's leaf records in it. A freshly generated key
+ * (the treasury setup) passes `records: false`: nothing has signed with it yet, and the
+ * records of this browser's other keys do not belong in its file.
+ */
+export function downloadKeyFile(file: KeyFile, opts: { records?: boolean; name?: string } = {}) {
   const leaves: Record<string, number> = {};
   const pops: Record<string, string> = {};
-  for (let i = 0; i < localStorage.length; i++) {
+  for (let i = 0; opts.records !== false && i < localStorage.length; i++) {
     const k = localStorage.key(i) ?? "";
     if (k.startsWith("qwaddle:leaf:")) leaves[k.slice(13)] = Number(localStorage.getItem(k));
     else if (k.startsWith("qwaddle:pop:")) pops[k.slice(12)] = localStorage.getItem(k) ?? "";
@@ -167,7 +171,7 @@ export function downloadKeyFile(file: KeyFile) {
   const blob = new Blob([JSON.stringify(out, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `qwaddle-key-${file.chainId}-${file.accountId ?? "new"}.json`;
+  a.download = opts.name ?? `qwaddle-key-${file.chainId}-${file.accountId ?? "new"}.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }

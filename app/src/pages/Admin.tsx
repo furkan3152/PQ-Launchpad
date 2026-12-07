@@ -173,6 +173,9 @@ function NotAuthorized() {
       >
         {chain ? "This wallet is not the launchpad admin." : "Connect the launchpad admin wallet to continue."}
       </EmptyState>
+      <p className="small muted" style={{ textAlign: "center" }}>
+        Preparing a deployment? <a className="link" href="#/admin/treasury-keys">Generate treasury keys</a> (no wallet needed).
+      </p>
     </div>
   );
 }
@@ -629,6 +632,12 @@ function TreasuryPanel({ data }: { data: AdminData | undefined }) {
               <span className="hint">Withdrawals are signed with the treasury account's PQ key, from the Vault page of the wallet that cosigns it.</span>
               <ButtonLink to="/vault" size="sm" icon="vault">
                 Open Vault
+              </ButtonLink>
+            </div>
+            <div className="row between wrap-row">
+              <span className="hint">Setting up a new deployment? Generate the treasury keys in your own browser first.</span>
+              <ButtonLink to="/admin/treasury-keys" size="sm" variant="ghost" icon="key">
+                Treasury keys
               </ButtonLink>
             </div>
           </>

@@ -26,6 +26,7 @@ function activeNav(route: Route): NavId | null {
     case "me":
       return "vault";
     case "admin":
+    case "treasury-keys":
       return "admin";
     default:
       return null;
@@ -435,6 +436,17 @@ function useFooterWalker() {
   return [ref, state] as const;
 }
 
+const FOOTER_CHAIN = Number(import.meta.env.VITE_CHAIN_ID ?? 31337);
+const IS_TESTNET_OR_DEV = FOOTER_CHAIN !== 4663;
+
+/** Network named in the footer, from VITE_CHAIN_ID (VITE_CHAIN_NAME overrides unknown chains). */
+function networkLabel() {
+  if (FOOTER_CHAIN === 4663) return "Robinhood Chain";
+  if (FOOTER_CHAIN === 46630) return "Robinhood Chain testnet";
+  if (FOOTER_CHAIN === 31337) return "Local dev chain";
+  return String(import.meta.env.VITE_CHAIN_NAME ?? `Chain ${FOOTER_CHAIN}`);
+}
+
 export function Footer() {
   const { reader } = useApp();
   const contracts = reader ? explorerAddress(reader.deployment.vault) : null;
@@ -453,8 +465,8 @@ export function Footer() {
           <img src="/qwaddle-mark.png" alt="" width={24} height={24} />
           <b>Qwaddle</b>
         </span>
-        <span>Pixel penguins, held in a hash-based signature vault. Robinhood Chain testnet.</span>
-        <span className="beta">Unaudited beta: use test funds only.</span>
+        <span>Pixel penguins, held in a hash-based signature vault. {networkLabel()}.</span>
+        <span className="beta">{IS_TESTNET_OR_DEV ? "Unaudited beta: use test funds only." : "Unaudited beta: only use amounts you can afford to lose."}</span>
         {contracts && (
           <span className="ftr-links">
             <a href={contracts} target="_blank" rel="noreferrer noopener">

@@ -1,21 +1,54 @@
 /**
- * Deploys QwaddleFactory + QwaddleVault and writes the addresses for the app.
+ * Deploys QwaddleRenderer + QwaddleFactory + QwaddleVault (and optionally the Genesis
+ * collection) and writes the addresses for the app to app/public/deployments/<chainId>.json.
  *
- *   npx hardhat run scripts/deploy.ts --network <name>
+ *   npx hardhat run scripts/deploy.ts --network <hardhat|localhost|robinhoodTestnet|robinhoodMainnet>
  *
  * Treasury keys: set TREASURY_MAIN_PUB and TREASURY_RECOVERY_PUB (56-byte LMS public
- * keys, hex) and TREASURY_VAULT, all from the output of
- * `npm run keygen -w packages/pq-signer -- <chainId> <vaultAddress>` run offline. Keys
- * are derived per vault address, so run this script once without them: it stops and
- * prints the address the vault will get. TREASURY_VAULT must match that address when
- * the vault is deployed, otherwise the script stops. Only on the local dev chain (31337)
- * are throwaway keys derived when they are missing.
+ * keys, hex) and TREASURY_VAULT. Keys are derived per chain and vault address, so first
+ * run with PREDICT_ONLY=1: it prints the address the vault will get for the deployer's
+ * current nonce and exits without sending anything. Generate the keys for that address
+ * (in the owner's browser, or `npm run keygen -w packages/pq-signer -- <chainId> <vault>`),
+ * then run again with them. TREASURY_VAULT must match the predicted address, otherwise the
+ * script stops. Any transaction from the deployer in between changes the address. Only on
+ * the local dev chain (31337) are throwaway keys derived when they are missing.
+ * TREASURY_CHAIN_ID is required off the dev chain and must equal the chain the RPC reports:
+ * the public keys alone do not show which chain they were made for.
+ *
+ * Env:
+ *   TREASURY_COSIGNER      cosigner wallet of treasury account 1. Defaults to the deployer
+ *                          on 31337/46630 only; required on any other chain.
+ *   MARKET_FEE_BPS (100), PRIMARY_FEE_BPS (250), ACCOUNT_CAP_ETH (5), TVL_CAP_ETH (100),
+ *   RECOVERY_DELAY_SECONDS (3 days)
+ *   DEPLOY_GENESIS=1       create and seal the Genesis collection (always on 31337).
+ *                          GENESIS_PRICE_ETH is required off the dev chain (see
+ *                          scripts/genesis-price.ts); GENESIS_SUPPLY (3333),
+ *                          GENESIS_PER_WALLET (3). Genesis is created by the deployer for
+ *                          account 1, so it needs TREASURY_COSIGNER = deployer.
+ *                          Off the dev chain the price must be inside GENESIS_PRICE_MIN_ETH
+ *                          (0.0001) .. GENESIS_PRICE_MAX_ETH (0.01). GENESIS_PRICE_USD (optional,
+ *                          from genesis-price.ts) is only printed in the summary.
+ *   GENESIS_RESUME=0x...   continue the setup of a Genesis collection that was created but not
+ *                          sealed (a run that stopped halfway). Deploys nothing new: reads what
+ *                          is already on-chain and sends only the missing palette, categories,
+ *                          traits and the seal. Needs app/public/deployments/<chainId>.json.
+ *   GAS_BUDGET             gas units the whole run may use (default: measured on the dev chain,
+ *                          see GAS_UNITS below). The deployer must hold 2x that at the current
+ *                          gas price before anything is sent.
+ *   NEW_ADMIN=0x...        after deploying, propose this address as factory admin
+ *                          (two-step: it must call acceptAdmin(), e.g. in the admin panel).
+ *   OPEN_LAUNCHES=1        open launching to everyone (irreversible).
+ *   PREDICT_ONLY=1         print the predicted vault address and exit.
+ *   CONFIRM_MAINNET=4663   required on chain 4663. The script prints a full summary first.
+ *
+ * Mainnet uses its own key variable (MAINNET_DEPLOYER_KEY in hardhat.config.ts), so the
+ * testnet deployer key is never picked up by mistake.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { network } from "hardhat";
-import { getContractAddress, parseEther, toHex, type Hex } from "viem";
+import { formatEther, formatGwei, getAddress, getContractAddress, isAddress, parseEther, toHex, type Address, type Hex } from "viem";
 import { KeyPurpose, buildTree } from "@qwaddle/pq-signer";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -24,91 +57,88 @@ const { viem } = await network.connect();
 const publicClient = await viem.getPublicClient();
 const [deployer] = await viem.getWalletClients();
 const chainId = BigInt(await publicClient.getChainId());
+const MAINNET = 4663n;
+const DEV = chainId === 31337n;
+const TESTNET = chainId === 46630n;
 
 function env(name: string, fallback: string) {
   const v = process.env[name];
   return v === undefined || v === "" ? fallback : v;
 }
-
-const nonce = await publicClient.getTransactionCount({ address: deployer!.account.address });
-const predicted = getContractAddress({ from: deployer!.account.address, nonce: BigInt(nonce + 2) });
-
-let treasuryMain = process.env.TREASURY_MAIN_PUB as Hex | undefined;
-let treasuryRecovery = process.env.TREASURY_RECOVERY_PUB as Hex | undefined;
-if (!treasuryMain || !treasuryRecovery) {
-  if (chainId !== 31337n) {
-    throw new Error(
-      `TREASURY_MAIN_PUB, TREASURY_RECOVERY_PUB and TREASURY_VAULT are required off the dev chain. ` +
-        `The vault will be deployed at ${predicted}; generate the keys offline with ` +
-        `npm run keygen -w packages/pq-signer -- ${chainId} ${predicted}`,
-    );
+function required(name: string, why: string) {
+  const v = process.env[name];
+  if (v === undefined || v === "") throw new Error(`${name} is required ${why}`);
+  return v;
+}
+function address(name: string, value: string) {
+  if (!isAddress(value)) throw new Error(`${name} is not an address: ${value}`);
+  const a = getAddress(value);
+  if (a === "0x0000000000000000000000000000000000000000") throw new Error(`${name} is the zero address`);
+  return a;
+}
+function lmsPub(name: string, value: string) {
+  if (!/^0x[0-9a-fA-F]{112}$/.test(value)) throw new Error(`${name} must be a 56-byte hex LMS public key (0x + 112 hex chars)`);
+  // Same check as QwaddleVault._parseKey: LMS_SHA256_M32_H10 (6) then LMOTS_SHA256_N32_W4 (3).
+  // Checked here so a wrong key stops the run before the renderer and factory are paid for.
+  if (value.slice(2, 10) !== "00000006" || value.slice(10, 18) !== "00000003") {
+    throw new Error(`${name} is not an LMS SHA256/M32/H10 key with LMOTS SHA256/N32/W4 (type codes 6 and 3)`);
   }
-  console.warn("DEV ONLY: deriving throwaway treasury keys from a fixed seed");
-  const devMaster = new Uint8Array(32).fill(0x42);
-  treasuryMain = toHex(buildTree(devMaster, KeyPurpose.Main, chainId, predicted, 0n).publicKey());
-  treasuryRecovery = toHex(buildTree(devMaster, KeyPurpose.Recovery, chainId, predicted, 0n).publicKey());
-} else if ((process.env.TREASURY_VAULT ?? "").toLowerCase() !== predicted.toLowerCase()) {
-  throw new Error(
-    `TREASURY_VAULT (${process.env.TREASURY_VAULT ?? "unset"}) is not the address this deployment will use (${predicted}). ` +
-      `Treasury keys are derived per vault; generate them for ${predicted}.`,
-  );
+  return value.toLowerCase() as Hex;
 }
 
-const marketFeeBps = BigInt(env("MARKET_FEE_BPS", "100"));
-const primaryFeeBps = BigInt(env("PRIMARY_FEE_BPS", "250"));
-const accountCap = parseEther(env("ACCOUNT_CAP_ETH", "5"));
-const tvlCap = parseEther(env("TVL_CAP_ETH", "100"));
-const recoveryDelay = BigInt(env("RECOVERY_DELAY_SECONDS", String(3 * 86_400)));
+type GenesisTraits = {
+  name: string;
+  symbol: string;
+  description: string;
+  palette: string[];
+  categories: { name: string; traits: { name: string; weight: number; rle: string }[] }[];
+};
+const genesisTraits = () =>
+  JSON.parse(readFileSync(join(here, "..", "..", "brand", "genesis", "traits.json"), "utf8")) as GenesisTraits;
+const deploymentFile = join(here, "..", "..", "app", "public", "deployments", `${chainId}.json`);
+const TRAIT_BATCH = 6;
 
-const renderer = await viem.deployContract("QwaddleRenderer");
-const factory = await viem.deployContract("QwaddleFactory", [predicted, renderer.address]);
-const vault = await viem.deployContract("QwaddleVault", [
-  factory.address,
-  marketFeeBps,
-  primaryFeeBps,
-  accountCap,
-  tvlCap,
-  recoveryDelay,
-  deployer!.account.address,
-  treasuryMain,
-  treasuryRecovery,
-]);
-if (vault.address.toLowerCase() !== predicted.toLowerCase()) throw new Error("vault address mismatch");
-
-if (chainId === 31337n || process.env.DEPLOY_GENESIS === "1") {
-  // Qwaddle Genesis: the house collection, created by the treasury account in on-chain
-  // trait mode from brand/genesis/traits.json, then sealed so the traits can never change.
-  const genesis = JSON.parse(readFileSync(join(here, "..", "..", "brand", "genesis", "traits.json"), "utf8")) as {
-    name: string;
-    symbol: string;
-    description: string;
-    palette: string[];
-    categories: { name: string; traits: { name: string; weight: number; rle: string }[] }[];
+/**
+ * Uploads the palette, categories and traits of brand/genesis/traits.json and seals.
+ * Reads what the collection already holds first and sends only what is missing, so the
+ * same code finishes a setup that stopped halfway (GENESIS_RESUME). Refuses when what is
+ * on-chain does not match the file.
+ */
+async function setupGenesis(address: Address, genesis: GenesisTraits) {
+  const col = await viem.getContractAt("QwaddleCollection", address);
+  const send = async (p: Promise<Hex>) => {
+    const r = await publicClient.waitForTransactionReceipt({ hash: await p });
+    if (r.status !== "success") throw new Error(`transaction ${r.transactionHash} reverted`);
+    gasUsed += r.gasUsed;
+    return r;
   };
-  const hash = await factory.write.createCollection([
-    {
-      name: genesis.name,
-      symbol: genesis.symbol,
-      description: genesis.description,
-      baseURI: "",
-      maxSupply: BigInt(env("GENESIS_SUPPLY", "3333")),
-      price: parseEther(env("GENESIS_PRICE_ETH", "0.01")),
-      maxPerWallet: BigInt(env("GENESIS_PER_WALLET", "3")),
-      startTime: 0n,
-      endTime: 0n,
-      royaltyBps: 500,
-      creatorAccountId: 1n,
-    },
-  ]);
-  await publicClient.waitForTransactionReceipt({ hash });
-  const [address] = await factory.read.collections([(await factory.read.collectionCount()) - 1n, 1n]);
-  const col = await viem.getContractAt("QwaddleCollection", address!);
-  const send = async (p: Promise<Hex>) => publicClient.waitForTransactionReceipt({ hash: await p });
-  await send(col.write.setPalette([("0x" + genesis.palette.map((h) => h.slice(1)).join("")) as Hex]));
+  if (await col.read.sealed_()) {
+    console.log(`Genesis ${address} is already sealed; nothing to do`);
+    return;
+  }
+  const palette = ("0x" + genesis.palette.map((h) => h.slice(1)).join("")).toLowerCase() as Hex;
+  const onchainPalette = (await col.read.palette()).toLowerCase();
+  if (onchainPalette === "0x") await send(col.write.setPalette([palette]));
+  else if (onchainPalette !== palette) throw new Error("Genesis palette on-chain differs from traits.json");
+
+  let have = Number(await col.read.categoryCount());
+  if (have > genesis.categories.length) throw new Error("Genesis has more categories on-chain than traits.json");
   for (const [c, cat] of genesis.categories.entries()) {
-    await send(col.write.addCategory([cat.name]));
-    for (let i = 0; i < cat.traits.length; i += 6) {
-      const batch = cat.traits.slice(i, i + 6);
+    if (c >= have) {
+      await send(col.write.addCategory([cat.name]));
+      have++;
+    }
+    const [onName, onCount] = await col.read.category([BigInt(c)]);
+    if (onName !== cat.name) throw new Error(`Genesis category ${c} is "${onName}" on-chain, "${cat.name}" in traits.json`);
+    const done = Number(onCount);
+    if (done > cat.traits.length) throw new Error(`Genesis category ${cat.name} has more traits on-chain than traits.json`);
+    // Spot-check the last stored trait, so a resume never appends after a different list.
+    if (done > 0) {
+      const [lastName] = await col.read.trait([BigInt(c), BigInt(done - 1)]);
+      if (lastName !== cat.traits[done - 1]!.name) throw new Error(`Genesis category ${cat.name}: trait ${done - 1} on-chain differs from traits.json`);
+    }
+    for (let i = done; i < cat.traits.length; i += TRAIT_BATCH) {
+      const batch = cat.traits.slice(i, i + TRAIT_BATCH);
       await send(
         col.write.addTraits([
           BigInt(c),
@@ -118,26 +148,289 @@ if (chainId === 31337n || process.env.DEPLOY_GENESIS === "1") {
         ]),
       );
     }
+    if (done < cat.traits.length) console.log(`  ${cat.name}: traits ${done}..${cat.traits.length - 1} added`);
   }
   await send(col.write.seal());
   console.log(`Genesis collection ${address} sealed with ${genesis.categories.length} trait categories`);
+}
+let gasUsed = 0n;
+
+if (process.env.GENESIS_RESUME) {
+  const address_ = address("GENESIS_RESUME", process.env.GENESIS_RESUME);
+  const dep = JSON.parse(readFileSync(deploymentFile, "utf8")) as { chainId: number; factory: Address; vault: Address };
+  if (BigInt(dep.chainId) !== chainId) throw new Error(`${deploymentFile} is for chain ${dep.chainId}, not ${chainId}`);
+  const factory = await viem.getContractAt("QwaddleFactory", dep.factory);
+  if (!(await factory.read.isCollection([address_]))) throw new Error(`${address_} is not a collection of factory ${dep.factory}`);
+  const col = await viem.getContractAt("QwaddleCollection", address_);
+  const [accountId, onchain, name] = await Promise.all([col.read.creatorAccountId(), col.read.onchainTraits(), col.read.name()]);
+  const genesis = genesisTraits();
+  if (accountId !== 1n || !onchain || name !== genesis.name) {
+    throw new Error(`${address_} is not the Genesis collection (account ${accountId}, on-chain traits ${onchain}, name "${name}")`);
+  }
+  const vault = await viem.getContractAt("QwaddleVault", dep.vault);
+  const cosigner = await vault.read.cosignerOf([1n]);
+  if (getAddress(cosigner) !== getAddress(deployer!.account.address)) {
+    throw new Error(`only the cosigner of account 1 (${cosigner}) can continue the setup; this key is ${deployer!.account.address}`);
+  }
+  console.log(`Resuming Genesis setup of ${address_} on chain ${chainId} (official: ${await factory.read.isOfficial([address_])})`);
+  if (chainId === MAINNET && process.env.CONFIRM_MAINNET !== "4663") {
+    console.log("Chain 4663 is mainnet. Nothing was sent. Rerun with CONFIRM_MAINNET=4663.");
+    process.exit(1);
+  }
+  await setupGenesis(address_, genesis);
+  console.log(`gas used: ${gasUsed}`);
+  process.exit(0);
+}
+
+const deployerAddress = deployer!.account.address;
+const nonce = await publicClient.getTransactionCount({ address: deployerAddress, blockTag: "pending" });
+const predicted = getContractAddress({ from: deployerAddress, nonce: BigInt(nonce + 2) });
+
+if (process.env.PREDICT_ONLY === "1") {
+  console.log(`chain ${chainId}, deployer ${deployerAddress}, nonce ${nonce}`);
+  if (!DEV && !TESTNET && nonce !== 0) console.log(`WARNING: the deployer has already sent ${nonce} transaction(s); the plan is a fresh key.`);
+  console.log(`Predicted vault address: ${predicted}`);
+  console.log("Generate the treasury keys for this chain and address. Any deployer transaction before the deploy changes it.");
+  process.exit(0);
+}
+
+let treasuryMain = process.env.TREASURY_MAIN_PUB as Hex | undefined;
+let treasuryRecovery = process.env.TREASURY_RECOVERY_PUB as Hex | undefined;
+if (!treasuryMain || !treasuryRecovery) {
+  if (!DEV) {
+    throw new Error(
+      `TREASURY_MAIN_PUB, TREASURY_RECOVERY_PUB and TREASURY_VAULT are required off the dev chain. ` +
+        `The vault will be deployed at ${predicted}; generate the keys for chain ${chainId} and that address ` +
+        `(PREDICT_ONLY=1 prints it without the other checks).`,
+    );
+  }
+  console.warn("DEV ONLY: deriving throwaway treasury keys from a fixed seed");
+  const devMaster = new Uint8Array(32).fill(0x42);
+  treasuryMain = toHex(buildTree(devMaster, KeyPurpose.Main, chainId, predicted, 0n).publicKey());
+  treasuryRecovery = toHex(buildTree(devMaster, KeyPurpose.Recovery, chainId, predicted, 0n).publicKey());
+} else {
+  treasuryMain = lmsPub("TREASURY_MAIN_PUB", treasuryMain);
+  treasuryRecovery = lmsPub("TREASURY_RECOVERY_PUB", treasuryRecovery);
+  if (treasuryMain === treasuryRecovery) throw new Error("TREASURY_MAIN_PUB and TREASURY_RECOVERY_PUB must differ");
+  // The keys are derived from the chain ID, and nothing in a public key shows which chain
+  // it was made for. Keys made for another chain would deploy fine and never sign here.
+  if (!DEV) {
+    const keyChain = required("TREASURY_CHAIN_ID", `off the dev chain (the chain the treasury keys were made for)`);
+    if (!/^\d+$/.test(keyChain) || BigInt(keyChain) !== chainId) {
+      throw new Error(`TREASURY_CHAIN_ID is ${keyChain}, but the RPC is chain ${chainId}. Make the treasury keys for chain ${chainId}.`);
+    }
+  }
+  if ((process.env.TREASURY_VAULT ?? "").toLowerCase() !== predicted.toLowerCase()) {
+    throw new Error(
+      `TREASURY_VAULT (${process.env.TREASURY_VAULT ?? "unset"}) is not the address this deployment will use (${predicted}). ` +
+        `Treasury keys are derived per vault; generate them for ${predicted}.`,
+    );
+  }
+}
+
+const treasuryCosigner =
+  DEV || TESTNET
+    ? address("TREASURY_COSIGNER", env("TREASURY_COSIGNER", deployerAddress))
+    : address("TREASURY_COSIGNER", required("TREASURY_COSIGNER", `on chain ${chainId}`));
+
+const marketFeeBps = BigInt(env("MARKET_FEE_BPS", "100"));
+const primaryFeeBps = BigInt(env("PRIMARY_FEE_BPS", "250"));
+const accountCap = parseEther(env("ACCOUNT_CAP_ETH", "5"));
+const tvlCap = parseEther(env("TVL_CAP_ETH", "100"));
+const recoveryDelay = BigInt(env("RECOVERY_DELAY_SECONDS", String(3 * 86_400)));
+// Same limits as the vault constructor, checked here so nothing is sent with a bad config.
+if (marketFeeBps > 1000n || primaryFeeBps > 1000n) throw new Error("fee above the vault's MAX_FEE_BPS (1000)");
+if (accountCap === 0n || tvlCap < accountCap) throw new Error("ACCOUNT_CAP_ETH must be > 0 and <= TVL_CAP_ETH");
+if (recoveryDelay < 3600n || recoveryDelay > 90n * 86_400n) throw new Error("RECOVERY_DELAY_SECONDS must be 1 hour .. 90 days");
+
+const deployGenesis = DEV || process.env.DEPLOY_GENESIS === "1";
+const genesisSupply = BigInt(env("GENESIS_SUPPLY", "3333"));
+const genesisPerWallet = BigInt(env("GENESIS_PER_WALLET", "3"));
+const genesisPrice = deployGenesis
+  ? parseEther(DEV ? env("GENESIS_PRICE_ETH", "0.01") : required("GENESIS_PRICE_ETH", "off the dev chain when DEPLOY_GENESIS=1"))
+  : 0n;
+const genesisUsd = process.env.GENESIS_PRICE_USD;
+if (deployGenesis) {
+  if (genesisSupply === 0n || genesisPerWallet === 0n) throw new Error("GENESIS_SUPPLY and GENESIS_PER_WALLET must be > 0");
+  if (!DEV) {
+    // A 0 price would make the mint free, and a misplaced digit is easy to miss.
+    const min = parseEther(env("GENESIS_PRICE_MIN_ETH", "0.0001"));
+    const max = parseEther(env("GENESIS_PRICE_MAX_ETH", "0.01"));
+    if (genesisPrice === 0n) throw new Error("GENESIS_PRICE_ETH is 0: the mint would be free");
+    if (genesisPrice < min || genesisPrice > max) {
+      throw new Error(
+        `GENESIS_PRICE_ETH ${formatEther(genesisPrice)} is outside ${formatEther(min)} .. ${formatEther(max)} ETH. ` +
+          `Check it against scripts/genesis-price.ts, or set GENESIS_PRICE_MIN_ETH / GENESIS_PRICE_MAX_ETH.`,
+      );
+    }
+  }
+  // createCollection needs msg.sender to be the cosigner of the creator account (1), and
+  // only the factory admin gets the official mark, so the deployer must be both here.
+  if (treasuryCosigner !== getAddress(deployerAddress)) {
+    throw new Error(
+      `DEPLOY_GENESIS=1 needs TREASURY_COSIGNER = deployer (${deployerAddress}); it is ${treasuryCosigner}. ` +
+        `Only the cosigner of account 1 can create Genesis. Deploy without DEPLOY_GENESIS and create it ` +
+        `from the cosigner wallet once it is also the factory admin.`,
+    );
+  }
+}
+const newAdmin = process.env.NEW_ADMIN ? address("NEW_ADMIN", process.env.NEW_ADMIN) : undefined;
+const openLaunches = process.env.OPEN_LAUNCHES === "1";
+
+const balance = await publicClient.getBalance({ address: deployerAddress });
+const gasPrice = await publicClient.getGasPrice();
+// Gas units for the whole run, measured on the dev chain with this script (renderer, factory,
+// vault, then Genesis: create, palette, categories, traits, seal, plus admin transfer), rounded
+// up. On Arbitrum chains gasUsed also carries the L1 data fee, which moves with L1 prices, so
+// the balance check asks for 2x. Override with GAS_BUDGET.
+const GAS_UNITS = { core: 12_000_000n, genesis: 24_000_000n } as const; // measured: 10.64M and 20.68M
+const gasBudget = BigInt(env("GAS_BUDGET", String(GAS_UNITS.core + (deployGenesis ? GAS_UNITS.genesis : 0n))));
+const needed = gasBudget * gasPrice * 2n;
+const summary: [string, string][] = [
+  ["chain", `${chainId}${chainId === MAINNET ? " (MAINNET)" : ""}`],
+  ["deployer", deployerAddress],
+  ["deployer balance", `${formatEther(balance)} ETH`],
+  ["deployer nonce", String(nonce)],
+  ["gas price", `${formatGwei(gasPrice)} gwei`],
+  ["needed (2x budget)", `${formatEther(needed)} ETH (${gasBudget} gas)`],
+  ["predicted vault", predicted],
+  ["market fee", `${marketFeeBps} bps`],
+  ["primary fee", `${primaryFeeBps} bps`],
+  ["account cap", `${formatEther(accountCap)} ETH`],
+  ["TVL cap", `${formatEther(tvlCap)} ETH`],
+  ["recovery delay", `${recoveryDelay} s (${Number(recoveryDelay) / 86_400} days)`],
+  ["treasury cosigner", treasuryCosigner],
+  [
+    "account 1 hand-off",
+    treasuryCosigner === getAddress(deployerAddress)
+      ? DEV
+        ? "deployer is cosigner (dev chain)"
+        : "PENDING: the deployer is cosigner of account 1; move it to the owner wallet after setup"
+      : "none needed (cosigner is not the deployer)",
+  ],
+  ["treasury keys chain", DEV ? "dev keys" : String(process.env.TREASURY_CHAIN_ID ?? "unset")],
+  ["treasury main pub", treasuryMain],
+  ["treasury recovery pub", treasuryRecovery],
+  [
+    "Genesis",
+    deployGenesis
+      ? `yes: price ${formatEther(genesisPrice)} ETH${genesisUsd ? ` (~${genesisUsd} USD per genesis-price.ts)` : ""}, supply ${genesisSupply}, ${genesisPerWallet} per wallet`
+      : "no",
+  ],
+  ["new factory admin", newAdmin ? `${newAdmin} (must call acceptAdmin)` : "none (deployer stays admin)"],
+  ["open launches", openLaunches ? "YES (irreversible)" : "no"],
+];
+console.log("\nDeployment summary");
+for (const [k, v] of summary) console.log(`  ${k.padEnd(22)} ${v}`);
+console.log("");
+
+if (chainId === MAINNET && process.env.CONFIRM_MAINNET !== "4663") {
+  console.log("Chain 4663 is mainnet. Nothing was sent. Check the summary, then rerun with CONFIRM_MAINNET=4663.");
+  process.exit(1);
+}
+if (balance === 0n) throw new Error("deployer has no ETH");
+if (balance < needed) {
+  throw new Error(
+    `deployer holds ${formatEther(balance)} ETH, the run needs about ${formatEther(needed)} ETH ` +
+      `(2x ${gasBudget} gas at ${formatGwei(gasPrice)} gwei). Nothing was sent.`,
+  );
+}
+// The vault address depends on the nonce read at the start. Check again right before the
+// first transaction: a pending or dropped deployer transaction would move the address after
+// the renderer and factory were paid for.
+{
+  const [latest, pending] = await Promise.all([
+    publicClient.getTransactionCount({ address: deployerAddress, blockTag: "latest" }),
+    publicClient.getTransactionCount({ address: deployerAddress, blockTag: "pending" }),
+  ]);
+  if (latest !== pending || pending !== nonce) {
+    throw new Error(
+      `deployer nonce moved (start ${nonce}, now latest ${latest} / pending ${pending}). Nothing was sent. ` +
+        `Wait until no deployer transaction is pending, run PREDICT_ONLY=1 again and check the vault address.`,
+    );
+  }
+}
+
+const deployBlock = await publicClient.getBlockNumber();
+const renderer = await viem.deployContract("QwaddleRenderer");
+const factory = await viem.deployContract("QwaddleFactory", [predicted, renderer.address]);
+const vault = await viem.deployContract("QwaddleVault", [
+  factory.address,
+  marketFeeBps,
+  primaryFeeBps,
+  accountCap,
+  tvlCap,
+  recoveryDelay,
+  treasuryCosigner,
+  treasuryMain,
+  treasuryRecovery,
+]);
+if (vault.address.toLowerCase() !== predicted.toLowerCase()) throw new Error("vault address mismatch");
+const coreEndBlock = await publicClient.getBlockNumber();
+
+// Written right away, so the addresses are kept even if a later step (Genesis, admin) fails.
+const out: { chainId: number; vault: Address; factory: Address; deployBlock: number; genesis?: Address } = {
+  chainId: Number(chainId),
+  vault: vault.address,
+  factory: factory.address,
+  deployBlock: Number(deployBlock), // block before the first deploy tx, so log scans see every event
+};
+mkdirSync(dirname(deploymentFile), { recursive: true });
+writeFileSync(deploymentFile, JSON.stringify(out, null, 2) + "\n");
+console.log(out);
+
+if (deployGenesis) {
+  // Qwaddle Genesis: the house collection, created by the treasury account in on-chain
+  // trait mode from brand/genesis/traits.json, then sealed so the traits can never change.
+  const genesis = genesisTraits();
+  const hash = await factory.write.createCollection([
+    {
+      name: genesis.name,
+      symbol: genesis.symbol,
+      description: genesis.description,
+      baseURI: "",
+      maxSupply: genesisSupply,
+      price: genesisPrice,
+      maxPerWallet: genesisPerWallet,
+      startTime: 0n,
+      endTime: 0n,
+      royaltyBps: 500,
+      creatorAccountId: 1n,
+    },
+  ]);
+  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  if (receipt.status !== "success") throw new Error(`createCollection ${hash} reverted`);
+  const [address] = await factory.read.collections([(await factory.read.collectionCount()) - 1n, 1n]);
+  // Saved before the setup, so a run that stops halfway can continue with GENESIS_RESUME.
+  out.genesis = address!;
+  writeFileSync(deploymentFile, JSON.stringify(out, null, 2) + "\n");
+  console.log(`Genesis collection created at ${address} (if the setup stops, rerun with GENESIS_RESUME=${address})`);
+  await setupGenesis(address!, genesis);
 }
 
 // Launching starts closed: only the deployer (the team) and creators it allowlists can
 // launch, so Genesis mints first. Open it later from the app's admin page, or here with
 // OPEN_LAUNCHES=1 (irreversible).
-if (process.env.OPEN_LAUNCHES === "1") {
+if (openLaunches) {
   await publicClient.waitForTransactionReceipt({ hash: await factory.write.openLaunches() });
   console.log("Launches opened to everyone");
 }
 
-const out = {
-  chainId: Number(chainId),
-  vault: vault.address,
-  factory: factory.address,
-  deployBlock: Number(await publicClient.getBlockNumber()),
-};
-const file = join(here, "..", "..", "app", "public", "deployments", `${chainId}.json`);
-mkdirSync(dirname(file), { recursive: true });
-writeFileSync(file, JSON.stringify(out, null, 2) + "\n");
-console.log(out);
+if (newAdmin) {
+  await publicClient.waitForTransactionReceipt({ hash: await factory.write.transferAdmin([newAdmin]) });
+  console.log(`Factory admin transfer proposed to ${newAdmin}; it must call acceptAdmin()`);
+}
+
+const spent = balance - (await publicClient.getBalance({ address: deployerAddress }));
+console.log(`deployer spent ${formatEther(spent)} ETH`);
+if (DEV) {
+  // Measures the gas units of this run for GAS_UNITS (one transaction per block on the dev chain).
+  let core = 0n;
+  let total = 0n;
+  for (let b = deployBlock + 1n, end = await publicClient.getBlockNumber(); b <= end; b++) {
+    const g = (await publicClient.getBlock({ blockNumber: b })).gasUsed;
+    total += g;
+    if (b <= coreEndBlock) core += g;
+  }
+  console.log(`gas used by this run: ${total} (renderer + factory + vault: ${core})`);
+}

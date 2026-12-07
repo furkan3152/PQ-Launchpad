@@ -12,3 +12,6 @@ contracts/ignition/deployments/chain-31337/
 __pycache__/
 app/public/deployments/31337.json
 *.tsbuildinfo
+
+# Example env files are documentation, not secrets.
+!.env.example

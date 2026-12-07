@@ -5,6 +5,7 @@ import {
   createPublicClient,
   createWalletClient,
   custom,
+  fallback,
   http,
   type Address,
   type EIP1193Provider,
@@ -39,7 +40,27 @@ export interface Chain extends Reader {
 }
 
 const DEFAULT_CHAIN_ID = Number(import.meta.env.VITE_CHAIN_ID ?? 31337);
-const DEFAULT_RPC = String(import.meta.env.VITE_RPC_URL ?? "http://127.0.0.1:8545");
+const DEFAULT_RPC = String(import.meta.env.VITE_RPC_URL || "http://127.0.0.1:8545");
+/** Optional second read RPC, used when the first one fails or times out. */
+const FALLBACK_RPC = (import.meta.env.VITE_RPC_FALLBACK_URL as string | undefined) || undefined;
+/** Public RPC endpoints of the known chains, handed to wallets by default. */
+const PUBLIC_RPC: Record<number, string> = {
+  4663: "https://rpc.mainnet.chain.robinhood.com",
+  46630: "https://rpc.testnet.chain.robinhood.com",
+};
+/**
+ * The RPC handed to wallets in wallet_addEthereumChain. Kept apart from the read RPC so
+ * reads can use a keyed provider while wallets only ever get the public endpoint: wallets
+ * store this URL for good. On the known chains it defaults to their public endpoint, never
+ * to VITE_RPC_URL; elsewhere VITE_RPC_URL is used (vite.config.ts refuses a keyed one).
+ */
+const WALLET_RPC =
+  (import.meta.env.VITE_WALLET_RPC_URL as string | undefined) ||
+  PUBLIC_RPC[DEFAULT_CHAIN_ID] ||
+  (import.meta.env.VITE_RPC_URL as string | undefined) ||
+  undefined;
+/** Names for the wallet's "add network" prompt when VITE_CHAIN_NAME is not set. */
+const KNOWN_NAMES: Record<number, string> = { 4663: "Robinhood Chain", 46630: "Robinhood Chain Testnet" };
 /** Multicall3 is deployed at the same address on every chain that has it (not on a fresh local node). */
 const MULTICALL3: Address = "0xcA11bde05977b3631167028862bE2a173976CA11";
 
@@ -58,11 +79,19 @@ function chainDef(chainId: number, rpc: string[] = []) {
  * call over their own bridge, which is slow. Reads made in the same tick are folded into
  * one multicall, and requests into one JSON-RPC batch, so a page costs a few round trips.
  */
-function readClient(chainId: number, rpc: string): PublicClient {
+function readClient(chainId: number, rpc: string, fallbackRpc?: string): PublicClient {
   const multicall = chainId !== 31337;
+  const urls = fallbackRpc && fallbackRpc !== rpc ? [rpc, fallbackRpc] : [rpc];
+  // With a fallback, each endpoint retries once and gives up after 10 s, so a dead primary
+  // hands over quickly instead of stacking retries and timeouts.
+  const opts =
+    urls.length > 1
+      ? ({ batch: { batchSize: 50, wait: 8 }, retryCount: 1, timeout: 10_000 } as const)
+      : ({ batch: { batchSize: 50, wait: 8 }, retryCount: 3 } as const);
   return createPublicClient({
-    chain: chainDef(chainId, [rpc]),
-    transport: http(rpc, { batch: { batchSize: 50, wait: 8 }, retryCount: 3 }),
+    chain: chainDef(chainId, urls),
+    // With a second RPC, a failing request moves on to it (viem fallback transport).
+    transport: urls.length > 1 ? fallback(urls.map((u) => http(u, opts)), { retryCount: 1 }) : http(rpc, opts),
     batch: multicall ? { multicall: { batchSize: 4096, wait: 8 } } : undefined,
   }) as PublicClient;
 }
@@ -78,7 +107,7 @@ async function loadDeployment(chainId: number): Promise<Deployment> {
 /** Public RPC reader for the default chain (VITE_CHAIN_ID / VITE_RPC_URL). */
 export async function publicReader(): Promise<Reader> {
   const deployment = await loadDeployment(DEFAULT_CHAIN_ID);
-  return { chainId: DEFAULT_CHAIN_ID, deployment, publicClient: readClient(DEFAULT_CHAIN_ID, DEFAULT_RPC) };
+  return { chainId: DEFAULT_CHAIN_ID, deployment, publicClient: readClient(DEFAULT_CHAIN_ID, DEFAULT_RPC, FALLBACK_RPC) };
 }
 
 /**
@@ -87,7 +116,7 @@ export async function publicReader(): Promise<Reader> {
  */
 async function ensureNetwork(eth: EIP1193Provider) {
   const want = Number(import.meta.env.VITE_CHAIN_ID ?? 31337);
-  const rpc = import.meta.env.VITE_RPC_URL as string | undefined;
+  const rpc = WALLET_RPC;
   if (!rpc || !rpc.startsWith("https://")) return;
   const current = Number(await eth.request({ method: "eth_chainId" }));
   if (current === want) return;
@@ -96,14 +125,14 @@ async function ensureNetwork(eth: EIP1193Provider) {
     await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId }] });
   } catch (err) {
     const code = (err as { code?: number; data?: { originalError?: { code?: number } } }).code ?? (err as { data?: { originalError?: { code?: number } } }).data?.originalError?.code;
-    if (code !== 4902) throw new Error(`Switch your wallet to ${import.meta.env.VITE_CHAIN_NAME ?? `chain ${want}`} to continue.`);
+    if (code !== 4902) throw new Error(`Switch your wallet to ${import.meta.env.VITE_CHAIN_NAME || KNOWN_NAMES[want] || `chain ${want}`} to continue.`);
     const explorer = import.meta.env.VITE_EXPLORER_URL as string | undefined;
     await eth.request({
       method: "wallet_addEthereumChain",
       params: [
         {
           chainId,
-          chainName: String(import.meta.env.VITE_CHAIN_NAME ?? `Chain ${want}`),
+          chainName: String(import.meta.env.VITE_CHAIN_NAME || KNOWN_NAMES[want] || `Chain ${want}`),
           nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
           rpcUrls: [rpc],
           ...(explorer ? { blockExplorerUrls: [explorer] } : {}),
@@ -155,7 +184,7 @@ export async function connect(): Promise<Chain> {
     chainId,
     account: accounts[0],
     deployment,
-    publicClient: chainId === DEFAULT_CHAIN_ID ? readClient(chainId, DEFAULT_RPC) : (createPublicClient({ chain, transport }) as PublicClient),
+    publicClient: chainId === DEFAULT_CHAIN_ID ? readClient(chainId, DEFAULT_RPC, FALLBACK_RPC) : (createPublicClient({ chain, transport }) as PublicClient),
     walletClient,
   };
 }

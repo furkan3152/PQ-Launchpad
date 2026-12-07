@@ -14,7 +14,18 @@ export default defineConfig({
     sources: "./src",
     tests: { nodejs: "./test" },
   },
+  // Blockscout verification: npx hardhat verify blockscout --network <name> <address> [args...]
   chainDescriptors: {
+    4663: {
+      name: "Robinhood Chain",
+      blockExplorers: {
+        blockscout: {
+          name: "Robinhood Chain Blockscout",
+          url: "https://robinhoodchain.blockscout.com",
+          apiUrl: "https://robinhoodchain.blockscout.com/api",
+        },
+      },
+    },
     46630: {
       name: "Robinhood Chain Testnet",
       blockExplorers: {
@@ -34,6 +45,15 @@ export default defineConfig({
       chainId: 46630,
       url: configVariable("ROBINHOOD_TESTNET_RPC"),
       accounts: [configVariable("DEPLOYER_KEY")],
+    },
+    robinhoodMainnet: {
+      type: "http",
+      chainType: "generic",
+      chainId: 4663,
+      url: configVariable("ROBINHOOD_MAINNET_RPC"),
+      // Its own variable: the testnet DEPLOYER_KEY must never deploy on mainnet, and the
+      // fresh mainnet key must never be used by a testnet run.
+      accounts: [configVariable("MAINNET_DEPLOYER_KEY")],
     },
   },
 });

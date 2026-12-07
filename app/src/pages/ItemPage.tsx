@@ -199,6 +199,8 @@ function useRarity(data: ItemData | undefined, all: Map<bigint, number[]>, done:
 function chainName(id: number) {
   const env = import.meta.env.VITE_CHAIN_NAME as string | undefined;
   if (env) return env;
+  if (id === 4663) return "Robinhood Chain";
+  if (id === 46630) return "Robinhood Chain testnet";
   if (id === 31337) return "Local dev chain";
   return `Chain ID ${id}`;
 }

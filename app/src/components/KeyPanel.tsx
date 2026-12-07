@@ -616,7 +616,7 @@ function CreateAccount({ importButton, importNote, onAdopt }: { importButton: Re
 }
 
 /** Recovery code in numbered groups. The element's text is exactly the formatted code. */
-function RecoveryCode({ code }: { code: string }) {
+export function RecoveryCode({ code }: { code: string }) {
   const groups = code.split("-");
   return (
     <div className="code vo-code px-frame" role="group" aria-label="Recovery code">
