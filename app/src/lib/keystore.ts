@@ -403,39 +403,48 @@ export function downloadKeyFile(file: KeyFile, opts: { records?: boolean; name?:
 //
 // 1. In order: when C <= L + 1, this device's last claim either landed (C == L + 1) or did not
 //    land and nobody signed past it (C <= L). The device signs L + 1. A claimed leaf is never
-//    signed again, even when its transaction never landed (a wallet cancel, a failed gas
-//    estimate, a dropped transaction): its signature may already be public. So each failure
-//    costs exactly one leaf, and the next attempt continues past it.
+//    signed again by this browser, even when its transaction never landed, so each failure
+//    costs exactly one leaf and the next attempt continues past it.
 // 2. Draw: in every other case (C > L + 1: another device signed past us; no own record on
 //    this browser: a new device or a recovery; or an imported key-file record above L) the
 //    leaf is drawn with crypto randomness from
 //      [floor + LEAF_GAP, floor + LEAF_GAP + LEAF_WINDOW - 1],  floor = max(C, record + 1),
-//    i.e. 64 leaves starting 32 above the counter. A draw costs LEAF_GAP + LEAF_WINDOW / 2 = 64
-//    leaves on average (it was 192); once drawn, the device is in order again (rule 1).
+//    i.e. 128 leaves starting 32 above the floor. A draw costs LEAF_GAP + LEAF_WINDOW / 2 = 96
+//    leaves on average, and only when another device signed past us or on a new device; once
+//    drawn, the device is in order again (rule 1).
+//
+// Why a cancelled claim is safe. A signature leaves this browser only inside the execute()
+// transaction the user confirmed in the wallet: there is no gas estimate with the real
+// signature (fixed limits, see opGas.ts) and no other request carries it. A claim the user
+// cancels in the wallet, or that fails before the wallet sends it, was never published. If
+// another device later signs that leaf (in order, or by a draw), the world sees one
+// signature for it. So device B drawing X and cancelling, then device A reaching X in order,
+// is fine. What must not happen is two signatures for one leaf that are both sent, and that
+// needs two devices with a transaction in flight at the same moment:
 //
 // Why the two do not meet. A device in order signs L + 1 with C <= L + 1, i.e. the counter
-// itself, or the leaf after its own unlanded claims. A drawing device reading the same
-// counter signs >= C + 32. They can meet only when the in-order device has 32 or more claims
-// above the counter that never landed (or it continues after an unlanded draw), and even then
-// both signatures must be in flight at the same time: a leaf that is never published (a
-// wallet cancel) does no harm when another device signs it later.
-// Two drawing devices at the same floor, both signing within the same few seconds, pick
-// the same leaf with probability 1 / LEAF_WINDOW = 1/64 per such event. That needs two
-// devices of one account signing at the same moment while neither was the last signer;
-// for a single user switching devices it is a rare event, and the 1/64 applies on top of
-// it (the check script estimates ~1.6% per simultaneous pair, 0 for in-order vs draw).
+// itself, or the leaf after its own unlanded (unpublished) claims. A drawing device reading the
+// same counter signs >= C + 32. They can meet only when the in-order device has 32 or more
+// unlanded claims above the counter (or continues after its own unlanded draw) and both send
+// at the same time. Two drawing devices at the same floor, both sending within the same few
+// seconds, pick the same leaf with probability 1 / LEAF_WINDOW = 1/128 per such event; it
+// needs two devices of one account sending at the same moment while neither was the last
+// signer, and the 1/128 applies on top of that (the check script measures it).
 //
 // End of the tree: the top LEAF_RESERVE leaves (1008..1023) are kept for the key rotation,
-// which retires the tree. Ordinary signatures never use them; the rotation may. A draw keeps
-// its LEAF_GAP distance to the end: its window is clipped at the limit (fewer choices, so two
-// simultaneous draws there meet more often), and when floor + LEAF_GAP is past the limit no
-// leaf is returned and the user is asked to rotate. A draw is therefore never the counter.
-// Only a device in order can sign the last ~32 leaves below the limit; by then the app has
-// been suggesting a rotation since 900 used.
+// which retires the tree. Ordinary signatures never use them and never draw closer than
+// LEAF_GAP to the floor: a device that must draw for an ordinary operation is refused once
+// floor + LEAF_GAP passes 1007 and is asked to rotate. The rotation (and the recovery key,
+// which has no rotation of its own) may use every leaf up to 1023: its gapped window is
+// clipped at 1023, and when even that does not fit it draws from (floor, 1023] (from floor
+// itself when floor is above the counter), so it stays possible as long as any leaf above
+// the counter is left. Such a draw is never the counter itself: only the device in order
+// may sign that. Near the end the window is small, so two devices rotating at the same
+// moment meet more often; the app has been suggesting a rotation since 900 used.
 
 export const NEW_DEVICE_GAP = 16;
 export const LEAF_GAP = 32;
-export const LEAF_WINDOW = 64;
+export const LEAF_WINDOW = 128;
 export const LEAF_RESERVE = 16;
 /** Used signatures from which the app suggests rotating the key. */
 export const LEAF_WARN_USED = 900;
@@ -478,13 +487,17 @@ export function pickLeaf(local: number | null, own: number | null, onchainNext: 
   // In order: this browser signed last, or its own last claims did not land and nobody
   // signed past them. `floor === own + 1` excludes imported records above `own`.
   if (own !== null && onchainNext <= own + 1 && floor === own + 1) return floor <= limit ? floor : KEY_LEAVES;
-  // A draw stays LEAF_GAP above the floor up to the end of the tree, so it can never be the
-  // counter or a leaf the device in order is about to take. The window is clipped at the
-  // limit; when nothing is left there, the key has to be rotated.
+  // A draw stays LEAF_GAP above the floor, so it is never the counter or a leaf the device in
+  // order is about to take. The window is clipped at the limit.
   const lo = floor + LEAF_GAP;
   const hi = Math.min(lo + LEAF_WINDOW - 1, limit);
-  if (lo > hi) return KEY_LEAVES;
-  return lo + rand(hi - lo + 1);
+  if (lo <= hi) return lo + rand(hi - lo + 1);
+  // Ordinary signatures: rotate instead. Rotation and recovery: any leaf above the floor (and
+  // above the counter) up to the end, so the key can always be retired while leaves remain.
+  if (!opts.useReserve) return KEY_LEAVES;
+  const lo2 = Math.max(floor, onchainNext + 1);
+  if (lo2 > limit) return KEY_LEAVES;
+  return lo2 + rand(limit - lo2 + 1);
 }
 
 /** Leaves left as far as this browser knows (for meters; does not pick anything). */

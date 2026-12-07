@@ -3,6 +3,7 @@ import {
   ContractFunctionRevertedError,
   decodeErrorResult,
   encodeAbiParameters,
+  encodeFunctionData,
   parseEventLogs,
   toHex as hex,
   UserRejectedRequestError,
@@ -12,7 +13,8 @@ import {
 import { collectionAbi, factoryAbi, vaultAbi } from "../abi.generated";
 import { errorText, explain, logsUpToHead, type Chain, type Reader } from "./chain";
 import { assertCollection } from "./gate";
-import { fromHex, nextSafeLeaf, toHex, withLeafLock } from "./keystore";
+import { fromHex, LEAF_RESERVE, nextSafeLeaf, toHex, withLeafLock } from "./keystore";
+import { executeGasLimit, START_RECOVERY_GAS } from "./opGas";
 import { KeyPurpose, OpType } from "./digest";
 import { loadKey, signKeyPop, signOp, signOpenPops, type PqKey } from "./pq";
 
@@ -242,40 +244,107 @@ export class OpFailedError extends Error {
 
 /**
  * Thrown when the wallet declined the execute() transaction after the operation was
- * already signed with a one-time key. No transaction was sent, but that signed approval
- * stays valid on chain until `until` (or until a later vault operation lands).
+ * already signed with a one-time key. No transaction was sent and the signature never left
+ * this browser (no request carries it before the wallet confirms), so it cannot be used by
+ * anyone. Its one-time key counts as used here; the next attempt takes the next one.
  */
 export class SignedButDeclinedError extends Error {
   constructor(
     readonly leaf: number,
     readonly until: bigint,
   ) {
-    const at = new Date(Number(until) * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    super(
-      `You declined in your wallet, so no transaction was sent. The approval you signed with one-time key #${leaf} stays valid until ${at}. Any vault action you complete after this cancels it.`,
-    );
+    super(`You declined in your wallet, so nothing was sent. One-time key #${leaf} counts as used on this device; nothing else changed.`);
   }
 }
 
 /**
  * Runs the operation body as the vault would (eth_call of runOp from the vault address),
- * so a doomed operation is reported before any one-time key is spent on it.
+ * so a doomed operation is reported before any one-time key is spent on it. Nothing in
+ * these calls is signed. Returns the body's gas estimate (null when the RPC gives none),
+ * for an op body heavier than the fixed table assumes (see opGas.ts).
  */
-async function preflight(c: Chain, accountId: bigint, opType: OpType, opData: Hex) {
+async function preflight(c: Chain, accountId: bigint, opType: OpType, opData: Hex): Promise<bigint | null> {
+  const call = { address: c.deployment.vault, abi: vaultAbi, functionName: "runOp", args: [accountId, opType, opData], account: c.deployment.vault } as const;
   try {
-    await c.publicClient.simulateContract({
-      address: c.deployment.vault,
-      abi: vaultAbi,
-      functionName: "runOp",
-      args: [accountId, opType, opData],
-      account: c.deployment.vault,
-    });
+    await c.publicClient.simulateContract(call);
   } catch (e) {
     // Only a decoded contract error is a verdict; RPC trouble is not.
     if (e instanceof BaseError && e.walk((x) => x instanceof ContractFunctionRevertedError && !!x.data?.errorName)) {
       throw new Error(`This would fail: ${explain(e)} Nothing was signed.`);
     }
   }
+  return c.publicClient.estimateContractGas(call).catch(() => null);
+}
+
+/** Robinhood Chain (Arbitrum Orbit): gas there also pays for the L1 data of the transaction. */
+const ORBIT_CHAINS = new Set([4663, 46630]);
+/** Arbitrum's NodeInterface (a virtual contract answered by the node, reachable with eth_call). */
+const NODE_INTERFACE = "0x00000000000000000000000000000000000000C8";
+const nodeInterfaceAbi = [
+  {
+    type: "function",
+    name: "gasEstimateL1Component",
+    stateMutability: "payable",
+    inputs: [
+      { name: "to", type: "address" },
+      { name: "contractCreation", type: "bool" },
+      { name: "data", type: "bytes" },
+    ],
+    outputs: [
+      { name: "gasEstimateForL1", type: "uint64" },
+      { name: "baseFee", type: "uint256" },
+      { name: "l1BaseFeeEstimate", type: "uint256" },
+    ],
+  },
+] as const;
+
+/**
+ * A stand-in for an LMS signature: random bytes of the same length. Used only to price the
+ * calldata before signing; the real signature is never sent anywhere but in the transaction.
+ */
+export function placeholderSig(): Hex {
+  return hex(crypto.getRandomValues(new Uint8Array(QWADDLE_SIG_BYTES)));
+}
+const QWADDLE_SIG_BYTES = 2508;
+
+/**
+ * Gas for the L1 data part of a vault call on an Orbit chain, priced with a placeholder
+ * signature of the same length (the real one is not made yet). Doubled: the L1 price may
+ * move before the transaction is included, and unused gas is not charged. 0 elsewhere.
+ * On an Orbit chain a failure throws, before anything is signed: a limit without the L1
+ * part could be refused after the signature was sent.
+ */
+export async function l1DataGas(c: Reader, data: Hex): Promise<bigint> {
+  if (!ORBIT_CHAINS.has(c.chainId)) return 0n;
+  try {
+    const { result } = await c.publicClient.simulateContract({
+      address: NODE_INTERFACE,
+      abi: nodeInterfaceAbi,
+      functionName: "gasEstimateL1Component",
+      args: [c.deployment.vault, false, data],
+    });
+    return BigInt(result[0]) * 2n;
+  } catch {
+    throw new Error("Could not price the network fee right now. Nothing was signed; try again in a moment.");
+  }
+}
+
+/**
+ * Why no leaf could be picked, for the vault counter `counter`. "All used" only when the
+ * chain has no leaf left; otherwise this device may not pick one safely (it would have to
+ * draw too close to the counter or into the rotation reserve), and the rotation fixes that.
+ */
+export function noLeafMessage(counter: number, rotation: boolean): string {
+  if (counter >= LEAVES) return "All 1,024 one-time keys of this vault key are used. Use account recovery (Security).";
+  if (rotation) {
+    return counter === LEAVES - 1
+      ? "This device cannot safely pick a one-time key here: the only one left (#1023) may be used only by the device that signed last. Rotate the key from that device, or use account recovery (Security). Nothing was signed."
+      : "This device cannot safely pick a one-time key here: its records already cover the rest of this key. Rotate the key from the device that signed last, or use account recovery (Security). Nothing was signed.";
+  }
+  if (counter >= LEAVES - LEAF_RESERVE) {
+    return "This vault key is nearly used up: the one-time keys left are kept for a key rotation. Rotate the key under Security first; nothing was signed.";
+  }
+  return `This device cannot safely pick a one-time key here; rotate the key (Security) to get a fresh set of 1,024. ${LEAVES - counter} one-time keys are left on chain, but a device that did not sign last keeps a distance from the counter, and the rest are kept for the rotation. Nothing was signed.`;
 }
 
 /**
@@ -296,21 +365,22 @@ export async function execute(c: Chain, key: PqKey, accountId: bigint, opType: O
     throw new Error("Connected wallet is not this account's cosigner");
   }
   onStep("Checking the operation…");
-  await preflight(c, accountId, opType, opData);
+  const body = await preflight(c, accountId, opType, opData);
   const until = await deadline(c);
+  // Fixed gas limit (opGas.ts): no gas estimate with the real signature, so the signature
+  // reaches no RPC before the user confirms in the wallet. The wallet gets the limit and
+  // does not estimate either. The L1 part is priced before signing, with a placeholder.
+  const gas =
+    executeGasLimit(opType, body) +
+    (await l1DataGas(c, encodeFunctionData({ abi: vaultAbi, functionName: "execute", args: [accountId, opType, opData, until, placeholderSig()] })));
   const { leaf, sig } = await withLeafLock(key.keyId, async () => {
     // Fresh counter right before the pick: another device may have signed meanwhile.
     const fresh = await readAccount(c, accountId);
+    const counter = Math.max(a.nextLeaf, fresh.nextLeaf);
     // Only the key rotation may use the top leaves kept in reserve for it.
     const rotation = opType === OpType.RotateKey;
-    const leaf = nextSafeLeaf(key.keyId, Math.max(a.nextLeaf, fresh.nextLeaf), { useReserve: rotation });
-    if (leaf >= LEAVES) {
-      throw new Error(
-        rotation
-          ? "All 1,024 one-time keys are used. Use account recovery."
-          : "This vault key is nearly used up: the one-time keys left are kept for a key rotation. Rotate the key under Security first; nothing was signed.",
-      );
-    }
+    const leaf = nextSafeLeaf(key.keyId, counter, { useReserve: rotation });
+    if (leaf >= LEAVES) throw new Error(noLeafMessage(counter, rotation));
     onStep(`Signing with one-time key #${leaf}…`);
     const sig = await signOp(key, {
       chainId: c.chainId,
@@ -324,24 +394,9 @@ export async function execute(c: Chain, key: PqKey, accountId: bigint, opType: O
     });
     return { leaf, sig };
   });
+  // From here on the signature exists. It goes out only in the transaction below, after the
+  // user confirms it in the wallet. No other request (estimate, preflight, logs) carries it.
   const args = [accountId, opType, opData, until, hex(sig)] as const;
-  // execute() reverts as a whole when the operation runs out of gas; leave headroom so it
-  // does not happen to an honest call.
-  //
-  // The estimate needs the real signature: execute() verifies it before running the
-  // operation, so any dummy signature reverts with BadSignature and gives no estimate. The
-  // signature therefore reaches the RPC before the wallet prompt, and stays public even if
-  // the user rejects there. Residual risk: that leaf is recorded as used here and is never
-  // signed again by this browser, so a second signature for it can only come from another
-  // device picking the same leaf (see pickLeaf in keystore.ts), and both signatures would
-  // have to be used before the vault's counter passes the leaf by the cosigner wallet itself.
-  const gas = await c.publicClient.estimateContractGas({
-    address: c.deployment.vault,
-    abi: vaultAbi,
-    functionName: "execute",
-    args,
-    account: c.account,
-  });
   onStep("Confirm in your wallet…");
   let receipt;
   try {
@@ -350,7 +405,7 @@ export async function execute(c: Chain, key: PqKey, accountId: bigint, opType: O
       abi: vaultAbi,
       functionName: "execute",
       args,
-      gas: (gas * 3n) / 2n,
+      gas,
       account: c.account,
       chain: c.walletClient.chain,
     }));
@@ -424,10 +479,25 @@ export async function startRecovery(
   const pop = await signKeyPop(next, accountId, OpType.StartRecovery, c.chainId, c.deployment.vault);
   const data = encodeAbiParameters([{ type: "address" }, { type: "bytes" }], [c.account, hex(next.pub)]);
   const until = await deadline(c);
+  // Fixed gas limit, L1 part priced with a placeholder: the recovery signature reaches no
+  // RPC before the wallet prompt (see execute and opGas.ts).
+  const gas =
+    BigInt(START_RECOVERY_GAS) +
+    (await l1DataGas(
+      c,
+      encodeFunctionData({ abi: vaultAbi, functionName: "startRecovery", args: [accountId, c.account, hex(next.pub), hex(pop), until, placeholderSig()] }),
+    ));
   const sig = await withLeafLock(rec.keyId, async () => {
     // The recovery key has no rotation of its own: its whole tree is usable.
-    const leaf = nextSafeLeaf(rec.keyId, a.recoveryNextLeaf, { useReserve: true });
-    if (leaf >= LEAVES) throw new Error("Recovery key exhausted");
+    const counter = (await readAccount(c, accountId)).recoveryNextLeaf;
+    const leaf = nextSafeLeaf(rec.keyId, Math.max(a.recoveryNextLeaf, counter), { useReserve: true });
+    if (leaf >= LEAVES) {
+      throw new Error(
+        Math.max(a.recoveryNextLeaf, counter) >= LEAVES
+          ? "All 1,024 one-time keys of the recovery key are used."
+          : "This device cannot safely pick a one-time key of the recovery key here (another device used it last). Start the recovery from that device. Nothing was signed.",
+      );
+    }
     onStep(`Signing with recovery one-time key #${leaf}…`);
     return signOp(rec, {
       chainId: c.chainId,
@@ -447,6 +517,7 @@ export async function startRecovery(
       abi: vaultAbi,
       functionName: "startRecovery",
       args: [accountId, c.account, hex(next.pub), hex(pop), until, hex(sig)],
+      gas,
       account: c.account,
       chain: c.walletClient.chain,
     }));
