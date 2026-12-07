@@ -3,6 +3,7 @@ import { formatEther, parseEther, parseEventLogs, type Address } from "viem";
 import { collectionAbi, vaultAbi } from "../abi.generated";
 import { useApp } from "../state";
 import { isContractVerdict, type Reader } from "../lib/chain";
+import { retryDelay } from "../lib/guards";
 import { hasKeyFile } from "../lib/keystore";
 import {
   activeListings,
@@ -136,7 +137,11 @@ function useCollection(address: Address) {
       const notFound = isContractVerdict(e);
       setState((s) => (s.data ? s : { error: e instanceof Error ? e.message : String(e), notFound }));
       // Network trouble: try again with backoff (2 s, 4 s, ... 30 s) while the page is open.
-      if (!notFound) timer = window.setTimeout(() => live && setTick((t) => t + 1), Math.min(30_000, 2000 * 2 ** tries.current++));
+      const delay = retryDelay(e, tries.current, { isFinal: () => notFound });
+      if (delay !== null) {
+        tries.current++;
+        timer = window.setTimeout(() => live && setTick((t) => t + 1), delay);
+      }
     });
     return () => {
       live = false;

@@ -226,7 +226,9 @@ type ModalState =
 export function ItemPage({ address, tokenId }: { address: Address; tokenId: bigint }) {
   const { reader, readerError, retryReader, version } = useApp();
   const [tick, setTick] = useState(0);
-  const { data: loaded, error, retry } = useLoad(() => (reader ? loadItem(reader, address, tokenId) : null), [reader, address, tokenId, version, tick]);
+  const { data: loaded, error, retry } = useLoad(() => (reader ? loadItem(reader, address, tokenId) : null), [reader, address, tokenId, version, tick], {
+    isFinal: (e) => e instanceof Error && e.message === NOT_FOUND,
+  });
   const data = loaded && loaded.key === `${lc(address)}:${tokenId}` ? loaded : undefined;
   const { map: all, done } = useAllTraits(data?.col);
   const rarity = useRarity(data, all, done);

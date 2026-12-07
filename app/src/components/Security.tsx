@@ -8,6 +8,7 @@ import { encodeAbiParameters, getAddress, isAddress, zeroAddress, type Address }
 import { vaultAbi } from "../abi.generated";
 import { useApp } from "../state";
 import { OpType } from "../lib/digest";
+import { listingImpact } from "../lib/guards";
 import { encryptSecret, fromHex, newSecret, saveKeyFile, downloadKeyFile, toHex, type KeyFile } from "../lib/keystore";
 import {
   LEAVES,
@@ -138,6 +139,57 @@ export function PendingRecoveryAlert() {
   );
 }
 
+/** Wallet proposed as the next cosigner of the unlocked account (SetCosigner), or null. */
+export function usePendingCosigner(): Address | null | undefined {
+  const { chain, session, version } = useApp();
+  return useLoad(() => (chain && session ? pendingCosignerOf(chain, session.accountId) : null), [chain, session?.accountId, version]).data;
+}
+
+/**
+ * Pending cosigner change for the vault header, seen from either side: the current
+ * cosigner is told the change waits for the new wallet; the proposed wallet gets the
+ * explicit Accept action (nothing else accepts the role for it).
+ */
+export function PendingCosignerNote() {
+  const { chain, session, run, busy } = useApp();
+  const proposed = usePendingCosigner();
+  if (!chain || !session || !proposed) return null;
+  const me = proposed.toLowerCase() === chain.account.toLowerCase();
+  return (
+    <Callout tone="gold" icon="wallet">
+      <p className="small">
+        {me ? (
+          <>
+            <b>This wallet was proposed as the new cosigner of PQ #{session.accountId.toString()}.</b> It takes over signing only after
+            you accept the role (one wallet transaction). Until then the current cosigner stays in charge.
+          </>
+        ) : (
+          <>
+            <b>Cosigner change pending.</b> <span className="mono">{proposed}</span> was proposed and has not accepted yet. The current
+            cosigner stays in charge until it does; proposing another address from Security replaces this proposal.
+          </>
+        )}
+      </p>
+      {me && (
+        <Button
+          size="sm"
+          variant="secondary"
+          icon="check"
+          loading={!!busy?.startsWith("Accept cosigner role")}
+          disabled={!!busy}
+          onClick={() =>
+            void run("Accept cosigner role", async (step) => {
+              if (!(await acceptCosignerIfPending(chain, session.accountId, step))) throw new Error("This wallet is no longer the proposed cosigner.");
+            })
+          }
+        >
+          Accept cosigner role
+        </Button>
+      )}
+    </Callout>
+  );
+}
+
 function KeyDetails() {
   const { chain, session, notify, setSession } = useApp();
   const s = session!;
@@ -231,16 +283,20 @@ function RotateKey({ listed }: { listed?: number }) {
   const acct = useOnchainAccount();
   const usage = acct ? keyUsage(s, acct) : null;
   const [confirming, setConfirming] = useState(false);
-  const open = listed ?? 0;
+  const impact = listingImpact(listed);
 
   async function rotate() {
-    const ending = open;
+    const ending = listed;
     const ok = await run("Rotate key", async (step) => {
       const key = await rotateKey(c, s.key, s.master, s.accountId, step);
       setSession({ ...s, key });
     });
     setConfirming(false);
-    if (ok && ending > 0) notify("ok", `Your ${listingsText(ending)} ended`, "List the items again from your vault; new listings use the new key.", { sticky: true });
+    if (ok && ending === undefined) {
+      notify("ok", "Open listings ended", "Any listings you had ended with the old key. List the items again from your vault.", { sticky: true });
+    } else if (ok && ending !== undefined && ending > 0) {
+      notify("ok", `Your ${listingsText(ending)} ended`, "List the items again from your vault; new listings use the new key.", { sticky: true });
+    }
   }
 
   return (
@@ -265,7 +321,7 @@ function RotateKey({ listed }: { listed?: number }) {
           icon="refresh"
           loading={busy?.startsWith("Rotate key")}
           disabled={!!busy}
-          onClick={() => (open > 0 ? setConfirming(true) : void rotate())}
+          onClick={() => (impact.confirm ? setConfirming(true) : void rotate())}
         >
           Rotate key
         </Button>
@@ -282,14 +338,16 @@ function RotateKey({ listed }: { listed?: number }) {
               Keep current key
             </Button>
             <Button size="lg" variant="primary" icon="refresh" loading={busy?.startsWith("Rotate key")} disabled={!!busy} onClick={() => void rotate()}>
-              Rotate and end {listingsText(open)}
+              {listed === undefined ? "Rotate key" : `Rotate and end ${listingsText(listed)}`}
             </Button>
           </>
         }
       >
         <Callout tone="feet" icon="alert">
-          {listingsText(open)} will end. Listings are signed with the current key, so a new key cancels them. You can list the items
-          again right after.
+          {listed === undefined
+            ? "Your open listings could not be counted right now. Any open listings will end."
+            : `${listingsText(listed)} will end.`}{" "}
+          Listings are signed with the current key, so a new key cancels them. You can list the items again right after.
         </Callout>
       </Modal>
     </section>
@@ -309,7 +367,7 @@ function ChangeCosigner({ listed }: { listed?: number }) {
   const valid = isAddress(v) && v.toLowerCase() !== zeroAddress;
   const same = valid && v.toLowerCase() === c.account.toLowerCase();
   const error = v && !isAddress(v) ? "Not a valid address (0x followed by 40 hex characters, checksum must match)." : same ? "This is already the cosigner." : null;
-  const open = listed ?? 0;
+  const impact = listingImpact(listed);
   const proposedIsMe = !!proposed && proposed.toLowerCase() === c.account.toLowerCase();
 
   async function submit() {
@@ -387,7 +445,7 @@ function ChangeCosigner({ listed }: { listed?: number }) {
       >
         <Callout tone="danger" icon="alert">
           This proposes the wallet below. The account moves only after that wallet connects here and accepts the role; until then this
-          wallet stays the cosigner. Once it moves, {open > 0 ? `your ${listingsText(open)} end` : "any open listings end"}, and if you
+          wallet stays the cosigner. Once it moves, {impact.confirm ? `${impact.text} end` : "any open listings end"}, and if you
           cannot connect the new wallet, only the recovery code can bring the account back.
         </Callout>
         <div className="vs-addr mono">{valid ? getAddress(v) : v}</div>

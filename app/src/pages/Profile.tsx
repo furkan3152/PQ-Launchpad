@@ -26,7 +26,7 @@ import {
 } from "../lib/market";
 import { depositETH, execute, holdings } from "../lib/session";
 import { AccountCard, VaultOnboarding, keyUsage, useOnchainAccount, useOnchainAccountState } from "../components/KeyPanel";
-import { PendingRecoveryAlert, RecoverAccount, Security, usePendingRecovery } from "../components/Security";
+import { PendingCosignerNote, PendingRecoveryAlert, RecoverAccount, Security, usePendingCosigner, usePendingRecovery } from "../components/Security";
 import { ActivityTable } from "../components/ActivityTable";
 import { CancelListingModal, DepositNftModal, ListModal, parseEthInput, type MarketContext } from "../components/TradeModals";
 import {
@@ -90,6 +90,7 @@ function useVaultData() {
   const market = useLoad(
     () => (reader ? activity(reader).then(async (acts): Promise<Market> => ({ acts, listings: await activeListings(reader, acts) })) : null),
     [reader, version],
+    { maxRetries: 2 },
   ).data;
   const held = useLoad(() => (chain && session ? holdings(chain, session.accountId) : null), [chain, session?.accountId, version]).data;
   const byAddr = useMemo(() => new Map((cols ?? []).map((c) => [lc(c.address), c])), [cols]);
@@ -100,7 +101,7 @@ function useVaultData() {
 /** Qwaddle items the connected wallet itself holds, outside the vault (needs no PQ key). */
 function useWalletItems(cols: Collection[] | undefined) {
   const { chain, version } = useApp();
-  return useLoad(() => (chain && cols ? walletItems(chain, chain.account, cols) : null), [chain, cols, version]).data;
+  return useLoad(() => (chain && cols ? walletItems(chain, chain.account, cols) : null), [chain, cols, version], { maxRetries: 2 }).data;
 }
 type VaultData = ReturnType<typeof useVaultData>;
 
@@ -221,6 +222,7 @@ function VaultHeader({ data, listed, created }: { data: VaultData; listed?: numb
   const acct = useOnchainAccount();
   const usage = acct ? keyUsage(s, acct) : null;
   const recovering = (usePendingRecovery()?.readyAt ?? 0n) > 0n;
+  const cosignerPending = !!usePendingCosigner();
   const { held, byAddr } = data;
   // Avatar: an official (Genesis) item this account holds, else Qelvin.
   const avatar = held?.map((h) => ({ col: byAddr.get(lc(h.collection)), id: h.tokenId })).find((h) => h.col?.official);
@@ -250,7 +252,9 @@ function VaultHeader({ data, listed, created }: { data: VaultData; listed?: numb
                   {usage?.low && <Badge tone="soon" icon="alert">Key running low</Badge>}
                 </>
               )}
+              {cosignerPending && <Badge tone="soon" icon="swap">Cosigner change pending</Badge>}
             </div>
+            <PendingCosignerNote />
           </div>
         </div>
         <div className="vh-stats">
@@ -774,7 +778,7 @@ function Wallet() {
   const [withdraw, setWithdraw] = useState("");
   const [to, setTo] = useState("");
   const walletLoad = useLoad(() => c.publicClient.getBalance({ address: c.account }), [c, version]);
-  const flowsLoad = useLoad(() => (reader ? balanceFlows(reader, s.accountId) : null), [reader, s.accountId, version]);
+  const flowsLoad = useLoad(() => (reader ? balanceFlows(reader, s.accountId) : null), [reader, s.accountId, version], { maxRetries: 2 });
   // A failed reload leaves older figures: never check amounts against them, and say so.
   const walletBal = walletLoad.stale ? undefined : walletLoad.data;
   const flows = flowsLoad.data;

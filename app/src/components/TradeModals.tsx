@@ -18,7 +18,7 @@ import { vaultAbi } from "../abi.generated";
 import { useApp } from "../state";
 import { explain, onTx, type Reader } from "../lib/chain";
 import { OpType } from "../lib/digest";
-import { hasKeyFile, nextSafeLeaf } from "../lib/keystore";
+import { hasKeyFile, leavesLeft } from "../lib/keystore";
 import { accountsOfWallet, buy, depositNft, execute, LEAVES, readAccount, vaultApproved } from "../lib/session";
 import { readCollection, tokenState, type Collection, type Listing } from "../lib/market";
 import {
@@ -108,7 +108,7 @@ export function useSignaturesLeft() {
   const { data } = useLoad(
     () =>
       chain && session
-        ? readAccount(chain, session.accountId).then((a) => LEAVES - Math.min(LEAVES, nextSafeLeaf(session.key.keyId, a.nextLeaf)))
+        ? readAccount(chain, session.accountId).then((a) => leavesLeft(session.key.keyId, a.nextLeaf))
         : null,
     [chain, session, version],
   );

@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { formatEther, type Address } from "viem";
 import { useApp } from "../state";
 import { collectionImage, isNotRevealed, tokenImage, type Collection } from "../lib/market";
+import { isContractVerdict } from "../lib/chain";
+import { retryDelay } from "../lib/guards";
 import { Qelvin } from "./Qelvin";
 
 /** Wei to a short ETH string ("0.0125"). null/undefined -> "—". */
@@ -37,8 +39,14 @@ export function mintedPct(part: bigint | number, total: bigint | number) {
 export const rarityReady = (minted: bigint | number, supply: bigint | number) =>
   (Number(supply) > 0 && Number(minted) >= Number(supply)) || (Number(minted) >= 100 && Number(minted) * 10 >= Number(supply));
 
-/** Delay before the n-th automatic retry of a failed load: 2 s, 4 s, 8 s … up to 30 s. */
-export const loadRetryMs = (tries: number) => Math.min(30_000, 2000 * 2 ** tries);
+export { loadRetryMs } from "../lib/guards";
+
+export interface LoadOptions {
+  /** Automatic retries after a failure (default 6). Use 2 for expensive loads such as log scans. */
+  maxRetries?: number;
+  /** Errors that are a final answer and are not retried; contract verdicts always are. */
+  isFinal?: (e: unknown) => boolean;
+}
 
 export interface Loaded<T> {
   data: T | undefined;
@@ -52,10 +60,10 @@ export interface Loaded<T> {
 
 /**
  * Loads a promise-returning getter and re-runs it when deps change. A failed load is
- * retried with backoff while the component stays mounted; `stale` marks data left over
- * from an earlier load.
+ * retried with backoff (at most `maxRetries` times, never for a contract verdict) while
+ * the component stays mounted; `stale` marks data left over from an earlier load.
  */
-export function useLoad<T>(fn: () => Promise<T> | null, deps: unknown[]): Loaded<T> {
+export function useLoad<T>(fn: () => Promise<T> | null, deps: unknown[], opts: LoadOptions = {}): Loaded<T> {
   const [data, setData] = useState<T>();
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
@@ -83,7 +91,10 @@ export function useLoad<T>(fn: () => Promise<T> | null, deps: unknown[]): Loaded
       (e) => {
         if (!live) return;
         setError(e instanceof Error ? e.message : String(e));
-        timer = window.setTimeout(() => live && setTick((t) => t + 1), loadRetryMs(tries.current++));
+        const delay = retryDelay(e, tries.current, { maxRetries: opts.maxRetries, isFinal: (x) => isContractVerdict(x) || !!opts.isFinal?.(x) });
+        if (delay === null) return;
+        tries.current++;
+        timer = window.setTimeout(() => live && setTick((t) => t + 1), delay);
       },
     );
     return () => {
