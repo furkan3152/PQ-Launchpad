@@ -6,6 +6,7 @@
 import { BaseError, ContractFunctionRevertedError, parseEventLogs, toFunctionSelector, type Address, type Log } from "viem";
 import { collectionAbi, factoryAbi, vaultAbi } from "../abi.generated";
 import { logsUpToHead, type Reader } from "./chain";
+import { scanStart, trimFrom } from "./resilience";
 import { isOfficial } from "./gate";
 
 /** Runs `fn` over `items` with at most `n` calls in flight. */
@@ -320,13 +321,17 @@ export function vaultLogs(r: Reader): Promise<Log[]> {
 }
 
 async function fetchLogs(r: Reader, key: string): Promise<Log[]> {
-  const store = stores.get(key) ?? { to: BigInt(r.deployment.deployBlock) - 1n, logs: [] };
+  const deployBlock = BigInt(r.deployment.deployBlock);
+  const store = stores.get(key) ?? { to: deployBlock - 1n, logs: [] };
   const head = await r.publicClient.getBlockNumber({ cacheTime: 0 });
-  for (let from = store.to + 1n; from <= head; from += CHUNK) {
+  // The newest blocks are read again on every pass: a node may hold a block before its
+  // logs are indexed and answer [] for it, and that answer must not stick for the tab's life.
+  for (let from = scanStart(store.to, deployBlock); from <= head; from += CHUNK) {
     const to = from + CHUNK - 1n > head ? head : from + CHUNK - 1n;
     const logs = await logsUpToHead(() => r.publicClient.getLogs({ address: r.deployment.vault, fromBlock: from, toBlock: to }));
+    trimFrom(store.logs, from);
     store.logs.push(...logs);
-    store.to = to;
+    if (to > store.to) store.to = to;
   }
   stores.set(key, store);
   return store.logs;
@@ -463,13 +468,14 @@ function walletCandidates(r: Reader, wallet: Address, cols: readonly Address[]):
       for (const l of vlogs) if (lc(l.args.to) === lc(wallet)) add(l.args.collection, l.args.tokenId);
       if (cols.length) {
         const head = await r.publicClient.getBlockNumber({ cacheTime: 0 });
-        for (let from = store.to + 1n; from <= head; from += CHUNK) {
+        // Re-read the newest blocks each pass (see fetchLogs); `seen` already drops duplicates.
+        for (let from = scanStart(store.to, BigInt(r.deployment.deployBlock)); from <= head; from += CHUNK) {
           const to = from + CHUNK - 1n > head ? head : from + CHUNK - 1n;
           const logs = await logsUpToHead(() =>
             r.publicClient.getLogs({ address: [...cols], event: TRANSFER_EVENT, args: { to: wallet }, fromBlock: from, toBlock: to }),
           );
           for (const l of logs) if (l.args.tokenId !== undefined) add(l.address, l.args.tokenId);
-          store.to = to;
+          if (to > store.to) store.to = to;
         }
       }
       transferStores.set(key, store);

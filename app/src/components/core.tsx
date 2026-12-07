@@ -1,7 +1,9 @@
 /** Formatting helpers, data loading hook, on-chain images and links. */
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { formatEther, type Address } from "viem";
 import { useApp } from "../state";
+import { explain } from "../lib/chain";
+import { retryDelayMs } from "../lib/resilience";
 import { collectionImage, isNotRevealed, tokenImage, type Collection } from "../lib/market";
 import { Qelvin } from "./Qelvin";
 
@@ -37,10 +39,15 @@ export function mintedPct(part: bigint | number, total: bigint | number) {
 export const rarityReady = (minted: bigint | number, supply: bigint | number) =>
   (Number(supply) > 0 && Number(minted) >= Number(supply)) || (Number(minted) >= 100 && Number(minted) * 10 >= Number(supply));
 
-/** Loads a promise-returning getter and re-runs it when deps change. */
-export function useLoad<T>(fn: () => Promise<T> | null, deps: unknown[]): { data: T | undefined; error: string | null } {
+/**
+ * Loads a promise-returning getter and re-runs it when deps change. `error` is a short
+ * readable message (never viem's full dump with the request body); `retry` runs the
+ * getter again and keeps the old data on screen while it does.
+ */
+export function useLoad<T>(fn: () => Promise<T> | null, deps: unknown[]): { data: T | undefined; error: string | null; retry: () => void } {
   const [data, setData] = useState<T>();
   const [error, setError] = useState<string | null>(null);
+  const [nonce, setNonce] = useState(0);
   useEffect(() => {
     let live = true;
     const p = fn();
@@ -48,14 +55,63 @@ export function useLoad<T>(fn: () => Promise<T> | null, deps: unknown[]): { data
     setError(null);
     p.then(
       (v) => live && setData(v),
-      (e) => live && setError(e instanceof Error ? e.message : String(e)),
+      (e) => live && setError(explain(e)),
     );
     return () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps);
-  return { data, error };
+  }, [...deps, nonce]);
+  const retry = useCallback(() => setNonce((n) => n + 1), []);
+  return { data, error, retry };
+}
+
+/**
+ * Calls `retry` with backoff (5 s, 10 s, 20 s, ... up to 60 s) while `failed` is true.
+ * The backoff starts over only after `succeeded` turns true.
+ */
+export function useAutoRetry(failed: boolean, succeeded: boolean, retry: () => void) {
+  const tries = useRef(0);
+  useEffect(() => {
+    if (succeeded) tries.current = 0;
+  }, [succeeded]);
+  useEffect(() => {
+    if (!failed) return;
+    const t = window.setTimeout(() => {
+      tries.current++;
+      retry();
+    }, retryDelayMs(tries.current));
+    return () => window.clearTimeout(t);
+  }, [failed, retry]);
+}
+
+/**
+ * A counter that goes up when the tab comes back into view after `staleMs`, and every
+ * `pollMs` while it stays visible. Put it in a loader's deps to keep on-chain data fresh.
+ */
+export function useRefreshOnVisible(staleMs = 30_000, pollMs = 60_000): number {
+  const [tick, setTick] = useState(0);
+  const last = useRef(Date.now());
+  useEffect(() => {
+    const bump = () => {
+      last.current = Date.now();
+      setTick((t) => t + 1);
+    };
+    const onVis = () => {
+      if (document.visibilityState === "visible" && Date.now() - last.current >= staleMs) bump();
+    };
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible" && Date.now() - last.current >= pollMs) bump();
+    }, Math.min(pollMs, 15_000));
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("focus", onVis);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("focus", onVis);
+    };
+  }, [staleMs, pollMs]);
+  return tick;
 }
 
 /** Shimmer placeholder shown while art loads or when it cannot be shown. */

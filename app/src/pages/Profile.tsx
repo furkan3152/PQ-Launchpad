@@ -25,7 +25,7 @@ import {
   type WalletItem,
 } from "../lib/market";
 import { depositETH, execute, holdings } from "../lib/session";
-import { AccountCard, VaultOnboarding, keyUsage, useOnchainAccount } from "../components/KeyPanel";
+import { AccountCard, VaultOnboarding, keyUsage, useOnchainAccount, useOnchainAccountState } from "../components/KeyPanel";
 import { RecoverAccount, Security } from "../components/Security";
 import { ActivityTable } from "../components/ActivityTable";
 import { CancelListingModal, DepositNftModal, ListModal, parseEthInput, type MarketContext } from "../components/TradeModals";
@@ -67,6 +67,7 @@ import {
   fmtInt,
   itemLink,
   riseStyle,
+  useAutoRetry,
   useLoad,
 } from "../components/ui";
 import { loadDraft } from "../lib/studio";
@@ -755,17 +756,35 @@ async function balanceFlows(r: NonNullable<ReturnType<typeof useApp>["reader"]>,
   return { flows: flows.reverse(), totals };
 }
 
+/** Small inline "could not load" line with a Retry button, in place of a skeleton. */
+function LoadFailed({ what, onRetry }: { what: string; onRetry: () => void }) {
+  return (
+    <div className="row tight" role="status">
+      <span className="small muted">Could not load {what}.</span>
+      <Button size="sm" variant="ghost" icon="refresh" onClick={onRetry}>
+        Retry
+      </Button>
+    </div>
+  );
+}
+
 function Wallet() {
   const { chain, session, reader, run, version, busy } = useApp();
   const c = chain!;
   const s = session!;
-  const acct = useOnchainAccount();
+  const { acct, error: acctErr, retry: acctRetry } = useOnchainAccountState();
   const usage = acct ? keyUsage(s, acct) : null;
   const [deposit, setDeposit] = useState("");
   const [withdraw, setWithdraw] = useState("");
   const [to, setTo] = useState("");
-  const walletBal = useLoad(() => c.publicClient.getBalance({ address: c.account }), [c, version]).data;
-  const flows = useLoad(() => (reader ? balanceFlows(reader, s.accountId) : null), [reader, s.accountId, version]).data;
+  const bal = useLoad(() => c.publicClient.getBalance({ address: c.account }), [c, version]);
+  const walletBal = bal.data;
+  const flowsLoad = useLoad(() => (reader ? balanceFlows(reader, s.accountId) : null), [reader, s.accountId, version]);
+  const flows = flowsLoad.data;
+  // Failed reads retry by themselves; the panels below also offer a Retry button.
+  useAutoRetry(!!acctErr && !acct, !!acct, acctRetry);
+  useAutoRetry(!!bal.error && walletBal === undefined, walletBal !== undefined, bal.retry);
+  useAutoRetry(!!flowsLoad.error && !flows, !!flows, flowsLoad.retry);
 
   const dep = parseEthInput(deposit);
   const depErr = deposit && (dep === null || dep === 0n) ? "Enter an amount above 0." : dep && walletBal !== undefined && dep > walletBal ? "More than your wallet holds." : null;
@@ -790,6 +809,8 @@ function Wallet() {
                   <Ticker value={ethNum(acct.balance)} format={(n) => n.toLocaleString("en-US", { maximumFractionDigits: 6 })} />
                   <small>ETH</small>
                 </>
+              ) : acctErr ? (
+                <LoadFailed what="the vault balance" onRetry={acctRetry} />
               ) : (
                 <Skeleton w={160} h={34} />
               )}
@@ -815,6 +836,8 @@ function Wallet() {
                   })(),
                 ]}
               />
+            ) : flowsLoad.error ? (
+              <LoadFailed what="the totals" onRetry={flowsLoad.retry} />
             ) : (
               <SkeletonRows rows={3} />
             )}
@@ -826,9 +849,7 @@ function Wallet() {
             <h2 id="vw-hist-h">Balance history</h2>
           </div>
           {!flows ? (
-            <div className="panel-b">
-              <SkeletonRows rows={3} />
-            </div>
+            <div className="panel-b">{flowsLoad.error ? <LoadFailed what="the balance history" onRetry={flowsLoad.retry} /> : <SkeletonRows rows={3} />}</div>
           ) : !flows.flows.length ? (
             <EmptyState compact title="No movements yet" pose="sleep">
               Deposits, withdrawals and earnings show up here.
@@ -852,7 +873,7 @@ function Wallet() {
               if (dep && !depErr) void run("Deposit", () => depositETH(c, s.accountId, dep)).then((ok) => ok && setDeposit(""));
             }}
           >
-            <Field label="Amount" error={depErr ?? undefined} hint={walletBal !== undefined ? `Wallet balance: ${eth(walletBal)} ETH` : undefined}>
+            <Field label="Amount" error={depErr ?? undefined} hint={walletBal !== undefined ? `Wallet balance: ${eth(walletBal)} ETH` : bal.error ? "Could not read your wallet balance. Retrying." : undefined}>
               {(id, d) => (
                 <PriceInput id={id} aria-describedby={d} value={deposit} invalid={!!depErr} onChange={(e) => setDeposit(e.target.value.replace(/[^\d.]/g, ""))} />
               )}

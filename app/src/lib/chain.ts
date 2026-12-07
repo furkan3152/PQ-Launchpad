@@ -13,6 +13,7 @@ import {
   type PublicClient,
   type WalletClient,
 } from "viem";
+import { networkFault } from "./resilience";
 
 declare global {
   interface Window {
@@ -225,9 +226,9 @@ export function explain(err: unknown): string {
       if (name) return errorText(name);
     }
     if (err.walk((e) => e instanceof UserRejectedRequestError)) return "You declined the request in your wallet. Nothing was sent.";
-    return err.shortMessage;
+    return networkFault(err) ?? err.shortMessage;
   }
-  return err instanceof Error ? err.message : String(err);
+  return networkFault(err) ?? (err instanceof Error ? err.message : String(err));
 }
 
 /** Plain-English text for a contract custom error name (the name itself when unknown). */

@@ -151,6 +151,8 @@
   background: #1a1010;
   border-bottom: 2px solid var(--qelvin-edge);
   text-align: center;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
 }
 .strip.danger { color: var(--danger); background: #1a0a12; border-color: var(--danger-edge); }
 

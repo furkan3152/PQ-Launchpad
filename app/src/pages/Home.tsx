@@ -51,6 +51,7 @@ import {
   riseStyle,
   short,
   useInView,
+  useAutoRetry,
   useLoad,
   useReducedMotion,
 } from "../components/ui";
@@ -114,7 +115,9 @@ function useMintPulse(col: Collection | undefined) {
 export function Home({ query }: { query: string }) {
   const { reader, readerError, version } = useApp();
   const [pulse, setPulse] = useState(0);
-  const { data, error } = useLoad(() => (reader ? loadHome(reader) : null), [reader, version, pulse]);
+  const { data, error, retry } = useLoad(() => (reader ? loadHome(reader) : null), [reader, version, pulse]);
+  // A failed first load retries by itself (with backoff) and from the Retry button.
+  useAutoRetry(!!error && !data, !!data, retry);
   const genesis = useMemo(() => data?.cols.find((c) => c.official && c.sealed) ?? data?.cols.find((c) => c.official), [data]);
   const livePulse = useMintPulse(genesis);
   useEffect(() => {
@@ -137,7 +140,10 @@ export function Home({ query }: { query: string }) {
       {error && !data && (
         <div className="hm-error">
           <Callout tone="danger" icon="alert">
-            Could not load the market: {error}
+            <span>Could not load the market. {error} Retrying on its own.</span>{" "}
+            <Button size="sm" variant="ghost" icon="refresh" onClick={retry}>
+              Retry now
+            </Button>
           </Callout>
         </div>
       )}

@@ -7,6 +7,7 @@
 import { isAddress, parseEventLogs, zeroAddress, type Address, type Hex, type Log } from "viem";
 import { factoryAbi } from "../abi.generated";
 import { logsUpToHead, type Chain, type Reader } from "./chain";
+import { scanStart, trimFrom } from "./resilience";
 
 const lc = (a: string) => a.toLowerCase();
 
@@ -53,13 +54,17 @@ export function factoryLogs(r: Reader): Promise<Log[]> {
 }
 
 async function fetchLogs(r: Reader, key: string): Promise<Log[]> {
-  const store = stores.get(key) ?? { to: BigInt(r.deployment.deployBlock) - 1n, logs: [] };
+  const deployBlock = BigInt(r.deployment.deployBlock);
+  const store = stores.get(key) ?? { to: deployBlock - 1n, logs: [] };
   const head = await r.publicClient.getBlockNumber({ cacheTime: 0 });
-  for (let from = store.to + 1n; from <= head; from += CHUNK) {
+  // Re-read the newest blocks every pass, so an empty answer from a node that has not
+  // indexed them yet does not stick (same as the vault log scan).
+  for (let from = scanStart(store.to, deployBlock); from <= head; from += CHUNK) {
     const to = from + CHUNK - 1n > head ? head : from + CHUNK - 1n;
     const logs = await logsUpToHead(() => r.publicClient.getLogs({ address: r.deployment.factory, fromBlock: from, toBlock: to }));
+    trimFrom(store.logs, from);
     store.logs.push(...logs);
-    store.to = to;
+    if (to > store.to) store.to = to;
   }
   stores.set(key, store);
   return store.logs;

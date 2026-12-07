@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { formatEther, parseEther, parseEventLogs, type Address } from "viem";
-import { collectionAbi, vaultAbi } from "../abi.generated";
+import { collectionAbi, factoryAbi, vaultAbi } from "../abi.generated";
 import { useApp } from "../state";
-import type { Reader } from "../lib/chain";
+import { explain, type Reader } from "../lib/chain";
 import {
   activeListings,
   activity,
@@ -12,7 +12,6 @@ import {
   pool,
   readCollection,
   statsFor,
-  tokenTraits,
   traitSchema,
   type Activity,
   type CategoryDef,
@@ -61,11 +60,14 @@ import {
   rarityReady,
   itemLink,
   Link,
+  useAutoRetry,
   useInView,
   useReducedMotion,
+  useRefreshOnVisible,
 } from "../components/ui";
 import { ActivityTable } from "../components/ActivityTable";
 import { BuyModal } from "../components/TradeModals";
+import { useTraitReads } from "../components/traitReads";
 
 const PAGE = 40;
 const lc = (a: string) => a.toLowerCase();
@@ -110,43 +112,84 @@ interface PageData {
   owners: Map<bigint, string> | null;
 }
 
+type CollectionState = { data?: PageData; error?: string; notFound?: boolean; slow?: boolean };
+
+/** Shown under the skeleton once a first load takes longer than this. */
+const SLOW_MS = 8000;
+
 function useCollection(address: Address) {
   const { reader, version } = useApp();
-  const [state, setState] = useState<{ data?: PageData; error?: string }>({});
+  const [state, setState] = useState<CollectionState>({});
+  const [nonce, setNonce] = useState(0);
+  // Other people's listings, sales and mints: re-read when the tab comes back or every minute.
+  const fresh = useRefreshOnVisible();
+  const retry = useCallback(() => setNonce((n) => n + 1), []);
   useEffect(() => {
     if (!reader) return;
     let live = true;
+    const slow = window.setTimeout(() => live && setState((s) => (s.data ? s : { ...s, slow: true })), SLOW_MS);
     (async () => {
       const col = await readCollection(reader, address);
       const [schema, all] = await Promise.all([traitSchema(reader, col), activity(reader)]);
       const acts = all.filter((a) => lc(a.collection) === lc(address));
       const listings = await activeListings(reader, acts);
       if (!live) return;
-      setState({ data: { col, schema, acts, listings, owners: null } });
+      // Keep the holder count already on screen while it is read again.
+      setState((s) => ({ data: { col, schema, acts, listings, owners: s.data && lc(s.data.col.address) === lc(address) ? s.data.owners : null } }));
       // Holder count can need extra reads; fill it in afterwards.
       const owners = await holders(reader, col, acts).catch(() => null);
-      if (live) setState({ data: { col, schema, acts, listings, owners } });
-    })().catch((e) => live && setState((s) => (s.data ? s : { error: e instanceof Error ? e.message : String(e) })));
+      if (live) setState((s) => ({ data: { col, schema, acts, listings, owners: owners ?? s.data?.owners ?? null } }));
+    })()
+      .catch(async (e) => {
+        if (!live) return;
+        // "Not found" only when the factory itself says so; any other failure is the network.
+        const known = await reader.publicClient
+          .readContract({ address: reader.deployment.factory, abi: factoryAbi, functionName: "isCollection", args: [address] })
+          .catch(() => null);
+        if (live) setState((s) => (s.data ? s : known === false ? { notFound: true } : { error: explain(e), slow: s.slow }));
+      })
+      .finally(() => window.clearTimeout(slow));
     return () => {
       live = false;
+      window.clearTimeout(slow);
     };
-  }, [reader, address, version]);
-  return state;
+  }, [reader, address, version, nonce, fresh]);
+  useAutoRetry(!!state.error && !state.data, !!state.data, retry);
+  return { ...state, retry };
 }
 
 // ------------------------------------------------------------------ page
 
 export function CollectionPage({ address, tab }: { address: Address; tab: "items" | "activity" }) {
-  const { data, error } = useCollection(address);
-  if (error)
+  const { data, error, notFound, slow, retry } = useCollection(address);
+  if (notFound)
     return (
       <div className="page">
         <EmptyState title="Collection not found" action={<ButtonLink to="/" variant="primary">Back to Explore</ButtonLink>}>
-          This address is not a Qwaddle collection, or the network cannot be reached.
+          This address is not a Qwaddle collection.
         </EmptyState>
       </div>
     );
-  if (!data) return <CollectionSkeleton />;
+  if (error && !data)
+    return (
+      <div className="page">
+        <EmptyState
+          title="Could not reach the network"
+          pose="think"
+          action={
+            <>
+              <Button variant="primary" icon="refresh" onClick={retry}>
+                Retry
+              </Button>
+              <ButtonLink to="/">Back to Explore</ButtonLink>
+            </>
+          }
+        >
+          {error} We'll keep trying in the background.
+        </EmptyState>
+      </div>
+    );
+  if (!data) return <CollectionSkeleton slow={slow} />;
   return <CollectionView data={data} tab={tab} />;
 }
 
@@ -654,36 +697,12 @@ function parseEth(s: string): bigint | null {
   }
 }
 
-/** Reads every token's trait indices (cached for good by the lib), in batches. */
-function useTraits(col: Collection, ids: bigint[]) {
-  const { reader } = useApp();
-  const [traits, setTraits] = useState<Map<bigint, number[]>>(new Map());
-  useEffect(() => {
-    if (!reader || !col.onchainTraits || !ids.length) return;
-    let live = true;
-    const acc = new Map<bigint, number[]>();
-    let done = 0;
-    void pool(ids, 12, async (id) => {
-      try {
-        acc.set(id, await tokenTraits(reader, col.address, id));
-      } catch {
-        /* skip unreadable token */
-      }
-      done++;
-      if (live && (done % 48 === 0 || done === ids.length)) setTraits(new Map(acc));
-    });
-    return () => {
-      live = false;
-    };
-  }, [reader, col.address, col.onchainTraits, ids]);
-  return traits;
-}
-
 function Items({ data }: { data: PageData }) {
   const { col, schema, acts, listings, owners } = data;
-  const { session, chain } = useApp();
+  const { session, chain, reader } = useApp();
   const ids = useMemo(() => Array.from({ length: Number(col.totalMinted) }, (_, i) => BigInt(i + 1)), [col.totalMinted]);
-  const traits = useTraits(col, ids);
+  const reads = useTraitReads(reader, col.address, col.onchainTraits, ids);
+  const traits = reads.traits;
   const traitsDone = schema.length > 0 && traits.size >= ids.length;
 
   const [filter, setFilter] = useState<Record<number, Set<number>>>({});
@@ -713,14 +732,15 @@ function Items({ data }: { data: PageData }) {
   }, [schema, traits]);
 
   // Rarity: sum of -log(chance) over the creator's trait weights; rank 1 = rarest.
+  // Sorting uses the tokens read so far (unread ones go last); shown ranks wait for all of them.
   const rank = useMemo(() => {
-    if (!traitsDone) return null;
+    if (!schema.length || !traits.size) return null;
     const score = (t: number[]) => t.reduce((s, v, ci) => (schema[ci] ? s - Math.log(Math.max(1e-9, chance(schema[ci]!, v) / 100)) : s), 0);
     const sorted = [...traits.entries()].map(([id, t]) => [id, score(t)] as const).sort((a, b) => b[1] - a[1] || Number(a[0] - b[0]));
     return new Map(sorted.map(([id], i) => [id, i + 1]));
-  }, [traitsDone, traits, schema]);
-  // ranks stay hidden until enough of the supply exists (sorting by rarity still works)
-  const rankShown = rarityReady(data.col.totalMinted, data.col.maxSupply) ? rank : null;
+  }, [traits, schema]);
+  // ranks stay hidden until every token is read and enough of the supply exists (sorting by rarity still works)
+  const rankShown = traitsDone && rarityReady(data.col.totalMinted, data.col.maxSupply) ? rank : null;
 
   const active = Object.entries(filter).filter(([, s]) => s.size) as [string, Set<number>][];
   const priceOn = range.min !== null || range.max !== null;
@@ -795,16 +815,18 @@ function Items({ data }: { data: PageData }) {
     { value: "price-asc", label: "Price: low to high" },
     { value: "price-desc", label: "Price: high to low" },
     { value: "recent", label: "Recently listed" },
-    ...(schema.length ? [{ value: "rarity" as Sort, label: traitsDone ? "Rarity: rarest to common" : "Rarity (reading traits…)" }] : []),
+    ...(schema.length ? [{ value: "rarity" as Sort, label: traitsDone ? "Rarity: rarest to common" : `Rarity (${fmtInt(traits.size)} of ${fmtInt(ids.length)} read)` }] : []),
   ];
 
   const filters = (
     <FilterPanel
       schema={schema}
       counts={counts}
-      minted={ids.length}
       traitsRead={traits.size}
       traitsTotal={col.onchainTraits ? ids.length : 0}
+      reading={reads.reading}
+      failed={reads.failed}
+      unrevealed={reads.unrevealed}
       filter={filter}
       toggle={toggle}
       buyNow={buyNow}
@@ -1090,9 +1112,14 @@ function ItemList({
 function FilterPanel(p: {
   schema: CategoryDef[];
   counts: number[][];
-  minted: number;
   traitsRead: number;
   traitsTotal: number;
+  /** A read pass is running. */
+  reading: boolean;
+  /** Tokens whose read failed and will be retried. */
+  failed: number;
+  /** Every failed token is still revealing. */
+  unrevealed: boolean;
   filter: Record<number, Set<number>>;
   toggle: (ci: number, ti: number) => void;
   buyNow: boolean;
@@ -1151,16 +1178,23 @@ function FilterPanel(p: {
         <div className="fsec traits">
           <div className="fsec-h">
             Traits
-            {p.traitsRead < p.traitsTotal && (
+            {p.traitsRead < p.traitsTotal && p.reading && (
               <span className="hint cp-reading">
                 <Qelvin pose="walk" size={40} />
                 Reading {fmtInt(p.traitsRead)} / {fmtInt(p.traitsTotal)}
               </span>
             )}
           </div>
-          {p.traitsRead < p.traitsTotal && <Progress value={p.traitsRead} max={p.traitsTotal} variant="ice" label="Reading traits" />}
+          {p.traitsRead < p.traitsTotal && p.reading && <Progress value={p.traitsRead} max={p.traitsTotal} variant="ice" label="Reading traits" />}
+          {p.traitsRead < p.traitsTotal && !p.reading && p.failed > 0 && (
+            <p className="hint" role="status">
+              {p.unrevealed
+                ? `${fmtInt(p.failed)} ${p.failed === 1 ? "token is" : "tokens are"} not revealed yet. Counts leave ${p.failed === 1 ? "it" : "them"} out for now; retrying.`
+                : `Could not read ${fmtInt(p.failed)} ${p.failed === 1 ? "token" : "tokens"}. Counts leave ${p.failed === 1 ? "it" : "them"} out for now; retrying.`}
+            </p>
+          )}
           {p.schema.map((cat, ci) => (
-            <TraitCategory key={cat.name + ci} cat={cat} ci={ci} counts={p.counts[ci] ?? []} minted={p.minted} selected={p.filter[ci]} toggle={p.toggle} />
+            <TraitCategory key={cat.name + ci} cat={cat} ci={ci} counts={p.counts[ci] ?? []} sample={p.traitsRead} selected={p.filter[ci]} toggle={p.toggle} />
           ))}
         </div>
       )}
@@ -1172,14 +1206,15 @@ function TraitCategory({
   cat,
   ci,
   counts,
-  minted,
+  sample,
   selected,
   toggle,
 }: {
   cat: CategoryDef;
   ci: number;
   counts: number[];
-  minted: number;
+  /** Tokens whose traits were read: the denominator of each share. */
+  sample: number;
   selected?: Set<number>;
   toggle: (ci: number, ti: number) => void;
 }) {
@@ -1207,7 +1242,7 @@ function TraitCategory({
             <input type="checkbox" checked={!!selected?.has(ti)} onChange={() => toggle(ci, ti)} />
             <span className="n">{t.name}</span>
             <span className="c">{fmtInt(n)}</span>
-            <span className="p">{minted ? fmtPct((n / minted) * 100) : "—"}</span>
+            <span className="p">{sample ? fmtPct((n / sample) * 100) : "—"}</span>
           </label>
         ))}
         {!rows.length && <div className="hint">No match.</div>}
@@ -1218,14 +1253,14 @@ function TraitCategory({
 
 // ------------------------------------------------------------------ skeleton
 
-function CollectionSkeleton() {
+function CollectionSkeleton({ slow }: { slow?: boolean }) {
   return (
     <div className="cp" aria-busy="true" aria-label="Loading collection">
       <div className="cp-banner">
         <Skeleton h="100%" radius={0} />
         <div className="cp-banner-shade" />
         <div className="cp-banner-load">
-          <Loading label="Loading collection" />
+          <Loading label={slow ? "The network is slow, still loading…" : "Loading collection"} />
         </div>
       </div>
       <div className="page">
