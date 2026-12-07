@@ -2,7 +2,7 @@
 
 Qwaddle, Robinhood Chain üzerinde çalışan bir NFT pazar yeri ve launchpad'dir. Ürünler ve satış gelirleri, onları yalnızca post-kuantum bir imza (LMS, RFC 8554) ile normal cüzdanınızın birlikte onayıyla hareket ettiren bir kasada (vault) durur.
 
-> **Denetlenmemiş beta.** Kontratlar harici bir güvenlik incelemesinden geçmedi. Yalnızca kaybetmeyi göze alabileceğiniz tutarlar kullanın. Testnet'te yalnızca test fonları kullanın.
+> **Denetlenmemiş beta.** Kontratlar harici bir güvenlik incelemesinden geçmedi. Yalnızca kaybetmeyi göze alabileceğiniz tutarlar kullanın. Testnet'te (zincir kimliği 46630) yalnızca test fonları kullanın.
 
 Bu belge önce koleksiyonerler, sonra yaratıcılar, sonra teknik okuyucular için yazıldı. Aşağıdaki her sayı kontratlardan ve uygulama kodundan alındı. Dağıtım sırasında belirlenen değerler için uygulamadaki Docs sayfası (İngilizce) zincirden canlı okunan değeri de gösterir. Bu dosya `docs/qwaddle-docs.md` ile aynı yapıdadır.
 

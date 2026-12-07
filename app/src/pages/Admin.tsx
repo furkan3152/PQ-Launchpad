@@ -46,6 +46,7 @@ import {
   Ticker,
   colLink,
   eth,
+  ethExact,
   fmtInt,
   mintedPct,
   riseStyle,
@@ -451,7 +452,7 @@ function GenesisPanel({ data }: { data: AdminData | undefined }) {
             <div className="ad-stats">
               <Stat label="Minted" value={fmtInt(g.totalMinted)} />
               <Stat label="Public remaining" value={fmtInt(publicLeft(g))} />
-              <Stat label="Price" value={eth(g.price)} unit="ETH" />
+              <Stat label="Price" value={ethExact(g.price)} unit="ETH" />
               <Stat label="Max per wallet" value={fmtInt(g.maxPerWallet)} />
               {g.reserve > 0n && <Stat label="Team reserve left" value={fmtInt(g.reserve - g.reserveMinted)} unit={`/ ${fmtInt(g.reserve)}`} />}
             </div>

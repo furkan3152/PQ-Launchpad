@@ -584,7 +584,7 @@ function Created({ cols }: { cols: Collection[] | undefined }) {
                   max={Number(c.maxSupply)}
                   variant="thin"
                   label={`${c.name} minted`}
-                  meta={[`${fmtInt(c.totalMinted)} / ${fmtInt(c.maxSupply)} minted`, `${eth(c.price)} ETH`]}
+                  meta={[`${fmtInt(c.totalMinted)} / ${fmtInt(c.maxSupply)} minted`, `${ethExact(c.price)} ETH`]}
                 />
               </div>
             </a>
@@ -678,7 +678,7 @@ function Listings({ data }: { data: VaultData }) {
                   </a>
                 </Td>
                 <Td num>
-                  <b className="num">{eth(l.price)}</b> <small className="faint">ETH</small>
+                  <b className="num">{ethExact(l.price)}</b> <small className="faint">ETH</small>
                 </Td>
                 <Td num hideM>
                   {floor === null ? (

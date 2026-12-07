@@ -2,7 +2,7 @@
 
 Qwaddle is an NFT marketplace and launchpad on Robinhood Chain. Items and sale proceeds sit in a vault that only moves them with a post-quantum signature (LMS, RFC 8554) plus your normal wallet.
 
-> **Unaudited beta.** The contracts have not had an external security review. Only use amounts you can afford to lose. On the testnet, use test funds only.
+> **Unaudited beta.** The contracts have not had an external security review. Only use amounts you can afford to lose. On the testnet (chain ID 46630), use test funds only.
 
 This page is written for collectors first, then creators, then technical readers. Every number below comes from the contracts and the app code. Where a value is set at deployment, the in-app version of this page also shows the value read live from the chain.
 

@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useApp } from "../state";
 import { parseEventLogs } from "viem";
 import { collectionAbi, vaultAbi } from "../abi.generated";
-import { fmtPct, mintState, publicLeft, type Collection } from "../lib/market";
+import { fmtPct, mintState, publicLeft, publicMinted, publicSupply, type Collection } from "../lib/market";
 import { dailyVolume, loadHome, mintedBy, recentMints, windowVolume, type HomeData, type MarketRow } from "../lib/home";
 import { mint } from "../lib/session";
 import { hasKeyFile } from "../lib/keystore";
@@ -46,6 +46,7 @@ import {
   TokenImg,
   colLink,
   eth,
+  ethExact,
   fmtInt,
   mintedPct,
   WalletCapNote,
@@ -63,7 +64,7 @@ const POLL_MS = 20_000;
 
 // ---------------------------------------------------------------- helpers
 
-const priceText = (wei: bigint) => (wei === 0n ? "Free" : `${eth(wei)} ETH`);
+const priceText = (wei: bigint) => (wei === 0n ? "Free" : `${ethExact(wei)} ETH`);
 const pctOf = (a: bigint, b: bigint) => (b > 0n ? Number((a * 1000n) / b) / 10 : 0);
 
 /** "in 3d", "in 5h", "in 12m"; a date beyond a week. */
@@ -273,19 +274,19 @@ function Hero({ col, data }: { col: Collection; data: HomeData }) {
             ) : (
               <>
                 <div className="hm-mint-stats">
-                  <Stat label="Mint price" value={col.price === 0n ? "Free" : eth(col.price)} unit={col.price === 0n ? undefined : "ETH"} />
-                  <Stat label="Minted" value={<Ticker value={Number(col.totalMinted)} />} unit={`/ ${fmtInt(col.maxSupply)}`} />
+                  <Stat label="Mint price" value={col.price === 0n ? "Free" : ethExact(col.price)} unit={col.price === 0n ? undefined : "ETH"} />
+                  <Stat label="Minted" value={<Ticker value={Number(publicMinted(col))} />} unit={`/ ${fmtInt(publicSupply(col))}`} />
                   <Stat label="Per wallet" value={fmtInt(col.maxPerWallet)} />
                 </div>
                 <div className="hm-mint-prog">
                   <div className="row between">
                     <span>{state === "live" ? (col.endTime ? `Public mint · closes ${new Date(Number(col.endTime) * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : "Public mint") : state === "soon" ? `Opens ${new Date(Number(col.startTime) * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : "Setting up"}</span>
                     <span>
-                      <b className="num">{mintedPct(col.totalMinted, col.maxSupply)}</b> minted
+                      <b className="num">{mintedPct(publicMinted(col), publicSupply(col))}</b> minted
                     </span>
                   </div>
                   <div className="hm-prog">
-                    <Progress value={Number(col.totalMinted)} max={Number(col.maxSupply)} label={`${col.name} minted`} />
+                    <Progress value={Number(publicMinted(col))} max={Number(publicSupply(col))} label={`${col.name} minted`} />
                   </div>
                 </div>
                 <MintControls col={col} state={state} showView onMinted={onMinted} />
@@ -303,7 +304,7 @@ function Hero({ col, data }: { col: Collection; data: HomeData }) {
             <div className="grow">
               <div className="hm-mbar-price">{priceText(col.price)}</div>
               <div className="hm-mbar-sub">
-                {fmtInt(col.totalMinted)} / {fmtInt(col.maxSupply)} minted
+                {fmtInt(publicMinted(col))} / {fmtInt(publicSupply(col))} minted
               </div>
             </div>
             <Button variant="primary" tabIndex={boxVisible ? -1 : 0} onClick={() => setSheet(true)}>
@@ -314,9 +315,9 @@ function Hero({ col, data }: { col: Collection; data: HomeData }) {
             <div className="stack loose">
               <div className="row between">
                 <Stat label="Mint price" value={priceText(col.price)} size="sm" />
-                <Stat label="Minted" value={`${fmtInt(col.totalMinted)} / ${fmtInt(col.maxSupply)}`} size="sm" />
+                <Stat label="Minted" value={`${fmtInt(publicMinted(col))} / ${fmtInt(publicSupply(col))}`} size="sm" />
               </div>
-              <Progress value={Number(col.totalMinted)} max={Number(col.maxSupply)} label={`${col.name} minted`} variant="thin" />
+              <Progress value={Number(publicMinted(col))} max={Number(publicSupply(col))} label={`${col.name} minted`} variant="thin" />
               <MintControls col={col} state={state} onDone={() => setSheet(false)} onMinted={onMinted} />
               <p className="hint">Minted straight into your vault.</p>
             </div>
@@ -678,8 +679,8 @@ function PartnerRow({ col, now }: { col: Collection; now: number }) {
           </span>
         ) : (
           <span className="hm-drop-prog">
-            <Progress value={Number(col.totalMinted)} max={Number(col.maxSupply)} variant="thin" label={`${col.name} minted`} />
-            <span className="num">{mintedPct(col.totalMinted, col.maxSupply)}</span>
+            <Progress value={Number(publicMinted(col))} max={Number(publicSupply(col))} variant="thin" label={`${col.name} minted`} />
+            <span className="num">{mintedPct(publicMinted(col), publicSupply(col))}</span>
           </span>
         )}
       </span>
@@ -935,7 +936,7 @@ function DropCard({ col, data, index }: { col: Collection; data: HomeData; index
         <div className="hm-dcard-sub">
           by <span className={col.official ? "" : "mono"}>{byline(col)}</span>
         </div>
-        <Progress value={Number(col.totalMinted)} max={Number(col.maxSupply)} variant="thin" label={`${col.name} minted`} />
+        <Progress value={Number(publicMinted(col))} max={Number(publicSupply(col))} variant="thin" label={`${col.name} minted`} />
         <div className="hm-dcard-ft">
           <div>
             <span>Price</span>
@@ -944,7 +945,7 @@ function DropCard({ col, data, index }: { col: Collection; data: HomeData; index
           <div className="r">
             <span>Minted</span>
             <b className="num">
-              {fmtInt(col.totalMinted)} / {fmtInt(col.maxSupply)}
+              {fmtInt(publicMinted(col))} / {fmtInt(publicSupply(col))}
             </b>
           </div>
         </div>
@@ -999,7 +1000,7 @@ function FreshlyListed({ data, genesis }: { data?: HomeData; genesis?: Collectio
                 price={l.price}
                 lastSale={data.lastSale.get(`${l.collection.toLowerCase()}:${l.tokenId}`) ?? null}
                 index={i}
-                action={<a href={`#${itemLink(col.address, l.tokenId)}`} aria-label={`Buy ${col.name} #${l.tokenId} for ${eth(l.price)} ETH`}>Buy now</a>}
+                action={<a href={`#${itemLink(col.address, l.tokenId)}`} aria-label={`Buy ${col.name} #${l.tokenId} for ${ethExact(l.price)} ETH`}>Buy now</a>}
               />
             );
           })}

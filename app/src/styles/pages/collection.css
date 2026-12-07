@@ -253,6 +253,8 @@
 .cp-stats .stat .k { order: -1; margin: 0 0 6px; font-family: var(--font-pixel); font-size: var(--fs-10); font-weight: 400; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cp-stats .stat:first-child .v { color: var(--qelvin); }
 .cp-stats .stat:first-child .v small { color: var(--text-2); }
+/* team reserve note: its own row under the stats strip, clear of the strip's 2px frame + 6px drop shadow */
+.cp-left > .cp-reserve { margin: 18px 0 0; line-height: 1.5; }
 
 /* ---------------------------------------------------------------- sticky bar: tabs + toolbar */
 .cp-bar {

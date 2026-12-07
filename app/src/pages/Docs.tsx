@@ -12,7 +12,7 @@ import { listCollections } from "../lib/market";
 import { readLaunchPass } from "../lib/gate";
 import { useApp } from "../state";
 import { fmtDuration } from "../components/Security";
-import { Callout, CopyAddress, Icon, Skeleton, colLink, eth, fmtInt, useLoad } from "../components/ui";
+import { Callout, CopyAddress, Icon, Skeleton, colLink, eth, ethExact, fmtInt, useLoad } from "../components/ui";
 
 // ------------------------------------------------------------------ markdown
 
@@ -216,7 +216,7 @@ function LiveGenesis() {
   if (data === null) return <Callout icon="info">Genesis is not created on this network yet. The rules below are the deployment settings.</Callout>;
   return (
     <Live title="Genesis on this network">
-      <Row k="Price" v={data ? `${eth(data.price, 6)} ETH` : undefined} />
+      <Row k="Price" v={data ? `${ethExact(data.price)} ETH` : undefined} />
       <Row k="Minted" v={data ? `${fmtInt(data.totalMinted)} / ${fmtInt(data.maxSupply)}` : undefined} />
       <Row
         k="Team reserve"
@@ -447,8 +447,12 @@ function Toc({ entries, active, onPick }: { entries: TocEntry[]; active: string 
   );
 }
 
+/** The intro's testnet sentence only on the testnet build; mainnet (and others) keep the plain beta warning. */
+const TESTNET_LINE = " On the testnet (chain ID 46630), use test funds only.";
+const docSource = Number(import.meta.env.VITE_CHAIN_ID) === 46630 ? source.replace(TESTNET_LINE, " On the testnet, use test funds only.") : source.replace(TESTNET_LINE, "");
+
 export function Docs({ section }: { section?: string }) {
-  const blocks = useMemo(() => parse(source), []);
+  const blocks = useMemo(() => parse(docSource), []);
   const entries = useMemo(() => toc(blocks), [blocks]);
   const ids = useMemo(() => entries.flatMap((e) => [e.id, ...e.children.map((c) => c.id)]), [entries]);
   const active = useActiveSection(ids);

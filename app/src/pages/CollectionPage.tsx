@@ -13,6 +13,8 @@ import {
   ownerOfCached,
   pool,
   publicLeft,
+  publicMinted,
+  publicSupply,
   readCollection,
   statsFor,
   traitSchema,
@@ -250,9 +252,9 @@ function CollectionView({ data, tab }: { data: PageData; tab: "items" | "activit
             {state === "live" && (
               <div className="cp-mint-inline px-frame show-m">
                 <div className="grow">
-                  <div className="cp-mintbar-p">{eth(col.price)} ETH</div>
+                  <div className="cp-mintbar-p">{ethExact(col.price)} ETH</div>
                   <div className="hint">
-                    {fmtInt(col.totalMinted)} / {fmtInt(col.maxSupply)} minted · {mintedPct(col.totalMinted, col.maxSupply)}
+                    {fmtInt(publicMinted(col))} / {fmtInt(publicSupply(col))} minted · {mintedPct(publicMinted(col), publicSupply(col))}
                   </div>
                 </div>
                 <Button variant="primary" onClick={() => setSheet(true)}>
@@ -506,18 +508,18 @@ function MintBody({ col, state, onDone }: { col: Collection; state: "live" | "so
         </span>
       </div>
       <div className="cp-mint-price">
-        <b>{eth(col.price)}</b>
+        <b>{ethExact(col.price)}</b>
         <span>ETH each</span>
       </div>
       <Progress
-        value={Number(col.totalMinted)}
-        max={Number(col.maxSupply)}
+        value={Number(publicMinted(col))}
+        max={Number(publicSupply(col))}
         label="Minted"
         meta={[
           <>
-            <b className="tx">{fmtInt(col.totalMinted)}</b> / {fmtInt(col.maxSupply)} minted
+            <b className="tx">{fmtInt(publicMinted(col))}</b> / {fmtInt(publicSupply(col))} minted
           </>,
-          <b className="tx">{mintedPct(col.totalMinted, col.maxSupply)}</b>,
+          <b className="tx">{mintedPct(publicMinted(col), publicSupply(col))}</b>,
         ]}
       />
       <ReserveNote col={col} />
@@ -594,7 +596,7 @@ function MintBody({ col, state, onDone }: { col: Collection; state: "live" | "so
               disabled={max === 0 || (!!busy && !pending)}
               onClick={() => void doMint()}
             >
-              Mint {q} · {eth(total)} ETH
+              Mint {q} · {ethExact(total)} ETH
             </Button>
           )}
         </div>
@@ -668,9 +670,9 @@ function MintMobile({ col, state, sheet, setSheet }: { col: Collection; state: "
         <div className={`cp-mintbar show-m ${crowded ? "away" : ""}`} aria-hidden={crowded || undefined}>
           <Qelvin pose="idle" size={40} />
           <div className="grow">
-            <div className="cp-mintbar-p">{eth(col.price)} ETH</div>
+            <div className="cp-mintbar-p">{ethExact(col.price)} ETH</div>
             <div className="hint">
-              {fmtInt(col.totalMinted)} / {fmtInt(col.maxSupply)} minted
+              {fmtInt(publicMinted(col))} / {fmtInt(publicSupply(col))} minted
             </div>
           </div>
           <Button variant="primary" onClick={() => setSheet(true)}>
@@ -1146,7 +1148,7 @@ function ItemList({
                 </a>
               </Td>
               {rank && <Td hideM>{rank.get(id) ? <RankChip rank={rank.get(id)!} /> : "—"}</Td>}
-              <Td num>{l ? `${eth(l.price)} ETH` : <span className="faint">Not listed</span>}</Td>
+              <Td num>{l ? `${ethExact(l.price)} ETH` : <span className="faint">Not listed</span>}</Td>
               <Td num hideM className="muted">
                 {lastSale.has(id) ? `${eth(lastSale.get(id))} ETH` : "—"}
               </Td>
@@ -1159,7 +1161,7 @@ function ItemList({
                     {l ? "Manage" : "List"}
                   </ButtonLink>
                 ) : l ? (
-                  <Button size="sm" variant="primary" onClick={() => onBuy(l)} aria-label={`Buy ${col.name} #${id} for ${eth(l.price)} ETH`}>
+                  <Button size="sm" variant="primary" onClick={() => onBuy(l)} aria-label={`Buy ${col.name} #${id} for ${ethExact(l.price)} ETH`}>
                     Buy now
                   </Button>
                 ) : null}

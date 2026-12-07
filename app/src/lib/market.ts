@@ -67,6 +67,12 @@ export interface Collection {
   reserveMinted: bigint;
 }
 
+/** Supply the public mint sells: maxSupply minus the free team reserve. */
+export const publicSupply = (c: Collection) => (c.maxSupply > c.reserve ? c.maxSupply - c.reserve : 0n);
+
+/** Tokens the public mint has sold (team reserve mints left out). */
+export const publicMinted = (c: Collection) => (c.totalMinted > c.reserveMinted ? c.totalMinted - c.reserveMinted : 0n);
+
 /** Tokens the public can still mint: the unminted reserve is never sold. */
 export const publicLeft = (c: Collection) => {
   const left = c.maxSupply - c.totalMinted - (c.reserve - c.reserveMinted);

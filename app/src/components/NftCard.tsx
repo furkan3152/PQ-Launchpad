@@ -5,7 +5,7 @@ import { RankChip } from "./Badge";
 import { Skeleton } from "./Feedback";
 import { Icon, Seal } from "./Icon";
 import { riseStyle } from "./motion";
-import { CollectionImg, TokenImg, eth, itemLink } from "./core";
+import { CollectionImg, TokenImg, eth, ethExact, itemLink } from "./core";
 
 export interface NftCardProps {
   col: Collection;
@@ -41,7 +41,7 @@ export function NftCard({ col, tokenId, price, lastSale, rank, href, action, onB
   const quick =
     action ??
     (onBuy && price ? (
-      <button type="button" onClick={onBuy} disabled={buyDisabled} aria-label={`Buy ${name} for ${eth(price)} ETH`}>
+      <button type="button" onClick={onBuy} disabled={buyDisabled} aria-label={`Buy ${name} for ${ethExact(price)} ETH`}>
         Buy now
       </button>
     ) : null);
@@ -73,7 +73,7 @@ export function NftCard({ col, tokenId, price, lastSale, rank, href, action, onB
               <div className="pr na">Not listed</div>
             ) : (
               <div className="pr">
-                {eth(price)}
+                {ethExact(price)}
                 <small>ETH</small>
               </div>
             ))}
