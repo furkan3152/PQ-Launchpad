@@ -27,6 +27,9 @@ import { finishReveal, mint } from "../lib/session";
 import { isNotCollection } from "../lib/gate";
 import { addPendingReveal, clearPendingReveal } from "../lib/pendingReveal";
 import { useDocTitle } from "../lib/title";
+import { fmtUtc } from "../lib/stages";
+import { Countdown, MintStages, NextStageCompact, useGenesisStages, useStageNow } from "../components/MintStages";
+import type { GenesisStages } from "../lib/chain";
 import { parseEthInput, priceRangeCheck } from "../lib/ethText";
 import {
   WalletCapNote,
@@ -235,7 +238,10 @@ export function CollectionPage({ address, tab }: { address: Address; tab: "items
 function CollectionView({ data, tab }: { data: PageData; tab: "items" | "activity" }) {
   const { col, schema, acts, listings, owners } = data;
   useDocTitle(col.name);
-  const state = mintState(col);
+  const stages = useGenesisStages();
+  // Ticks over at each stage start (not every second), so the mint opens without a reload.
+  const now = useStageNow(col, stages);
+  const state = mintState(col, BigInt(now));
   const showMint = state === "live" || state === "soon";
   const stats = statsFor(col.address, acts, listings);
   const minted = Number(col.totalMinted);
@@ -244,21 +250,27 @@ function CollectionView({ data, tab }: { data: PageData; tab: "items" | "activit
 
   return (
     <div className="cp">
-      <Banner col={col} />
+      <Banner col={col} state={state} />
       <div className="page">
         <section className={`cp-head ${showMint ? "with-mint" : ""}`}>
           <div className="cp-left">
             <Identity col={col} state={state} />
-            {state === "live" && (
+            {(state === "live" || state === "soon") && (
               <div className="cp-mint-inline px-frame show-m">
                 <div className="grow">
                   <div className="cp-mintbar-p">{ethExact(col.price)} ETH</div>
                   <div className="hint">
-                    {fmtInt(publicMinted(col))} / {fmtInt(publicSupply(col))} minted · {mintedPct(publicMinted(col), publicSupply(col))}
+                    {state === "soon" ? (
+                      <NextStageCompact col={col} stages={stages} />
+                    ) : (
+                      <>
+                        {fmtInt(publicMinted(col))} / {fmtInt(publicSupply(col))} minted · {mintedPct(publicMinted(col), publicSupply(col))}
+                      </>
+                    )}
                   </div>
                 </div>
                 <Button variant="primary" onClick={() => setSheet(true)}>
-                  Mint
+                  {state === "soon" ? "Schedule" : "Mint"}
                 </Button>
               </div>
             )}
@@ -280,7 +292,7 @@ function CollectionView({ data, tab }: { data: PageData; tab: "items" | "activit
             </div>
             <ReserveNote col={col} />
           </div>
-          {showMint && <MintBox col={col} state={state} />}
+          {showMint && <MintBox col={col} state={state} stages={stages} />}
         </section>
       </div>
 
@@ -294,7 +306,7 @@ function CollectionView({ data, tab }: { data: PageData; tab: "items" | "activit
           </div>
         </>
       )}
-      {showMint && <MintMobile col={col} state={state} sheet={sheet} setSheet={setSheet} />}
+      {showMint && <MintMobile col={col} state={state} stages={stages} sheet={sheet} setSheet={setSheet} />}
     </div>
   );
 }
@@ -321,11 +333,10 @@ const trimEth = (n: number) => ethN(n);
  * Official: the Genesis crew art. Partners: one row of real minted tokens standing
  * on the ice shelf. Nothing minted yet: the night sky with a plaque and a sleeping Qelvin.
  */
-function Banner({ col }: { col: Collection }) {
+function Banner({ col, state }: { col: Collection; state: ReturnType<typeof mintState> }) {
   const [ref, visible] = useInView<HTMLDivElement>();
   const reduce = useReducedMotion();
   const minted = Number(col.totalMinted);
-  const state = mintState(col);
   const shown = Math.min(minted, 7);
   const ids = Array.from({ length: shown }, (_, i) => BigInt(i + 1));
   return (
@@ -447,10 +458,10 @@ function useMintInfo(col: Collection) {
   return info;
 }
 
-const when = (t: bigint) =>
-  new Date(Number(t) * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+/** "Dec 8, 13:30 UTC": the same text for every visitor's time zone. */
+const when = (t: bigint) => fmtUtc(Number(t));
 
-function MintBody({ col, state, onDone }: { col: Collection; state: "live" | "soon"; onDone?: () => void }) {
+function MintBody({ col, state, stages, onDone }: { col: Collection; state: "live" | "soon"; stages: GenesisStages | undefined; onDone?: () => void }) {
   const { chain, session, run, connectWallet, busy } = useApp();
   const info = useMintInfo(col);
   const [qty, setQty] = useState(1);
@@ -504,9 +515,10 @@ function MintBody({ col, state, onDone }: { col: Collection; state: "live" | "so
       <div className="cp-mint-top">
         <StatusPill state={state} />
         <span className="faint">
-          {state === "soon" ? `Opens ${when(col.startTime)}` : col.endTime !== 0n ? `Public mint · closes ${when(col.endTime)}` : "Public mint"}
+          {state === "soon" ? "Mint schedule" : col.endTime !== 0n ? `Public mint · closes ${when(col.endTime)}` : "Public mint"}
         </span>
       </div>
+      {state === "soon" && <MintStages col={col} stages={stages} />}
       <div className="cp-mint-price">
         <b>{ethExact(col.price)}</b>
         <span>ETH each</span>
@@ -574,6 +586,13 @@ function MintBody({ col, state, onDone }: { col: Collection; state: "live" | "so
           </div>
         </div>
       )}
+      {state === "soon" && (
+        <div className="cp-mint-act">
+          <Button variant="primary" size="lg" className="grow" disabled disabledReason="The public mint has not opened yet">
+            Mint opens in <Countdown to={Number(col.startTime)} />
+          </Button>
+        </div>
+      )}
       {state === "live" && !minted && chain && session && info?.mine != null && walletLeft <= 0n && left > 0n ? (
         <WalletCapNote max={col.maxPerWallet} />
       ) : state === "live" && !minted && (
@@ -629,12 +648,12 @@ function StepperQty({ value, max, onChange, disabled }: { value: number; max: nu
   );
 }
 
-function MintBox({ col, state }: { col: Collection; state: "live" | "soon" }) {
+function MintBox({ col, state, stages }: { col: Collection; state: "live" | "soon"; stages: GenesisStages | undefined }) {
   return (
     <aside className={`cp-mint panel rise ${col.official ? "is-official" : ""}`} style={{ ["--i" as string]: 2 }} aria-label="Mint">
       {/* upcoming drops: the sleeping Qelvin lives on the banner plaque instead */}
       {state === "live" && <Qelvin pose="idle" size={80} className="cp-mint-q" />}
-      <MintBody col={col} state={state} />
+      <MintBody col={col} state={state} stages={stages} />
     </aside>
   );
 }
@@ -643,7 +662,19 @@ function MintBox({ col, state }: { col: Collection; state: "live" | "soon" }) {
  * Phone mint: an inline row under the description, a sticky bar above the tab bar, and a sheet. Rendered outside .cp-head,
  * whose z-index would otherwise keep the fixed bar under the sticky toolbar.
  */
-function MintMobile({ col, state, sheet, setSheet }: { col: Collection; state: "live" | "soon"; sheet: boolean; setSheet: (v: boolean) => void }) {
+function MintMobile({
+  col,
+  state,
+  stages,
+  sheet,
+  setSheet,
+}: {
+  col: Collection;
+  state: "live" | "soon";
+  stages: GenesisStages | undefined;
+  sheet: boolean;
+  setSheet: (v: boolean) => void;
+}) {
   // While the tabs/toolbar bar scrolls through the bottom of the screen, the mint bar steps
   // aside, so the bottom never stacks three layers (toolbar, mint bar, tab bar).
   const [crowded, setCrowded] = useState(false);
@@ -666,23 +697,27 @@ function MintMobile({ col, state, sheet, setSheet }: { col: Collection; state: "
   }, []);
   return (
     <>
-      {state === "live" && (
-        <div className={`cp-mintbar show-m ${crowded ? "away" : ""}`} aria-hidden={crowded || undefined}>
-          <Qelvin pose="idle" size={40} />
-          <div className="grow">
-            <div className="cp-mintbar-p">{ethExact(col.price)} ETH</div>
-            <div className="hint">
-              {fmtInt(publicMinted(col))} / {fmtInt(publicSupply(col))} minted
-            </div>
+      <div className={`cp-mintbar show-m ${crowded ? "away" : ""}`} aria-hidden={crowded || undefined}>
+        <Qelvin pose={state === "live" ? "idle" : "sleep"} size={40} />
+        <div className="grow">
+          <div className="cp-mintbar-p">{ethExact(col.price)} ETH</div>
+          <div className="hint">
+            {state === "soon" ? (
+              <NextStageCompact col={col} stages={stages} />
+            ) : (
+              <>
+                {fmtInt(publicMinted(col))} / {fmtInt(publicSupply(col))} minted
+              </>
+            )}
           </div>
-          <Button variant="primary" onClick={() => setSheet(true)}>
-            Mint
-          </Button>
         </div>
-      )}
+        <Button variant="primary" onClick={() => setSheet(true)}>
+          {state === "soon" ? "Schedule" : "Mint"}
+        </Button>
+      </div>
       <Sheet open={sheet} onClose={() => setSheet(false)} title={`Mint ${col.name}`}>
         <div className="cp-mint sheet-body">
-          <MintBody col={col} state={state} onDone={() => setSheet(false)} />
+          <MintBody col={col} state={state} stages={stages} onDone={() => setSheet(false)} />
         </div>
       </Sheet>
     </>

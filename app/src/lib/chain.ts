@@ -36,6 +36,27 @@ export interface Deployment {
   vault: Address;
   factory: Address;
   deployBlock: number;
+  /**
+   * Published Genesis mint schedule (optional). Only the team stage time lives here: the
+   * public stage always starts at the collection's on-chain startTime.
+   */
+  genesisStages?: GenesisStages;
+}
+
+/** Published Genesis mint schedule from the deployment file (see lib/stages.ts). */
+export interface GenesisStages {
+  /** Unix seconds when the team stage starts (published, not enforced on chain). */
+  teamAt: number;
+}
+
+/** Validates the optional "genesisStages" field of a deployment file; undefined when absent or malformed. */
+export function parseGenesisStages(v: unknown): GenesisStages | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const teamAt = (v as { teamAt?: unknown }).teamAt;
+  // Unix seconds, after 2020 and before 2100: catches milliseconds and typos.
+  if (typeof teamAt !== "number" || !Number.isFinite(teamAt) || !Number.isInteger(teamAt)) return undefined;
+  if (teamAt < 1_577_836_800 || teamAt > 4_102_444_800) return undefined;
+  return { teamAt };
 }
 
 /** Read-only view of a deployment; enough to browse without a wallet. */
@@ -148,9 +169,13 @@ async function loadDeployment(chainId: number): Promise<Deployment> {
     throw new Error(`Qwaddle runs on ${appChainName()}. Switch your wallet to it to continue.`);
   }
   if (!res.ok) throw new Error(`Could not load Qwaddle's network settings (HTTP ${res.status}). Check your connection and try again.`);
-  const deployment = (await res.json()) as Deployment;
-  if (deployment.chainId !== chainId) throw new Error("Deployment file does not match the chain");
-  return deployment;
+  const raw = (await res.json()) as Deployment & { genesisStages?: unknown };
+  if (raw.chainId !== chainId) throw new Error("Deployment file does not match the chain");
+  // A malformed schedule is dropped (no team stage shown) rather than breaking the app.
+  const genesisStages = parseGenesisStages(raw.genesisStages);
+  const { genesisStages: _drop, ...rest } = raw;
+  void _drop;
+  return genesisStages ? { ...rest, genesisStages } : rest;
 }
 
 /** Public RPC reader for the default chain (VITE_CHAIN_ID / VITE_RPC_URL). */

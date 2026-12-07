@@ -949,3 +949,76 @@ a.cname:hover { color: var(--ice); }
 .cp-mint .cap-note, .cap-note.compact { grid-template-columns: 40px minmax(0, 1fr); }
 .cp-mint .cap-note .btn, .cap-note.compact .btn { grid-column: 2; justify-self: start; }
 @media (max-width: 480px) { .cap-note { grid-template-columns: 40px minmax(0, 1fr); } .cap-note .btn { grid-column: 2; justify-self: start; } }
+
+/* ================================================================ mint stages (MintStages.tsx) */
+/* OpenSea-style schedule: a framed DD:HH:MM:SS countdown and one framed row per stage. */
+.ms { container-type: inline-size; display: flex; flex-direction: column; gap: 14px; margin: 4px 0 2px; min-width: 0; }
+.ms-big { display: flex; flex-direction: column; gap: 10px; }
+.ms-big-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-2); flex-wrap: wrap; }
+.ms-big-label { font-family: var(--font-pixel); font-size: var(--fs-11); letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-2); }
+.ms-big-date { font-size: var(--fs-13); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.ms-big-digits { display: flex; align-items: stretch; }
+.ms-cell-wrap { display: flex; align-items: stretch; flex: 1 1 0; min-width: 0; }
+.ms-colon { display: flex; align-items: center; padding: 0 6px 18px; font-family: var(--font-pixel); font-size: var(--fs-20); color: var(--text-3); }
+.ms-cell {
+  --fr: var(--frame-2);
+  --eh: 4px;
+  --hl: rgba(108, 180, 236, 0.10);
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 4px 8px;
+  background: var(--night-1);
+}
+.ms-cell b {
+  font-family: var(--font-pixel);
+  font-weight: 400;
+  font-size: 32px;
+  line-height: 1;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.ms-cell small { font-family: var(--font-pixel); font-size: var(--fs-10); letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-3); }
+
+.ms-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.ms-row {
+  --fr: var(--frame-1);
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 10px 12px;
+  background: var(--night-1);
+}
+.ms-row.is-active { --fr: var(--frame-3); background: var(--night-3); }
+.ms-row.is-active.is-live { --fr: var(--aurora-edge); background: #071a1c; }
+.ms-dot { width: 8px; height: 8px; background: var(--frame-2); }
+.ms-row.is-active .ms-dot { background: var(--qelvin); }
+.ms-row.is-live .ms-dot { background: var(--aurora); animation: blink-px 1.2s steps(1, end) infinite; }
+.ms-row.is-ended .ms-dot, .ms-row.is-soldout .ms-dot { background: var(--text-3); }
+.ms-name { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ms-title { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
+.ms-title > b { font-family: var(--font-brand); font-size: var(--fs-16); font-weight: 600; color: var(--text); }
+.ms-sub { font-size: var(--fs-12); color: var(--text-2); }
+.ms-right { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; text-align: right; }
+.ms-when { font-size: var(--fs-13); color: var(--text-2); white-space: nowrap; }
+.ms-when b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ms-date { font-size: var(--fs-12); color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ms-row.is-ended .ms-title > b, .ms-row.is-ended .ms-when b { color: var(--text-2); }
+.ms-inline { font-variant-numeric: tabular-nums; }
+.ms-compact { white-space: nowrap; }
+.ms-compact b { color: var(--text); font-weight: 600; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ms-row.is-live .ms-dot { animation: none; }
+}
+/* narrow boxes (collection mint box, phones): smaller digits, the time drops under the stage name */
+@container (max-width: 400px) {
+  .ms-cell b { font-size: 24px; }
+  .ms-colon { padding: 0 3px 16px; font-size: var(--fs-16); }
+  .ms-row { grid-template-columns: 8px minmax(0, 1fr); }
+  .ms-right { grid-column: 2; align-items: flex-start; text-align: left; flex-direction: row; flex-wrap: wrap; gap: 2px 10px; }
+}

@@ -13,6 +13,8 @@ import { mint } from "../lib/session";
 import { hasKeyFile } from "../lib/keystore";
 import { MILESTONE_TITLES, launchMilestones } from "../lib/milestones";
 import { go } from "../router";
+import { noteChainTime } from "../lib/stages";
+import { Countdown, MintStages, NextStageCompact, useGenesisStages, useStageNow, useTick } from "../components/MintStages";
 import {
   Badge,
   Button,
@@ -125,6 +127,10 @@ export function Home({ query }: { query: string }) {
   const { data, error, retry } = useLoad(() => (reader ? loadHome(reader) : null), [reader, version, pulse, fresh], { maxRetries: 2 });
   const genesis = useMemo(() => data?.cols.find((c) => c.official && c.sealed) ?? data?.cols.find((c) => c.official), [data]);
   const livePulse = useMintPulse(genesis);
+  // A block timestamp from the load: corrects countdowns on a device with a wrong clock.
+  useEffect(() => {
+    if (data) noteChainTime(data.now);
+  }, [data]);
   useEffect(() => {
     if (livePulse) setPulse(livePulse);
   }, [livePulse]);
@@ -211,7 +217,10 @@ function HeroSkeleton() {
   );
 }
 
-function HeroBadge({ col, now }: { col: Collection; now: number }) {
+function HeroBadge({ col, now: stageNow }: { col: Collection; now: number }) {
+  // The page only re-renders at stage starts; the "Opens in 5h" text needs a live clock.
+  const ticking = useTick(mintState(col, BigInt(stageNow)) === "soon");
+  const now = Math.max(stageNow, ticking);
   const s = mintState(col, BigInt(now));
   if (s === "live") return <Badge tone="live">Minting now</Badge>;
   if (s === "soon") return <Badge tone="soon">Opens {startsIn(col.startTime, now)}</Badge>;
@@ -226,7 +235,10 @@ function Hero({ col, data }: { col: Collection; data: HomeData }) {
   const [boxRef, boxVisible] = useInView<HTMLDivElement>();
   const [sheet, setSheet] = useState(false);
   const row = data.rows.find((r) => r.col.address === col.address);
-  const state = mintState(col, BigInt(data.now));
+  const stages = useGenesisStages();
+  // Ticks over at each stage start (not every second), so the mint opens without a reload.
+  const now = useStageNow(col, stages);
+  const state = mintState(col, BigInt(now));
   const recent = recentMints(data.acts, col.address, 4);
   const [party, setParty] = useState<{ key: number; n: number; first: bigint | null } | null>(null);
   useEffect(() => {
@@ -245,7 +257,7 @@ function Hero({ col, data }: { col: Collection; data: HomeData }) {
         <div className="hm-hero-shade" aria-hidden />
         <IcePeek paused={!heroVisible} />
         <div className="hm-hero-status">
-          <HeroBadge col={col} now={data.now} />
+          <HeroBadge col={col} now={now} />
         </div>
         <div className="hm-hero-content">
           <Kicker tone="gold">Official collection</Kicker>
@@ -278,9 +290,10 @@ function Hero({ col, data }: { col: Collection; data: HomeData }) {
                   <Stat label="Minted" value={<Ticker value={Number(publicMinted(col))} />} unit={`/ ${fmtInt(publicSupply(col))}`} />
                   <Stat label="Per wallet" value={fmtInt(col.maxPerWallet)} />
                 </div>
+                {state === "soon" && <MintStages col={col} stages={stages} />}
                 <div className="hm-mint-prog">
                   <div className="row between">
-                    <span>{state === "live" ? (col.endTime ? `Public mint · closes ${new Date(Number(col.endTime) * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : "Public mint") : state === "soon" ? `Opens ${new Date(Number(col.startTime) * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : "Setting up"}</span>
+                    <span>{state === "live" ? (col.endTime ? `Public mint · closes ${new Date(Number(col.endTime) * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : "Public mint") : state === "soon" ? "Public mint" : "Setting up"}</span>
                     <span>
                       <b className="num">{mintedPct(publicMinted(col), publicSupply(col))}</b> minted
                     </span>
@@ -298,17 +311,23 @@ function Hero({ col, data }: { col: Collection; data: HomeData }) {
         {recent.length > 0 && <JustMinted col={col} ids={recent} />}
       </article>
 
-      {state === "live" && (
+      {(state === "live" || state === "soon") && (
         <>
           <div className={`hm-mbar px-frame ${boxVisible ? "" : "on"}`} aria-hidden={boxVisible}>
             <div className="grow">
               <div className="hm-mbar-price">{priceText(col.price)}</div>
               <div className="hm-mbar-sub">
-                {fmtInt(publicMinted(col))} / {fmtInt(publicSupply(col))} minted
+                {state === "soon" ? (
+                  <NextStageCompact col={col} stages={stages} />
+                ) : (
+                  <>
+                    {fmtInt(publicMinted(col))} / {fmtInt(publicSupply(col))} minted
+                  </>
+                )}
               </div>
             </div>
             <Button variant="primary" tabIndex={boxVisible ? -1 : 0} onClick={() => setSheet(true)}>
-              Mint
+              {state === "soon" ? "Schedule" : "Mint"}
             </Button>
           </div>
           <Sheet open={sheet} onClose={() => setSheet(false)} title={`Mint ${col.name}`}>
@@ -318,6 +337,7 @@ function Hero({ col, data }: { col: Collection; data: HomeData }) {
                 <Stat label="Minted" value={`${fmtInt(publicMinted(col))} / ${fmtInt(publicSupply(col))}`} size="sm" />
               </div>
               <Progress value={Number(publicMinted(col))} max={Number(publicSupply(col))} label={`${col.name} minted`} variant="thin" />
+              {state === "soon" && <MintStages col={col} stages={stages} />}
               <MintControls col={col} state={state} onDone={() => setSheet(false)} onMinted={onMinted} />
               <p className="hint">Minted straight into your vault.</p>
             </div>
@@ -373,8 +393,14 @@ function MintControls({
   let action: ReactNode;
   if (!live) {
     action = (
-      <Button variant="primary" size="lg" className="grow" disabled disabledReason={state === "soon" ? "The mint has not opened yet" : "The mint is not open"}>
-        {state === "soon" ? "Not open yet" : "Not available"}
+      <Button variant="primary" size="lg" className="grow" disabled disabledReason={state === "soon" ? "The public mint has not opened yet" : "The mint is not open"}>
+        {state === "soon" ? (
+          <>
+            Mint opens in <Countdown to={Number(col.startTime)} />
+          </>
+        ) : (
+          "Not available"
+        )}
       </Button>
     );
   } else if (!chain) {
