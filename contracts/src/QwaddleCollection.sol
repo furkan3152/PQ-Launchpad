@@ -58,6 +58,10 @@ import {QwaddleRenderer} from "./QwaddleRenderer.sol";
  * Setup rights before seal() follow the creator account's current cosigner, so an
  * LMS-signed cosigner change also takes them away from a lost or compromised wallet.
  *
+ * Burning: only the vault can burn, and only a token it holds, when the account that owns
+ * it burns it for a launch credit (QwaddleVault OP_BURN_NFT). maxSupply counts every id ever
+ * minted, so a burned id is never minted again.
+ *
  * Tokens enter the vault only by minting or through QwaddleVault.depositNFT; a plain
  * transfer to the vault reverts, because the vault could not credit it to any account.
  */
@@ -163,6 +167,7 @@ contract QwaddleCollection is ERC721 {
     error BadTraits();
     error NotRevealed();
     error NoDirectDeposit();
+    error NotVault();
 
     constructor(IQwaddleVault vault_, QwaddleRenderer renderer_, address creator_, Config memory c)
         ERC721(c.name, c.symbol)
@@ -239,6 +244,16 @@ contract QwaddleCollection is ERC721 {
         }
         sealed_ = true;
         emit TraitsSealed(n);
+    }
+
+    // ------------------------------------------------------------------ burn
+
+    /// @notice Burns a token the vault holds. Only the vault calls it, for a launch credit
+    ///         (QwaddleVault OP_BURN_NFT). The id is never minted again (totalMinted only
+    ///         grows), and traitsOf / tokenURI / imageOf of a burned id revert as nonexistent.
+    function burn(uint256 tokenId) external {
+        if (msg.sender != address(vault)) revert NotVault();
+        _burn(tokenId);
     }
 
     // ------------------------------------------------------------------ mint
@@ -487,8 +502,10 @@ contract QwaddleCollection is ERC721 {
         // anything else would leave the token owned by the vault and credited to no one.
         if (to == address(vault) && auth != address(0) && auth != address(vault)) revert NoDirectDeposit();
         from = super._update(to, tokenId, auth);
-        if (from == address(vault) && to != address(vault)) everLeft[tokenId] = true;
-        // Every transfer (not a mint, which reveals on its own) settles pending batches.
+        // A burn (to 0) does not count as leaving the vault: the token never reached a
+        // classical address.
+        if (from == address(vault) && to != address(vault) && to != address(0)) everLeft[tokenId] = true;
+        // Every transfer or burn (not a mint, which reveals on its own) settles pending batches.
         if (from != address(0) && onchainTraits) _reveal(type(uint256).max, _l2Block(), false);
     }
 }

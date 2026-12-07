@@ -48,7 +48,21 @@ import {IQwaddleCollection} from "./interfaces/IQwaddleCollection.sol";
  * A collection's payout wallet is the wallet that created it (collection.creator()) until
  * the creator account's current cosigner sets another with setCollectionPayout.
  *
- * There is no owner, no upgrade path, no pause and no rescue function.
+ * Burn-to-launch: an account burns launch-pass NFTs (the Genesis collection) with the
+ * LMS-signed OP_BURN_NFT and earns one launch credit per burn. Launching a collection costs
+ * launchBurnCost credits (QwaddleFactory.createCollection calls useLaunchCredits; the
+ * factory admin is exempt). A launch spends only credits the LMS key armed for it with
+ * OP_ARM_LAUNCH, so the cosigner wallet alone cannot spend them; the launch returns any
+ * armed credits it did not need, and a cosigner proposal or a recovery start disarms them.
+ * Burning is final: the token is destroyed, not held. Credits are
+ * not transferable and are not money. The factory admin can set the launch pass (an
+ * official collection, or 0 to turn burning off) and the cost (0..MAX_LAUNCH_BURN_COST);
+ * it cannot burn, move or touch anyone's tokens or credits. Both settings take effect at
+ * once, with no delay: credits already earned are kept, but a later launch pays the cost
+ * in force when it runs.
+ *
+ * There is no owner, no upgrade path, no pause and no rescue function. The factory admin's
+ * only rights here are the two burn-to-launch settings above.
  */
 contract QwaddleVault is ReentrancyGuard {
     // ---------------------------------------------------------------- constants
@@ -77,6 +91,10 @@ contract QwaddleVault is ReentrancyGuard {
     uint8 public constant OP_CANCEL_RECOVERY = 9;
     uint8 public constant OP_START_RECOVERY = 10;
     uint8 public constant OP_ROTATE_RECOVERY = 11;
+    uint8 public constant OP_BURN_NFT = 12;
+    uint8 public constant OP_ARM_LAUNCH = 13;
+    /// Upper bound of launchBurnCost.
+    uint256 public constant MAX_LAUNCH_BURN_COST = 100;
 
     // --------------------------------------------------------------- immutables
 
@@ -152,6 +170,14 @@ contract QwaddleVault is ReentrancyGuard {
     /// Payout wallet set with setCollectionPayout (0 = collection.creator()).
     mapping(address => address) private _payout;
 
+    /// Burn-to-launch (see the contract notes). The only collection OP_BURN_NFT accepts
+    /// (0 = burning is off), the credits a launch costs, and each account's credits.
+    address public launchPass;
+    uint256 public launchBurnCost = 10;
+    mapping(uint256 => uint256) public launchCredits;
+    /// Credits set aside for the next launch with OP_ARM_LAUNCH; the only credits a launch spends.
+    mapping(uint256 => uint256) public launchArmed;
+
     // ------------------------------------------------------------------- events
 
     event AccountOpened(uint256 indexed accountId, address indexed cosigner, bytes16 mainKeyId, bytes16 recoveryKeyId);
@@ -184,6 +210,16 @@ contract QwaddleVault is ReentrancyGuard {
     event RecoveryStarted(uint256 indexed accountId, address newCosigner, bytes16 newKeyId, uint64 readyAt);
     event RecoveryCancelled(uint256 indexed accountId);
     event RecoveryFinalized(uint256 indexed accountId, uint32 keyEpoch);
+    /// A launch-pass token was burned from `accountId`; `credits` is its new credit count.
+    event LaunchCreditEarned(
+        uint256 indexed accountId, address indexed collection, uint256 indexed tokenId, uint256 credits
+    );
+    /// The LMS key set `accountId`'s armed credits to `armed` (0 = disarmed).
+    event LaunchArmed(uint256 indexed accountId, uint256 armed);
+    /// A launch by `accountId` spent `cost` credits; `credits` are left (unarmed).
+    event LaunchCreditsUsed(uint256 indexed accountId, uint256 cost, uint256 credits);
+    event LaunchPassSet(address indexed collection);
+    event LaunchBurnCostChanged(uint256 cost);
 
     uint8 private constant CREDIT_SALE = 1;
     /// A market fee or royalty whose payout failed, credited to the seller (see buy).
@@ -217,6 +253,10 @@ contract QwaddleVault is ReentrancyGuard {
     error OutOfGas();
     error OnlyVault();
     error NotRevealed();
+    error NotAdmin();
+    error NotLaunchPass();
+    error NotEnoughCredits();
+    error NotFactory();
 
     // -------------------------------------------------------------- constructor
 
@@ -543,6 +583,11 @@ contract QwaddleVault is ReentrancyGuard {
         } else if (opType == OP_ROTATE_RECOVERY) {
             (bytes memory newPub, bytes memory pop) = abi.decode(opData, (bytes, bytes));
             _rotateRecovery(accountId, a, newPub, pop);
+        } else if (opType == OP_BURN_NFT) {
+            (address collection, uint256 tokenId) = abi.decode(opData, (address, uint256));
+            _burnForCredit(accountId, collection, tokenId);
+        } else if (opType == OP_ARM_LAUNCH) {
+            _arm(accountId, abi.decode(opData, (uint256)));
         } else {
             revert UnknownOp();
         }
@@ -560,6 +605,39 @@ contract QwaddleVault is ReentrancyGuard {
         if (to == address(0) || to == address(this)) revert ZeroAddress();
         _payout[collection] = to;
         emit CollectionPayoutChanged(collection, to);
+    }
+
+    // ---------------------------------------------------------- burn-to-launch
+
+    /// @notice Factory admin: the collection OP_BURN_NFT accepts. Must be official (created
+    ///         by the admin for the house account); address(0) turns burning off.
+    function setLaunchPass(address collection) external {
+        if (msg.sender != factory.admin()) revert NotAdmin();
+        if (collection != address(0) && !factory.isOfficial(collection)) revert NotCollection();
+        launchPass = collection;
+        emit LaunchPassSet(collection);
+    }
+
+    /// @notice Factory admin: credits a launch costs, 0..MAX_LAUNCH_BURN_COST.
+    function setLaunchBurnCost(uint256 cost) external {
+        if (msg.sender != factory.admin()) revert NotAdmin();
+        if (cost > MAX_LAUNCH_BURN_COST) revert BadConfig();
+        launchBurnCost = cost;
+        emit LaunchBurnCostChanged(cost);
+    }
+
+    /// @notice Spends launchBurnCost of `accountId`'s armed credits (OP_ARM_LAUNCH) and
+    ///         returns the rest to its unarmed credits. Only the factory calls it, from
+    ///         createCollection, after checking the caller is the account's cosigner.
+    ///         Makes no external call.
+    function useLaunchCredits(uint256 accountId) external {
+        if (msg.sender != address(factory)) revert NotFactory();
+        uint256 cost = launchBurnCost;
+        uint256 armed = launchArmed[accountId];
+        if (armed < cost) revert NotEnoughCredits();
+        delete launchArmed[accountId];
+        uint256 left = launchCredits[accountId] += armed - cost;
+        emit LaunchCreditsUsed(accountId, cost, left);
     }
 
     /**
@@ -601,6 +679,7 @@ contract QwaddleVault is ReentrancyGuard {
         _checkPop(newMainPub, keyPopDigest(accountId, OP_START_RECOVERY, newMainPub), newMainPop);
         _claimKey(k);
         _spendRecoveryLeaf(accountId, newCosigner, newMainPub, deadline, recoverySig);
+        _arm(accountId, 0);
 
         uint64 readyAt = uint64(block.timestamp + RECOVERY_DELAY);
         _recoveries[accountId] = PendingRecovery({newCosigner: newCosigner, readyAt: readyAt, newMain: k});
@@ -732,6 +811,30 @@ contract QwaddleVault is ReentrancyGuard {
         emit Listed(listingId, accountId, collection, tokenId, price);
     }
 
+    /// OP_BURN_NFT body. Same reveal rule as listing: a token with hidden traits cannot be
+    /// burned, so nobody burns a token that would have turned out rare (or keeps one only
+    /// after seeing it). Effects first, then the burn, the only external call that changes state.
+    function _burnForCredit(uint256 accountId, address collection, uint256 tokenId) private {
+        if (collection == address(0) || collection != launchPass) revert NotLaunchPass();
+        _requireHolder(collection, tokenId, accountId);
+        _requireRevealed(collection, tokenId);
+        _closeListingOf(collection, tokenId);
+        _unassign(collection, tokenId, accountId);
+        uint256 credits = ++launchCredits[accountId];
+        emit LaunchCreditEarned(accountId, collection, tokenId, credits);
+        IQwaddleCollection(collection).burn(tokenId);
+    }
+
+    /// OP_ARM_LAUNCH body: sets the armed credits to `n`, moving credits between the two
+    /// pools (n = 0 disarms). Also called with 0 by a cosigner proposal and a recovery start.
+    function _arm(uint256 accountId, uint256 n) private {
+        uint256 total = launchCredits[accountId] + launchArmed[accountId];
+        if (n > total) revert NotEnoughCredits();
+        launchArmed[accountId] = n;
+        launchCredits[accountId] = total - n;
+        emit LaunchArmed(accountId, n);
+    }
+
     function _rotate(uint256 accountId, Account storage a, bytes memory newPub, bytes memory pop) private {
         PublicKey memory k = _parseKey(newPub);
         _checkPop(newPub, keyPopDigest(accountId, OP_ROTATE_KEY, newPub), pop);
@@ -770,6 +873,8 @@ contract QwaddleVault is ReentrancyGuard {
     /// Proposing the current cosigner withdraws a pending proposal.
     function _proposeCosigner(uint256 accountId, Account storage a, address newCosigner) private {
         if (newCosigner == address(0)) revert ZeroAddress();
+        // The wallet being replaced may be the reason for the change: it loses armed credits.
+        _arm(accountId, 0);
         if (newCosigner == a.cosigner) {
             delete pendingCosigner[accountId];
         } else {

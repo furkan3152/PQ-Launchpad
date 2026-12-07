@@ -7,9 +7,11 @@
  * the editor: Details -> Traits -> Preview & launch.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { formatEther, parseEther } from "viem";
+import { encodeAbiParameters, formatEther, parseEther } from "viem";
 import { useApp, useGate } from "../state";
-import type { GateState } from "../lib/gate";
+import { readLaunchInfo, readLaunchPass, type GateState } from "../lib/gate";
+import { execute } from "../lib/session";
+import { OpType } from "../lib/digest";
 import { listCollections, mintState, type Collection } from "../lib/market";
 import {
   LIMITS,
@@ -57,6 +59,7 @@ import {
   Ticker,
   btnClass,
   colLink,
+  Link,
   fmtInt,
   mintedPct,
   riseStyle,
@@ -497,6 +500,8 @@ function StudioEditor({ gate }: { gate: GateState }) {
   const [confirmReset, setConfirmReset] = useState(false);
   const saveTimer = useRef<number>(0);
   const topRef = useRef<HTMLDivElement>(null);
+  const { reader, version } = useApp();
+  const pass = useLoad(() => (reader ? readLaunchPass(reader) : null), [reader, version]).data;
 
   useEffect(() => {
     window.clearTimeout(saveTimer.current);
@@ -528,6 +533,11 @@ function StudioEditor({ gate }: { gate: GateState }) {
           <p className="muted">
             Drafts are saved in this browser.
             {gate.isAdmin ? " Collections created from the admin wallet are marked Official." : ""}
+            {pass?.collection && pass.cost > 0
+              ? gate.isAdmin
+                ? " The admin launches without launch credits."
+                : ` Launching spends ${pass.cost} launch credits, earned by burning Genesis NFTs from your PQ vault. The admin can change this number at any time.`
+              : ""}
           </p>
         </div>
         <div className="actions">
@@ -1050,8 +1060,18 @@ function TraitsStep({ draft, setDraft, back, next }: { draft: Draft; setDraft: (
 // ------------------------------------------------------------------ launch
 
 function LaunchStep({ draft, setDraft, official, back }: { draft: Draft; setDraft: (d: Draft) => void; official: boolean; back: () => void }) {
-  const { chain, session, run, busy, connectWallet } = useApp();
+  const { chain, session, run, busy, connectWallet, reader, version } = useApp();
   const [seed, setSeed] = useState(1);
+  // Burn-to-launch: everyone but the admin spends `cost` launch credits of the PQ account.
+  const [retry, setRetry] = useState(0);
+  const loaded = useLoad(
+    () =>
+      reader && session
+        ? readLaunchInfo(reader, session.accountId).then(({ pass, credits: c }) => ({ pass, have: c.total, armed: c.armed }))
+        : null,
+    [reader, session?.accountId, version, retry],
+  );
+  const credits = loaded.data;
   const [progress, setProgress] = useState<{ label: string; done: number; total: number } | null>(null);
   const [launched, setLaunched] = useState<`0x${string}` | null>(null);
   const [running, setRunning] = useState(false);
@@ -1071,11 +1091,24 @@ function LaunchStep({ draft, setDraft, official, back }: { draft: Draft; setDraf
   const pal = palette(draft);
   const traitCount = draft.categories.reduce((s, c) => s + c.traits.length, 0);
   const txs = onchain ? 2 + draft.categories.length + Math.ceil(traitCount / 6) + 1 : 1;
+  const cost = credits?.pass?.cost ?? 0;
+  // A launch that already created its collection only resumes the upload: no credits needed.
+  const creditsShort = !official && !draft.collection && !!credits && cost > 0 && credits.have < cost;
+  // Until the credits load (or after a failed read), a creator's launch stays disabled.
+  const creditsUnknown = !official && !draft.collection && !!session && !credits;
+  // A launch spends only credits armed with the vault key (OP_ARM_LAUNCH): one extra signature.
+  const needsArm = !official && !draft.collection && !!credits && cost > 0 && credits.armed !== null && credits.armed < cost;
+  const genesisAddr = credits?.pass?.collection ?? null;
 
   const go = async () => {
     setRunning(true);
     await run("Launch collection", async (step) => {
       let d = draft;
+      if (needsArm) {
+        // Arm exactly the cost; the launch returns any armed credits it does not use.
+        const data = encodeAbiParameters([{ type: "uint256" }], [BigInt(cost)]);
+        await execute(chain!, session!.key, session!.accountId, OpType.ArmLaunch, data, (s) => step(`Arm launch credits: ${s}`));
+      }
       const address = await launch(
         chain!,
         d,
@@ -1180,9 +1213,40 @@ function LaunchStep({ draft, setDraft, official, back }: { draft: Draft; setDraf
                   { k: "Mint opens", v: when(f.start, "When sealed") },
                   { k: "Mint closes", v: when(f.end, "Never") },
                   ...(onchain ? [{ k: "Art", v: `${draft.categories.length} ${draft.categories.length === 1 ? "layer" : "layers"} · ${traitCount} ${traitCount === 1 ? "trait" : "traits"} · ${pal.length} ${pal.length === 1 ? "colour" : "colours"}` }] : []),
+                  ...(official
+                    ? [{ k: "Launch credits", v: "Exempt (admin)" }]
+                    : credits?.pass && cost > 0
+                      ? [{ k: "Launch credits", v: `${credits.have} / ${cost} (a launch spends ${cost})` }]
+                      : []),
+                  ...(needsArm ? [{ k: "Vault key", v: "1 signature to arm the credits" }] : []),
                   { k: "Transactions", v: onchain ? `about ${txs}` : "1", total: true },
                 ]}
               />
+
+              {loaded.error && !credits && (
+                <p className="hint err" role="alert">
+                  Could not load your launch credits ({loaded.error}).{" "}
+                  <Button size="sm" variant="ghost" icon="refresh" onClick={() => setRetry(retry + 1)}>
+                    Retry
+                  </Button>
+                </p>
+              )}
+              {!official && !draft.collection && credits?.pass && cost > 0 && (
+                <p className="small muted">The admin can change the number of credits a launch needs (0 to 100) at any time, without delay.</p>
+              )}
+
+              {creditsShort && credits && (
+                <Callout tone="danger" icon="alert">
+                  You need {cost} launch credits to launch; PQ #{session!.accountId.toString()} has {credits.have}. Burn {cost - credits.have} more Genesis{" "}
+                  {cost - credits.have === 1 ? "NFT" : "NFTs"} from your vault (open the item, then "Burn for a launch credit"). Each burn destroys the NFT for good and gives one credit.
+                  {genesisAddr && (
+                    <>
+                      {" "}
+                      <Link to={colLink(genesisAddr)}>Go to Genesis</Link>
+                    </>
+                  )}
+                </Callout>
+              )}
 
               {progress && (
                 <div className="st-progress">
@@ -1212,8 +1276,18 @@ function LaunchStep({ draft, setDraft, official, back }: { draft: Draft; setDraf
                   block
                   icon="sparkle"
                   loading={running}
-                  disabled={issues.length > 0 || (!!busy && !running)}
-                  disabledReason={issues.length ? "Fix the items above first" : undefined}
+                  disabled={issues.length > 0 || creditsShort || creditsUnknown || (!!busy && !running)}
+                  disabledReason={
+                    issues.length
+                      ? "Fix the items above first"
+                      : creditsShort
+                        ? `Needs ${cost} launch credits`
+                        : creditsUnknown
+                          ? loaded.error
+                            ? "Launch credits could not be loaded"
+                            : "Loading launch credits…"
+                          : undefined
+                  }
                   onClick={() => void go()}
                 >
                   {draft.collection ? "Resume launch" : "Launch collection"}

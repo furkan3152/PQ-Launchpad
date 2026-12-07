@@ -24,6 +24,12 @@ import {QwaddleRenderer} from "./QwaddleRenderer.sol";
  * for good; it cannot be undone. Apart from the timelocked protocolPayout, the admin
  * cannot touch funds, NFTs, listings, fees or any existing collection.
  *
+ * Burn-to-launch: apart from the admin, a creator launches only by spending
+ * QwaddleVault.launchBurnCost launch credits of the creator account, earned by burning
+ * launch-pass NFTs (Genesis) from that account. Credits, the launch pass and the cost live in
+ * the vault (one source of truth, and this contract stays under the size limit). The launch
+ * gate above still applies on top of it.
+ *
  * Official collections: a collection is marked official only when the admin creates it
  * for the house account (vault account 1). Creating it also needs msg.sender to be account
  * 1's cosigner (changed only with an LMS signature), and its revenue goes to that wallet
@@ -163,6 +169,9 @@ contract QwaddleFactory {
         if (!canLaunch(msg.sender)) revert LaunchesClosed();
         IQwaddleVault v = IQwaddleVault(vault);
         if (v.cosignerOf(c.creatorAccountId) != msg.sender) revert NotCreator();
+        // Burn-to-launch: everyone but the admin spends the creator account's launch credits
+        // (QwaddleVault.launchBurnCost of them; reverts when short).
+        if (msg.sender != admin) v.useLaunchCredits(c.creatorAccountId);
         if (c.royaltyBps > v.MAX_ROYALTY_BPS()) revert BadConfig();
         if (c.maxSupply == 0 || c.maxPerWallet == 0) revert BadConfig();
         if (c.endTime != 0 && c.endTime <= c.startTime) revert BadConfig();

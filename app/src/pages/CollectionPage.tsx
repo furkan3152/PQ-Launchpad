@@ -87,6 +87,9 @@ async function holders(r: Reader, col: Collection, acts: Activity[]): Promise<Ma
     } else if (a.kind === "sale" || a.kind === "transfer" || a.kind === "deposit") {
       own.set(a.tokenId, `a:${a.account}`);
       outside.delete(a.tokenId);
+    } else if (a.kind === "burn") {
+      own.delete(a.tokenId);
+      outside.delete(a.tokenId);
     } else if (a.kind === "unvault") {
       own.set(a.tokenId, `w:${lc(a.to)}`);
       outside.add(a.tokenId);
@@ -620,7 +623,7 @@ const EV_CHIPS: { id: EvKind; label: string }[] = [
 
 function ActivityPanel({ col, acts }: { col: Collection; acts: Activity[] }) {
   const [kinds, setKinds] = useState<Set<EvKind>>(new Set());
-  const shown = kinds.size ? acts.filter((a) => kinds.has((a.kind === "unvault" ? "transfer" : a.kind) as EvKind)) : acts;
+  const shown = kinds.size ? acts.filter((a) => kinds.has((a.kind === "unvault" || a.kind === "burn" ? "transfer" : a.kind) as EvKind)) : acts;
   const toggle = (k: EvKind) => {
     const s = new Set(kinds);
     if (s.has(k)) s.delete(k);
@@ -690,7 +693,11 @@ function useTraits(col: Collection, ids: bigint[]) {
 function Items({ data }: { data: PageData }) {
   const { col, schema, acts, listings, owners } = data;
   const { session, chain } = useApp();
-  const ids = useMemo(() => Array.from({ length: Number(col.totalMinted) }, (_, i) => BigInt(i + 1)), [col.totalMinted]);
+  // Burned items (launch credits) no longer exist: leave them out of the grid.
+  const ids = useMemo(() => {
+    const burned = new Set(acts.filter((a) => a.kind === "burn").map((a) => a.tokenId));
+    return Array.from({ length: Number(col.totalMinted) }, (_, i) => BigInt(i + 1)).filter((id) => !burned.has(id));
+  }, [col.totalMinted, acts]);
   const traits = useTraits(col, ids);
   const traitsDone = schema.length > 0 && traits.size >= ids.length;
 

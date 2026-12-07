@@ -4,9 +4,10 @@
  * - Revenue (Genesis mint proceeds, primary fee, market fee, royalties) is not kept in the
  *   vault: each share is sent straight to a payout wallet, and the contract logs one payout
  *   event per transfer (amount, kind, to). Totals here are sums of those events.
- * - The house vault account (PQ #1) earns nothing. It holds NFTs bought into it, minted into it
- *   or moved into it. Anyone can buy into any account, so a Sold event with buyerAccount == 1
- *   counts as a house floor buy only when the paying wallet (Sold.buyer) was account 1's
+ * - The house vault account (PQ #1) earns no protocol revenue. It holds NFTs bought into it,
+ *   minted into it or moved into it, and can sell like any account (its net proceeds go to its
+ *   vault balance; listed as sales). Anyone can buy into any account, so a Sold event with
+ *   buyerAccount == 1 counts as a house purchase only when the paying wallet (Sold.buyer) was account 1's
  *   cosigner at that moment or a protocol payout wallet; other purchases into PQ #1 are listed
  *   separately. Withdrawals are Withdrawn events.
  *
@@ -50,7 +51,15 @@ const factoryPayoutAbi = parseAbi([
   "event ProtocolPayoutChanged(address indexed from, address indexed to)",
   "event CollectionCreated(address indexed collection, uint256 indexed creatorAccountId, string name, string symbol)",
 ]);
-const vaultPayoutAbi = parseAbi(["function collectionPayout(address collection) view returns (address)"]);
+const vaultPayoutAbi = parseAbi([
+  "function collectionPayout(address collection) view returns (address)",
+  "event CollectionPayoutChanged(address indexed collection, address indexed payout)",
+]);
+const creatorAbi = parseAbi(["function creator() view returns (address)"]);
+
+/** QwaddleVault CREDIT_* reasons (private in the contract) used here. */
+const CREDIT_SALE = 1;
+const CREDIT_PAYOUT_FALLBACK = 5;
 
 /** QwaddleVault PAY_* constants. */
 export const PAY_MINT = 1;
@@ -81,6 +90,12 @@ export interface PayoutConfig {
   history: PayoutChange[];
   /** Official (Genesis) collections and the wallet their mint proceeds and royalties go to. */
   house: { collection: Address; name: string; payout: Address | null }[];
+  /**
+   * Every wallet that was ever a protocol payout or a house collection's payout wallet
+   * (lowercase). Payout events always go to the wallet in force at the time, so a payout to
+   * one of these is expected even after a change.
+   */
+  former: Set<string>;
 }
 
 export async function readPayoutConfig(r: Reader): Promise<PayoutConfig> {
@@ -93,14 +108,16 @@ export async function readPayoutConfig(r: Reader): Promise<PayoutConfig> {
     const missing =
       e instanceof BaseError && !!e.walk((x) => x instanceof ContractFunctionZeroDataError || x instanceof ContractFunctionRevertedError);
     if (!missing) throw e;
-    return { supported: false, address: null, pending: null, delay: null, history: [], house: [] };
+    return { supported: false, address: null, pending: null, delay: null, history: [], house: [], former: new Set() };
   }
-  const [pending, readyAt, delay, logs] = await Promise.all([
+  const [pending, readyAt, delay, logs, vlogs] = await Promise.all([
     r.publicClient.readContract({ ...f, functionName: "pendingProtocolPayout" }),
     r.publicClient.readContract({ ...f, functionName: "protocolPayoutReadyAt" }),
     r.publicClient.readContract({ ...f, functionName: "PAYOUT_DELAY" }).catch(() => null),
     factoryLogs(r),
+    vaultLogs(r),
   ]);
+  const former = new Set<string>([lc(address)]);
   const history: PayoutChange[] = [];
   const created: { collection: Address; name: string }[] = [];
   for (const l of parseEventLogs({ abi: factoryPayoutAbi, logs })) {
@@ -111,20 +128,35 @@ export async function readPayoutConfig(r: Reader): Promise<PayoutConfig> {
     const base = { block: l.blockNumber ?? 0n, tx: l.transactionHash ?? "" };
     if (l.eventName === "ProtocolPayoutProposed") history.push({ ...base, kind: "proposed", to: l.args.to, readyAt: Number(l.args.readyAt) });
     else if (l.eventName === "ProtocolPayoutCancelled") history.push({ ...base, kind: "cancelled", to: l.args.to });
-    else if (l.eventName === "ProtocolPayoutChanged") history.push({ ...base, kind: "changed", to: l.args.to });
+    else if (l.eventName === "ProtocolPayoutChanged") {
+      history.push({ ...base, kind: "changed", to: l.args.to });
+      former.add(lc(l.args.from));
+      former.add(lc(l.args.to));
+    }
   }
   const house = (
     await pool(created, 6, async (c) => {
       if (!(await isOfficial(r, c.collection).catch(() => false))) return null;
-      const payout = await r.publicClient
-        .readContract({ address: r.deployment.vault, abi: vaultPayoutAbi, functionName: "collectionPayout", args: [c.collection] })
-        .catch(() => null);
+      const [payout, creator] = await Promise.all([
+        r.publicClient
+          .readContract({ address: r.deployment.vault, abi: vaultPayoutAbi, functionName: "collectionPayout", args: [c.collection] })
+          .catch(() => null),
+        // The payout wallet before any setCollectionPayout.
+        r.publicClient.readContract({ address: c.collection, abi: creatorAbi, functionName: "creator" }).catch(() => null),
+      ]);
+      if (payout) former.add(lc(payout));
+      if (creator) former.add(lc(creator));
       return { ...c, payout };
     })
   ).filter((x): x is NonNullable<typeof x> => x !== null);
+  const houseSet = new Set(house.map((h) => lc(h.collection)));
+  for (const l of parseEventLogs({ abi: vaultPayoutAbi, eventName: "CollectionPayoutChanged", logs: vlogs })) {
+    if (houseSet.has(lc(l.args.collection))) former.add(lc(l.args.payout));
+  }
   return {
     supported: true,
     house,
+    former,
     address,
     pending: pending !== zeroAddress ? { address: pending, readyAt: Number(readyAt) } : null,
     delay: delay === null ? null : Number(delay),
@@ -156,6 +188,8 @@ export interface PayoutSummary {
   creators: { total: bigint; count: number };
   /** Payouts the recipient refused (the amount went to the creator payout or the seller instead). */
   failed: number;
+  /** Refused payouts, newest first. */
+  failures: Payout[];
 }
 
 function label(kind: number, name: string | undefined): string {
@@ -179,9 +213,21 @@ export async function readPayouts(r: Reader): Promise<PayoutSummary> {
   const rows: Payout[] = [];
   const creators = { total: 0n, count: 0 };
   let failed = 0;
+  const failures: Payout[] = [];
   for (const l of logs) {
     if (l.eventName === "PayoutFailed") {
       failed++;
+      const kind = Number(l.args.kind);
+      const fee = kind === PAY_PRIMARY_FEE || kind === PAY_MARKET_FEE;
+      failures.push({
+        block: l.blockNumber ?? 0n,
+        tx: l.transactionHash ?? "",
+        kind,
+        label: label(kind, fee ? undefined : names.get(lc(l.args.collection)) ?? "Collection"),
+        to: l.args.to,
+        amount: l.args.amount,
+        collection: l.args.collection,
+      });
       continue;
     }
     const kind = Number(l.args.kind);
@@ -221,6 +267,7 @@ export async function readPayouts(r: Reader): Promise<PayoutSummary> {
     total: rows.reduce((t, p) => t + p.amount, 0n),
     creators,
     failed,
+    failures: failures.reverse(),
   };
 }
 
@@ -233,7 +280,7 @@ export interface Withdrawal {
   amount: bigint;
 }
 
-export interface FloorBuy {
+export interface HousePurchase {
   block: bigint;
   tx: string;
   collection: Address;
@@ -244,17 +291,37 @@ export interface FloorBuy {
   buyer: Address;
 }
 
+/** A sale by PQ #1 (it lists and sells like any account). */
+export interface HouseSale {
+  block: bigint;
+  tx: string;
+  collection: Address;
+  tokenId: bigint;
+  price: bigint;
+  /** Account that bought it. */
+  buyerAccount: bigint;
+  /**
+   * What PQ #1's vault balance received (price minus market fee and royalty, plus any fee or
+   * royalty a payout wallet refused), from its Credited events; null if not found.
+   */
+  net: bigint | null;
+}
+
 export interface HouseAccount {
   cosigner: Address;
-  /** ETH held inside the vault for PQ #1 (normally 0: revenue is paid out, not credited). */
+  /** ETH held inside the vault for PQ #1 (no protocol revenue is credited here; its own sales are). */
   balance: bigint;
   withdrawals: Withdrawal[];
   /** Purchases into PQ #1 paid by its cosigner at the time or by a protocol payout wallet. */
-  floorBuys: FloorBuy[];
+  purchases: HousePurchase[];
   /** Purchases into PQ #1 paid by any other wallet (anyone can buy into any account). */
-  fromOthers: FloorBuy[];
-  /** Sum of floor-buy prices (house purchases only). */
+  fromOthers: HousePurchase[];
+  /** Sales by PQ #1, newest first. */
+  sales: HouseSale[];
+  /** Sum of house purchase prices (paid by the house only). */
   spent: bigint;
+  /** Sum of `net` over sales. */
+  salesNet: bigint;
   withdrawn: bigint;
   /** NFTs PQ #1 holds now, newest first. */
   held: { collection: Address; tokenId: bigint }[];
@@ -276,8 +343,28 @@ export async function readHouse(r: Reader): Promise<HouseAccount> {
   // One pass in log order: account 1's cosigner at each purchase, and withdrawals.
   const withdrawals: Withdrawal[] = [];
   const byHouse = new Set<string>();
+  // Net proceeds of PQ #1's sales: buy() emits Credited(seller, net, CREDIT_SALE) right before
+  // Sold, and Credited(seller, x, CREDIT_PAYOUT_FALLBACK) right after it for a refused fee or royalty.
+  const saleNet = new Map<string, bigint>();
+  let credit: { tx: string; amount: bigint } | null = null;
+  let lastSale: { tx: string; key: string } | null = null;
   let cosigner = "";
   for (const l of parseEventLogs({ abi: vaultAbi, logs })) {
+    const tx = l.transactionHash ?? "";
+    if (l.eventName === "Credited" && l.args.accountId === HOUSE_ACCOUNT) {
+      if (l.args.reason === CREDIT_SALE) credit = { tx, amount: l.args.amount };
+      else if (l.args.reason === CREDIT_PAYOUT_FALLBACK && lastSale && lastSale.tx === tx)
+        saleNet.set(lastSale.key, (saleNet.get(lastSale.key) ?? 0n) + l.args.amount);
+      continue;
+    }
+    if (l.eventName === "Sold") {
+      const key = `${tx}:${l.args.listingId}`;
+      if (credit && credit.tx === tx) {
+        saleNet.set(key, credit.amount);
+        lastSale = { tx, key };
+      } else lastSale = null;
+      credit = null;
+    }
     if (l.eventName === "AccountOpened" && l.args.accountId === HOUSE_ACCOUNT) cosigner = lc(l.args.cosigner);
     else if (l.eventName === "CosignerChanged" && l.args.accountId === HOUSE_ACCOUNT) cosigner = lc(l.args.cosigner);
     else if (l.eventName === "Sold" && l.args.buyerAccount === HOUSE_ACCOUNT) {
@@ -289,23 +376,32 @@ export async function readHouse(r: Reader): Promise<HouseAccount> {
   }
   withdrawals.reverse();
   // activity() is newest first; a "sale" row's account is the buyer account.
-  const floorBuys: FloorBuy[] = [];
-  const fromOthers: FloorBuy[] = [];
+  const purchases: HousePurchase[] = [];
+  const fromOthers: HousePurchase[] = [];
+  const sales: HouseSale[] = [];
   for (const a of acts) {
-    if (a.kind !== "sale" || a.account !== HOUSE_ACCOUNT || a.seller === HOUSE_ACCOUNT) continue;
+    if (a.kind !== "sale") continue;
+    if (a.seller === HOUSE_ACCOUNT) {
+      const net = saleNet.get(`${a.tx}:${a.listingId}`) ?? null;
+      sales.push({ block: a.block, tx: a.tx, collection: a.collection, tokenId: a.tokenId, price: a.price, buyerAccount: a.account, net });
+      continue;
+    }
+    if (a.account !== HOUSE_ACCOUNT) continue;
     const b = { block: a.block, tx: a.tx, collection: a.collection, tokenId: a.tokenId, price: a.price, seller: a.seller, buyer: a.buyer };
-    (byHouse.has(`${a.tx}:${a.listingId}`) ? floorBuys : fromOthers).push(b);
+    (byHouse.has(`${a.tx}:${a.listingId}`) ? purchases : fromOthers).push(b);
   }
   const items = held.map((h) => ({ collection: h.collection, tokenId: h.tokenId })).reverse();
-  const addrs = [...new Set([...items, ...floorBuys, ...fromOthers].map((x) => lc(x.collection)))] as Address[];
+  const addrs = [...new Set([...items, ...purchases, ...fromOthers, ...sales].map((x) => lc(x.collection)))] as Address[];
   const cols = await pool(addrs, 6, (a) => readCollection(r, a));
   return {
     cosigner: acct.cosigner,
     balance: acct.balance,
     withdrawals,
-    floorBuys,
+    purchases,
     fromOthers,
-    spent: floorBuys.reduce((t, b) => t + b.price, 0n),
+    sales,
+    spent: purchases.reduce((t, b) => t + b.price, 0n),
+    salesNet: sales.reduce((t, s) => t + (s.net ?? 0n), 0n),
     withdrawn: withdrawals.reduce((t, w) => t + w.amount, 0n),
     held: items,
     collections: new Map(cols.map((c) => [lc(c.address), c])),

@@ -14,7 +14,7 @@ import { getAddress, isAddress, parseEventLogs, zeroAddress, type Address } from
 import { vaultAbi } from "../abi.generated";
 import { useApp, useGate, useGateActions } from "../state";
 import type { Reader } from "../lib/chain";
-import { readProtocolPayout, type GateState, type ProtocolPayout } from "../lib/gate";
+import { readLaunchPass, readProtocolPayout, type GateState, type LaunchPass, type ProtocolPayout } from "../lib/gate";
 import { blockTime } from "../lib/home";
 import { activity, listCollections, mintState, pool, vaultLogs, type Collection } from "../lib/market";
 import { acceptTreasuryControl, pendingCosignerOf, readAccount } from "../lib/session";
@@ -80,10 +80,15 @@ interface AdminData {
   /** Balance of the house account (PQ #1). It earns no revenue. */
   treasury: bigint | null;
   payout: ProtocolPayout | null;
+  /** Burn-to-launch settings (null on deployments without it). */
+  launchPass: LaunchPass | null;
+  /** Launch-pass items burned for credits, and launches that spent credits. */
+  burns: number;
+  paidLaunches: number;
 }
 
 async function loadAdmin(r: Reader): Promise<AdminData> {
-  const [cols, acts, logs, treasury, payout] = await Promise.all([
+  const [cols, acts, logs, treasury, payout, launchPass] = await Promise.all([
     listCollections(r),
     activity(r),
     vaultLogs(r),
@@ -91,6 +96,7 @@ async function loadAdmin(r: Reader): Promise<AdminData> {
       .then((a) => a.balance)
       .catch(() => null),
     readProtocolPayout(r),
+    readLaunchPass(r),
   ]);
   const paid = parseEventLogs({ abi: vaultAbi, logs, eventName: "Payout" });
   const fees = paid
@@ -113,6 +119,9 @@ async function loadAdmin(r: Reader): Promise<AdminData> {
     genesisPaid,
     treasury,
     payout,
+    launchPass,
+    burns: parseEventLogs({ abi: vaultAbi, logs, eventName: "LaunchCreditEarned" }).length,
+    paidLaunches: parseEventLogs({ abi: vaultAbi, logs, eventName: "LaunchCreditsUsed" }).filter((l) => l.args.cost > 0n).length,
   };
 }
 
@@ -320,6 +329,7 @@ function Console({ gate }: { gate: GateState }) {
             <div className="ad-col">
               <GenesisPanel data={data} />
               <GatePanel mode={gateMode} />
+              <BurnPanel data={data} isAdmin={gate.isAdmin} />
               <CreatorsPanel gate={gate} data={data} />
               <TreasuryPanel data={data} />
             </div>
@@ -747,6 +757,84 @@ function FeeWallet({ payout }: { payout: ProtocolPayout }) {
         </form>
       )}
     </div>
+  );
+}
+
+/** Burn-to-launch: creators burn Genesis for launch credits; the admin sets the cost. */
+function BurnPanel({ data, isAdmin }: { data: AdminData | undefined; isAdmin: boolean }) {
+  const actions = useGateActions();
+  const { busy } = useApp();
+  const pass = data?.launchPass ?? null;
+  const [raw, setRaw] = useState("");
+  const [sending, setSending] = useState<"cost" | "pass" | null>(null);
+  const n = /^\d{1,3}$/.test(raw.trim()) ? Number(raw.trim()) : null;
+  const max = pass?.maxCost ?? 100;
+  const error = raw.trim() === "" ? null : n === null || n > max ? `A whole number from 0 to ${max}.` : pass && n === pass.cost ? "That is the current cost." : null;
+  const genesis = data?.genesis ?? null;
+  const passIsGenesis = !!pass?.collection && !!genesis && lc(pass.collection) === lc(genesis.address);
+
+  const setCost = async () => {
+    if (n === null || error) return;
+    setSending("cost");
+    const ok = await actions.setLaunchBurnCost(n);
+    setSending(null);
+    if (ok) setRaw("");
+  };
+  const usePass = async () => {
+    if (!genesis) return;
+    setSending("pass");
+    await actions.setLaunchPass(genesis.address);
+    setSending(null);
+  };
+
+  return (
+    <Panel icon="layers" title="Burn to launch">
+      <div className="panel-b stack">
+        {!data ? (
+          <SkeletonRows rows={3} />
+        ) : !pass ? (
+          <p className="muted small">This deployment has no burn-to-launch: launching needs no credits.</p>
+        ) : (
+          <>
+            <KeyValues
+              rows={[
+                { k: "Launch pass", v: pass.collection ? (passIsGenesis ? `${genesis!.name}` : <span className="mono">{short(pass.collection)}</span>) : "Not set (burning is off)" },
+                { k: "Burns per launch", v: pass.cost === 0 ? "0 (free launches)" : fmtInt(pass.cost) },
+                { k: "Items burned", v: fmtInt(data.burns) },
+                { k: "Launches paid with credits", v: fmtInt(data.paidLaunches) },
+                { k: "Admin wallet", v: "Exempt" },
+              ]}
+            />
+            <p className="hint">
+              Creators burn launch-pass items from their PQ vault (one credit per burn) and spend the credits when they launch. Burned items are gone for good. The launch gate above still applies.
+            </p>
+            {isAdmin && !passIsGenesis && genesis && (
+              <Button size="sm" variant="gold" loading={sending === "pass"} disabled={!!busy && sending !== "pass"} onClick={() => void usePass()}>
+                Make {genesis.name} the launch pass
+              </Button>
+            )}
+            {isAdmin && (
+              <form
+                className="ad-propose"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void setCost();
+                }}
+              >
+                <Field label="Burns per launch" error={error} hint={error ? null : `0 to ${max}. Applies to the next launch; credits already earned stay.`}>
+                  {(id, d) => (
+                    <Input id={id} aria-describedby={d} mono inputMode="numeric" value={raw} onChange={(e) => setRaw(e.target.value)} placeholder={String(pass.cost)} autoComplete="off" invalid={!!error} />
+                  )}
+                </Field>
+                <Button type="submit" variant="ghost" loading={sending === "cost"} disabled={n === null || !!error || (!!busy && sending !== "cost")}>
+                  Set cost
+                </Button>
+              </form>
+            )}
+          </>
+        )}
+      </div>
+    </Panel>
   );
 }
 

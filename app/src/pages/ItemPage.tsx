@@ -26,6 +26,7 @@ import {
   type TokenState,
 } from "../lib/market";
 import { finishReveal, readAccount } from "../lib/session";
+import { readLaunchPass } from "../lib/gate";
 import {
   ActivityTable,
 } from "../components/ActivityTable";
@@ -68,6 +69,7 @@ import {
   TransferModal,
   UnvaultModal,
   DepositNftModal,
+  BurnModal,
   bpsPct,
   marketFeeBps,
   type MarketContext,
@@ -90,11 +92,26 @@ interface ItemData {
   feeBps: number | null;
   /** Cosigner wallet of the owning vault account (null outside the vault). */
   ownerCosigner: Address | null;
+  /** The collection is the launch pass (Genesis): items can be burned for launch credits. */
+  launchPass: boolean;
 }
+
+/** Error message loadItem throws for a minted token that no longer exists (burned for a launch credit). */
+const BURNED = "burned";
 
 async function loadItem(r: Reader, address: Address, tokenId: bigint): Promise<ItemData> {
   const col = await readCollection(r, address);
   if (tokenId < 1n || tokenId > col.totalMinted) throw new Error("not minted");
+  try {
+    return await loadMinted(r, col, address, tokenId);
+  } catch (e) {
+    // Minted but gone: the only way a Qwaddle token stops existing is a burn (OP_BURN_NFT).
+    if (/ERC721NonexistentToken/.test(e instanceof Error ? e.message : String(e))) throw new Error(BURNED);
+    throw e;
+  }
+}
+
+async function loadMinted(r: Reader, col: Collection, address: Address, tokenId: bigint): Promise<ItemData> {
   const [schema, traits, state, all, feeBps] = await Promise.all([
     traitSchema(r, col),
     col.onchainTraits
@@ -105,14 +122,17 @@ async function loadItem(r: Reader, address: Address, tokenId: bigint): Promise<I
     marketFeeBps(r).catch(() => null),
   ]);
   const fallback = traits !== null && col.onchainTraits ? await tokenUsesFallback(r, address, tokenId).catch(() => false) : false;
-  const [listings, ownerCosigner] = await Promise.all([
+  const [listings, ownerCosigner, pass] = await Promise.all([
     activeListings(r, all).then((ls) => ls.filter((l) => lc(l.collection) === lc(address))),
     state.ownerAccount !== 0n ? readAccount(r, state.ownerAccount).then((a) => a.cosigner, () => null) : Promise.resolve(null),
+    // A failed read only hides the burn button; the dialog checks again before burning.
+    readLaunchPass(r).catch(() => null),
   ]);
+  const launchPass = !!pass?.collection && lc(pass.collection) === lc(address);
   const acts = all.filter(
     (a) => lc(a.collection) === lc(address) && (a.kind === "mint" ? tokenId >= a.first && tokenId < a.first + a.quantity : a.tokenId === tokenId),
   );
-  return { key: `${lc(address)}:${tokenId}`, col, schema, traits: traits ?? [], revealing: traits === null, fallback, state, acts, listings, feeBps, ownerCosigner };
+  return { key: `${lc(address)}:${tokenId}`, col, schema, traits: traits ?? [], revealing: traits === null, fallback, state, acts, listings, feeBps, ownerCosigner, launchPass };
 }
 
 /** Every minted token's trait indices (cached for good by the lib), filled in progressively. */
@@ -213,6 +233,7 @@ type ModalState =
   | { kind: "send" }
   | { kind: "unvault" }
   | { kind: "deposit" }
+  | { kind: "burn" }
   | { kind: "art" };
 
 // ------------------------------------------------------------------ page
@@ -237,6 +258,22 @@ export function ItemPage({ address, tokenId }: { address: Address; tokenId: bigi
     return () => window.clearTimeout(t);
   }, [revealing, revealTries, data]);
 
+  if (error === BURNED)
+    return (
+      <div className="page">
+        <EmptyState
+          title="This item was burned"
+          pose="idle"
+          action={
+            <ButtonLink to={`/c/${address}`} variant="secondary" icon="left">
+              Back to the collection
+            </ButtonLink>
+          }
+        >
+          It was burned from a PQ vault for a launch credit, so it no longer exists. Its id is never minted again.
+        </EmptyState>
+      </div>
+    );
   if (error && !data)
     return (
       <div className="page">
@@ -292,6 +329,7 @@ export function ItemPage({ address, tokenId }: { address: Address; tokenId: bigi
       {modal?.kind === "send" && <TransferModal col={data.col} tokenId={tokenId} listed={!!data.state.listing} onDone={close} />}
       {modal?.kind === "unvault" && <UnvaultModal col={data.col} tokenId={tokenId} listed={!!data.state.listing} onDone={close} />}
       {modal?.kind === "deposit" && <DepositNftModal col={data.col} tokenId={tokenId} onDone={close} />}
+      {modal?.kind === "burn" && <BurnModal col={data.col} tokenId={tokenId} listed={!!data.state.listing} onDone={close} />}
       {modal?.kind === "art" && (
         <Modal open size="lg" onClose={() => setModal(null)} title={`${data.col.name} #${tokenId}`}>
           <div className="ip-full">
@@ -521,6 +559,7 @@ function PricePanel({ data, tokenId, rarity, open }: { data: ItemData; tokenId: 
           </Button>
         </div>
         <OwnerExtras open={open} disabled={pending} />
+        {data.launchPass && <BurnAction open={open} disabled={pending} revealing={data.revealing} />}
       </>
     ) : (
       <>
@@ -552,7 +591,10 @@ function PricePanel({ data, tokenId, rarity, open }: { data: ItemData; tokenId: 
             Withdraw to wallet
           </Button>
         </div>
-        {data.revealing && <p className="small muted">Listing and withdrawing open once the traits are revealed.</p>}
+        {data.launchPass && <BurnAction open={open} disabled={pending} revealing={data.revealing} />}
+        {data.revealing && (
+          <p className="small muted">{data.launchPass ? "Listing, withdrawing and burning open" : "Listing and withdrawing open"} once the traits are revealed.</p>
+        )}
       </>
     );
   } else if (role === "owner-locked") {
@@ -569,6 +611,7 @@ function PricePanel({ data, tokenId, rarity, open }: { data: ItemData; tokenId: 
         <Button size="lg" variant="primary" icon="vault" onClick={() => open({ kind: "deposit" })} loading={pending}>
           Deposit to vault
         </Button>
+        {data.launchPass && <p className="small muted">Deposit to the vault to burn for a launch credit.</p>}
       </div>
     );
   } else if (role === "visitor" && l) {
@@ -667,6 +710,24 @@ function OwnerExtras({ open, disabled }: { open: (m: ModalState) => void; disabl
       </Button>
       <Button size="sm" variant="ghost" icon="logout" onClick={() => open({ kind: "unvault" })} disabled={disabled}>
         Withdraw to wallet
+      </Button>
+    </div>
+  );
+}
+
+/** Burn-to-launch: a Genesis item in your vault can be burned for one launch credit. */
+function BurnAction({ open, disabled, revealing }: { open: (m: ModalState) => void; disabled: boolean; revealing: boolean }) {
+  return (
+    <div className="ip-extra">
+      <Button
+        size="sm"
+        variant="danger-ghost"
+        icon="trash"
+        onClick={() => open({ kind: "burn" })}
+        disabled={disabled || revealing}
+        title={revealing ? "Wait until the traits are revealed" : "Destroys the item for one launch credit"}
+      >
+        Burn for a launch credit
       </Button>
     </div>
   );
@@ -803,7 +864,7 @@ const FILTER: Record<ActFilter, (a: Activity) => boolean> = {
   all: () => true,
   sales: (a) => a.kind === "sale",
   listings: (a) => a.kind === "list" || a.kind === "cancel",
-  transfers: (a) => a.kind === "transfer" || a.kind === "unvault" || a.kind === "deposit",
+  transfers: (a) => a.kind === "transfer" || a.kind === "unvault" || a.kind === "deposit" || a.kind === "burn",
 };
 
 function ItemActivity({ data }: { data: ItemData }) {

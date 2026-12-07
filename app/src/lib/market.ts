@@ -310,7 +310,9 @@ export type Activity =
   /** A listing closed by its seller (OP_CANCEL). Closures caused by a sale, send or unvault are folded into those rows. */
   | { kind: "cancel"; block: bigint; tx: string; listingId: bigint; account: bigint; collection: Address; tokenId: bigint; price: bigint }
   /** An NFT moved from a wallet back into a vault account (depositNFT). */
-  | { kind: "deposit"; block: bigint; tx: string; account: bigint; collection: Address; tokenId: bigint };
+  | { kind: "deposit"; block: bigint; tx: string; account: bigint; collection: Address; tokenId: bigint }
+  /** A launch-pass (Genesis) NFT burned from `account` for a launch credit (OP_BURN_NFT). `credits` is the account's new count. */
+  | { kind: "burn"; block: bigint; tx: string; account: bigint; collection: Address; tokenId: bigint; credits: bigint };
 
 interface EventStore {
   to: bigint;
@@ -372,14 +374,17 @@ export async function activity(r: Reader): Promise<Activity[]> {
       case "NftDeposited":
         out.push({ kind: "deposit", ...base, account: l.args.accountId, collection: l.args.collection, tokenId: l.args.tokenId });
         break;
+      case "LaunchCreditEarned":
+        out.push({ kind: "burn", ...base, account: l.args.accountId, collection: l.args.collection, tokenId: l.args.tokenId, credits: l.args.credits });
+        break;
     }
   }
   // A sale also moves the NFT between accounts; show it once, as the sale.
   const saleTx = new Set(out.filter((a) => a.kind === "sale").map((a) => a.tx));
-  // A sale, send or unvault closes the token's listing in the same transaction; that
+  // A sale, send, unvault or burn closes the token's listing in the same transaction; that
   // closure is part of the row already shown, so only seller cancels stay as rows.
   const tokenKey = (a: { tx: string; collection: Address; tokenId: bigint }) => `${a.tx}:${lc(a.collection)}:${a.tokenId}`;
-  const closedBy = new Set(out.filter((a) => a.kind === "sale" || a.kind === "transfer" || a.kind === "unvault").map(tokenKey));
+  const closedBy = new Set(out.filter((a) => a.kind === "sale" || a.kind === "transfer" || a.kind === "unvault" || a.kind === "burn").map(tokenKey));
   return out
     .filter((a) => !(a.kind === "transfer" && saleTx.has(a.tx)) && !(a.kind === "cancel" && closedBy.has(tokenKey(a))))
     .reverse();

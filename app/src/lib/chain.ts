@@ -324,4 +324,8 @@ const ERROR_TEXT: Record<string, string> = {
   NotAdmin: "Only the launchpad admin can do this.",
   LaunchesClosed: "The launchpad is not open yet. Only the admin and allowlisted creators can launch.",
   AlreadyOpen: "The launchpad is already open to everyone.",
+  NotEnoughCredits: "Not enough launch credits. Burn Genesis NFTs from this PQ account to earn them (one credit per burn).",
+  NotLaunchPass: "Only the launch-pass collection (Genesis) can be burned for launch credits.",
+  NotFactory: "Only the launchpad factory can spend launch credits.",
+  NotVault: "Only the vault can burn an item.",
 };

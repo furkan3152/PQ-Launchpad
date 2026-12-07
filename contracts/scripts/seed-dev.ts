@@ -10,6 +10,7 @@
  * What it does, as real transactions:
  * - the factory admin (dev wallet 0) allowlists dev wallets 7, 8 and 9 as creators
  *   (skipped if launches are already open); E2E wallets 1-6 are left untouched
+ * - the launch cost (burn-to-launch) is set to 0 for these three launches, then restored
  * - each of wallets 7-9 opens a vault account with throwaway LMS keys derived from a
  *   fixed seed, with the usual leaf-0 proofs of possession
  * - three partner collections from brand/dev-seed/*.json are created in on-chain trait
@@ -203,6 +204,10 @@ console.log("Opening vault accounts (building LMS trees, takes a moment)");
 const [w7, w8, w9] = [await openAccount(7), await openAccount(8), await openAccount(9)];
 
 console.log("Launching partner collections");
+// Burn-to-launch: the seed creators have no Genesis to burn, so the admin sets the launch
+// cost to 0 for these launches and puts it back afterwards (real transactions, dev chain only).
+const burnCost = await vault.read.launchBurnCost();
+if (burnCost !== 0n) await send(vault.write.setLaunchBurnCost([0n], { account: admin.account }));
 const now = (await publicClient.getBlock()).timestamp;
 const relics = await launch(w7, "polar-relics", {
   maxSupply: 24n,
@@ -225,6 +230,7 @@ await launch(w9, "krill-club", {
   startTime: now + 3n * 86_400n,
   royaltyBps: 300,
 });
+if (burnCost !== 0n) await send(vault.write.setLaunchBurnCost([burnCost], { account: admin.account }));
 
 console.log("Minting");
 // Polar Relics sells out: #1-10 to wallet 8, #11-20 to wallet 9, #21-24 to wallet 7.

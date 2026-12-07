@@ -241,6 +241,37 @@ async function assertGenesisPayout(vaultAddress: Address, genesisAddress: Addres
   console.log(`Genesis payout checked on-chain: ${current}`);
 }
 
+/**
+ * Burn-to-launch: makes Genesis the vault's launch pass (the collection creators burn for
+ * launch credits). Needs the deployer to be the factory admin, so it runs before NEW_ADMIN.
+ * Only sets an unset pass; never overrides one the admin chose. Warns when the deployer is no
+ * longer the admin.
+ */
+async function ensureLaunchPass(vaultAddress: Address, factoryAddress: Address, genesisAddress: Address, me: Address) {
+  const v = await viem.getContractAt("QwaddleVault", vaultAddress);
+  const f = await viem.getContractAt("QwaddleFactory", factoryAddress);
+  const current = getAddress(await v.read.launchPass());
+  if (current === getAddress(genesisAddress)) {
+    console.log(`Launch pass is Genesis ${genesisAddress} (launch cost ${await v.read.launchBurnCost()} burns)`);
+    return;
+  }
+  if (current !== "0x0000000000000000000000000000000000000000") {
+    console.log(`Launch pass is ${current} (set by the admin), not Genesis ${genesisAddress}; left as is.`);
+    return;
+  }
+  if (getAddress(await f.read.admin()) !== me) {
+    console.log(`WARNING: launch pass is ${current}, not Genesis; the factory admin must call vault.setLaunchPass(${genesisAddress}).`);
+    return;
+  }
+  const r = await publicClient.waitForTransactionReceipt({ hash: await v.write.setLaunchPass([genesisAddress]) });
+  if (r.status !== "success") throw new Error(`setLaunchPass ${r.transactionHash} reverted`);
+  gasUsed += r.gasUsed;
+  console.log(`Launch pass set to Genesis ${genesisAddress} (launch cost ${await v.read.launchBurnCost()} burns)`);
+  if ((await v.read.launchBurnCost()) === 0n) {
+    console.log("NOTE: launch cost is 0 credits, so launches burn nothing. The admin can raise it with vault.setLaunchBurnCost.");
+  }
+}
+
 async function printHandoffNextSteps(vault: { read: unknown }, factory: { read: unknown }, h: Handoff, tx: Hex | null) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   console.log((await handoffNextSteps(vault as any, factory as any, h, tx)).join("\n"));
@@ -349,6 +380,7 @@ if (process.env.GENESIS_RESUME || process.env.FINISH === "1") {
       await ensureGenesisPayout(dep.vault, genesisAddr, want);
     }
     if (deployerIsCosigner) await assertGenesisPayout(dep.vault, genesisAddr, want, me);
+    await ensureLaunchPass(dep.vault, dep.factory, genesisAddr, me);
   }
   let handoffTx: Hex | null = null;
   if (sendIt) {
@@ -558,6 +590,12 @@ const summary: [string, string][] = [
   ],
   ["new factory admin", newAdmin ? `${newAdmin} (must call acceptAdmin)` : "none (deployer stays admin)"],
   ["open launches", openLaunches ? "YES (irreversible)" : "no"],
+  [
+    "burn-to-launch",
+    deployGenesis
+      ? "launch pass = Genesis, 10 burns per launch (admin exempt)"
+      : "no launch pass (no Genesis): launch cost set to 0, so allowlisted creators can launch",
+  ],
 ];
 console.log("\nDeployment summary");
 for (const [k, v] of summary) console.log(`  ${k.padEnd(22)} ${v}`);
@@ -647,6 +685,17 @@ if (deployGenesis) {
   // Before the hand-off: only the cosigner of account 1 (the deployer, now) can set it.
   await ensureGenesisPayout(vault.address, address!, genesisPayout);
   await setupGenesis(address!, genesis);
+  // Burn-to-launch: creators burn Genesis for launch credits. Before NEW_ADMIN (admin only).
+  await ensureLaunchPass(vault.address, factory.address, address!, getAddress(deployerAddress));
+}
+
+// Without Genesis there is nothing to burn, so the default cost (10 credits) would block every
+// launch but the admin's. Set it to 0; the admin sets a cost again with the launch pass.
+if (!deployGenesis) {
+  const r = await publicClient.waitForTransactionReceipt({ hash: await vault.write.setLaunchBurnCost([0n]) });
+  if (r.status !== "success") throw new Error(`setLaunchBurnCost ${r.transactionHash} reverted`);
+  gasUsed += r.gasUsed;
+  console.log("No launch pass (no Genesis): launch cost set to 0 credits. Set the pass and a cost later from the admin page.");
 }
 
 // Hand account 1 to the owner wallet: after Genesis is sealed (creating it needs the

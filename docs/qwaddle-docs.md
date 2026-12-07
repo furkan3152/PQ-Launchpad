@@ -22,7 +22,7 @@ This page is written for collectors first, then creators, then technical readers
 
 Qwaddle is a marketplace and launchpad for pixel-art NFTs on Robinhood Chain, an EVM chain. You can mint, list, buy and send items, and approved creators can launch their own collections.
 
-**Why it exists.** Normal crypto wallets sign with ECDSA. A large enough quantum computer could, in theory, work out an ECDSA private key from its public key. Hash-based signatures such as LMS rest only on the security of a hash function (SHA-256 here) and are designed to resist that kind of attack.
+**Why it exists.** Normal crypto wallets sign with ECDSA. A large enough quantum computer running Shor's algorithm could, in theory, work out an ECDSA private key from its public key, and every wallet that has sent a transaction has published its public key. Hash-based signatures such as LMS (RFC 8554) rest only on the security of a hash function (SHA-256 here). The best known quantum attack on hash functions, Grover's algorithm, gives only a limited (square-root) speed-up, which a 256-bit hash is sized to absorb. No system can promise protection against every future attack; LMS removes the specific weakness that Shor's algorithm targets.
 
 **The hybrid design.** Qwaddle does not replace your wallet. Your wallet still sends transactions and pays gas, so everything stays compatible with normal EVM tools. On top of that, every action that moves an item or ETH out of your vault account also needs a one-time LMS signature made in your browser. During the beta, the vault requires both.
 
@@ -52,7 +52,7 @@ Qwaddle is a marketplace and launchpad for pixel-art NFTs on Robinhood Chain, an
 | **Vault account (PQ #N)** | Your account inside the QwaddleVault contract, numbered PQ #1, PQ #2, and so on. | It holds your NFTs, your ETH balance (deposits and sale proceeds) and your listings. |
 | **Recovery code** | A second LMS key, shown once as a 64-character code. | It can move the account to a new wallet and key after a waiting period, if you lose the wallet or the key. |
 
-Buying, minting and depositing need only the wallet: putting things into the vault is safe. Taking things out (listing, sending, withdrawing) needs the PQ key as well.
+Buying, minting and depositing need only the wallet, because they only put things into the vault. Taking things out (listing, sending, withdrawing, burning) needs the PQ key as well.
 
 ## 3. Getting started
 
@@ -69,6 +69,8 @@ Open **Vault** and follow the three steps.
 1. **Set a password** (10 characters or more). It encrypts your key in this browser with AES-256-GCM, using a key stretched from the password with PBKDF2-SHA256 (600,000 iterations). The password never leaves your browser and cannot be reset.
 2. **Save the recovery code.** It is 64 hexadecimal characters in groups of four, shown **once** and stored nowhere. Write it on paper and keep it offline.
 3. **Open the account.** The browser builds your LMS key (a few seconds), both keys sign a proof that you hold them, and your wallet sends one transaction. Your encrypted key file then downloads automatically. Keep that file as a backup.
+
+Your PQ key is generated in the browser and is never sent to a server.
 
 ### Unlock and lock
 
@@ -98,7 +100,7 @@ Genesis (Qwaddle Genesis, symbol QWG) is the house collection: pixel penguins dr
 | Rule | Value |
 |---|---|
 | Supply | 3,333 |
-| Price | Fixed in ETH when the collection is created: the ETH equivalent of about 2 USD at launch. Because it is fixed in ETH, its USD value moves with the ETH price. |
+| Price | Fixed in ETH when the collection is created: the ETH equivalent of about 2 USD at launch. Because it is fixed in ETH, its USD value moves with the ETH price. The panel above shows the actual price read from the chain. |
 | Limit | 3 per wallet (counted per sending wallet address). A single mint transaction can carry at most 20 items. |
 | Royalty | 5% of every resale on the Qwaddle marketplace |
 | Mint window | Opens when the traits are sealed, no end time |
@@ -156,6 +158,8 @@ All trades happen inside the vault, between PQ accounts. Each action below shows
 | Send an item to another PQ account | PQ key + wallet | 1 |
 | Withdraw ETH | PQ key + wallet | 1 |
 | Withdraw an NFT to a wallet | PQ key + wallet | 1 |
+| Burn a Genesis item for a launch credit | PQ key + wallet | 1 |
+| Arm launch credits (before a launch) | PQ key + wallet | 1 |
 
 ### List and cancel
 
@@ -198,35 +202,46 @@ Your account balance holds ETH you deposited and your sale proceeds. **Withdraw*
 
 ## 6. Utility, treasury and launchpad
 
-### Burn-to-launch
-
-The current contracts have no burn function and no launch credits. Burning items to launch a collection is not available.
-
-### Treasury and the house account
-
-PQ #1 is the house vault account. It owns the Genesis collection and can hold items, but it receives no fees, mint revenue or royalties: those go to the payout wallets described above.
-
-The **Treasury** page (footer link, or `#/treasury`) is read-only and needs no wallet. Every figure on it comes from contract state and contract events:
-
-- the protocol payout wallet, the Genesis payout wallet, any pending payout change and recent changes;
-- revenue paid out, from the vault's `Payout` events (Genesis mint revenue, primary fee, market fee, Genesis royalties), including refused payouts;
-- what PQ #1 holds, purchases made into PQ #1, and withdrawals from it.
-
-The house account may buy items from the market, and every purchase made into PQ #1 is listed on the Treasury page. This is the team's current policy and can change. It is not an offer, a promise of future purchases, or an investment.
-
-### Changing the protocol payout wallet
-
-Only the factory admin can change it, and only in two steps: a proposal, then execution at least **48 hours** later. The pending change is public. The admin or the current payout wallet can cancel it, and a change of admin clears it.
-
 ### Launchpad status
 
 <!-- live:launch -->
 
 Launching is closed to other creators until the admin opens it. Until then only the admin and wallets on the creator allowlist can create collections. Opening launches is a one-way switch: once open, anyone can launch, and it cannot be closed again.
 
+### Burn to launch
+
+To launch a collection, a creator burns Genesis items. Each Genesis item burned from a PQ account gives that account **one launch credit**, and a launch spends **10 credits** by default (the live value is shown above and in Create). The admin wallet launches without credits.
+
+Rules, as the contracts enforce them:
+
+- **What can be burned:** only items of the collection set as the launch pass (Genesis), only from your own vault account, and only once the item's traits are revealed. A Genesis item in your wallet must be deposited into the vault first. If the item is listed, the listing is closed.
+- **How:** open the item and use **Burn for a launch credit**. It is a vault action like any other: it needs your PQ signature and your cosigner wallet. The dialog asks you to tick a box and type BURN.
+- **Irreversible:** the item is destroyed, its id is never minted again (the minted count does not go down), and you get no ETH for it. The item page then says "This item was burned".
+- **Credits:** they belong to the PQ account, cannot be sold or moved, and have no value outside launching on Qwaddle.
+- **Arming:** a launch spends only credits your PQ key has **armed** for it (one extra vault signature, which Create asks for). Your cosigner wallet alone cannot spend credits. A launch returns any armed credits it did not need. Proposing a new cosigner or starting a recovery disarms them.
+- **A failed launch keeps its credits.** A launch refused by the launch gate leaves them armed.
+- **The launch gate still applies.** While launching is closed to you, credits cannot be used. Burning still works, so Create and the burn dialog warn you first.
+- **The admin can change the cost (0 to 100 credits), change the launch pass or turn burning off at any time, with no delay.** Credits you hold are kept, but a later launch pays the cost in force when it runs, so they may not be enough. Burn only when you are ready to launch. These two settings are the admin's only power over burn-to-launch; the admin cannot move anyone's items or credits.
+
+### Treasury and the house account
+
+PQ #1 is the house vault account. It is the creator account of the Genesis collection (the collection contract itself has no owner) and can hold items, but it receives no fees, mint revenue or royalties: those go to the payout wallets described in [Fees and royalties](#fees-and-royalties). Like any account it can list and sell items; the net proceeds of its own sales are credited to its vault balance.
+
+The **Treasury** page (footer link, or `#/treasury`) is read-only and needs no wallet. Every figure on it comes from contract state and contract events:
+
+- the protocol payout wallet, the Genesis payout wallet, any pending payout change and the history of changes;
+- revenue paid out, from the vault's `Payout` events (Genesis mint revenue, primary fee, market fee, Genesis royalties), and refused payouts with where they went;
+- what PQ #1 holds, purchases made into PQ #1, sales by PQ #1 with their net proceeds, and withdrawals from it.
+
+The house account may buy and sell items on the market like any account, and every purchase into PQ #1 and every sale by it is listed on the Treasury page. This is the team's current policy and can change. It is not an offer, a promise of future purchases, or an investment.
+
+### Changing the protocol payout wallet
+
+Only the factory admin can change it, and only in two steps: a proposal, then execution at least **48 hours** later. The pending change is public. The admin or the current payout wallet can cancel it, and a change of admin clears it.
+
 ### For creators (once you can launch)
 
-- Use **Create**. You need a PQ account; the wallet that creates the collection must be that account's cosigner.
+- Use **Create**. You need a PQ account; the wallet that creates the collection must be that account's cosigner, and the account needs enough launch credits (see [Burn to launch](#burn-to-launch)).
 - **Art:** upload a palette and 32x32 pixel layers in up to 16 categories with up to 64 traits each (weights 1 to 10,000), then seal. Or point to existing metadata with a base URI. After launch the collection has no owner and cannot be changed.
 - **Settings:** supply, price, per-wallet limit, start and end time, royalty 0 to 10%.
 - **Payouts:** mint revenue (minus the primary fee) and royalties are sent straight to the wallet that created the collection. The account's current cosigner can point them at another wallet. Use a normal wallet as the payout address.
@@ -245,7 +260,7 @@ Everything inside the vault: your NFTs, your ETH balance and your listings. Duri
 - **The chain itself.** Robinhood Chain is an Arbitrum Orbit chain (the contracts read its ArbSys precompile). The chain, its bridge and its infrastructure rely on classical cryptography.
 - **The sequencer.** It orders transactions and produces blocks. It could influence the block hashes that traits are drawn from, and it is trusted not to.
 - **The website.** The app builds and signs your operations in your browser. A tampered front-end with your password could ask you to approve something else, and your wallet cannot decode what the PQ key signed. Use the official site.
-- **Admin and payout keys.** The factory admin key, the payout wallets and the deployer are ECDSA keys. The admin cannot touch user funds, NFTs, listings or existing collections; it controls the launch gate, the creator allowlist and (with the 48-hour delay) the protocol payout wallet.
+- **Admin and payout keys.** The factory admin key, the payout wallets and the deployer are ECDSA keys. The admin cannot touch user funds, NFTs, listings or existing collections; it controls the launch gate, the creator allowlist, the burn-to-launch settings (launch pass and burns per launch, 0 to 100) and (with the 48-hour delay) the protocol payout wallet.
 
 ### One-time leaves, and why the app tracks them
 
@@ -296,9 +311,9 @@ Open the addresses in [section 8](#deployments) on the explorer (mainnet: `https
 
 | Contract | Role |
 |---|---|
-| `QwaddleVault` | PQ accounts, NFT custody, ETH balances, listings and sales, payouts, recovery. No owner. |
+| `QwaddleVault` | PQ accounts, NFT custody, ETH balances, listings and sales, payouts, recovery, launch credits (burn to launch). No owner; the factory admin can only set the launch pass and the burns per launch. |
 | `QwaddleFactory` | Launchpad: creates collections, launch gate and creator allowlist, protocol payout wallet with a 48-hour timelock. Only its collections can enter the vault. |
-| `QwaddleCollection` | One ownerless ERC-721 per launch. Mints straight into the vault; on-chain traits with the reveal step, or a base URI. |
+| `QwaddleCollection` | One ownerless ERC-721 per launch. Mints straight into the vault; on-chain traits with the reveal step, or a base URI. Only the vault can call `burn`. |
 | `QwaddleRenderer` | Builds the SVG image and JSON metadata on-chain. |
 | `LMSVerifier` | Library: RFC 8554 verification with the SHA-256 precompile; the vault only accepts H10/W4. |
 | `PixelLayers` | Library: checks and stores the 32x32 run-length-encoded pixel layers. |
@@ -318,6 +333,8 @@ Open the addresses in [section 8](#deployments) on the explorer (mainnet: `https
 | 9 | `OP_CANCEL_RECOVERY` | empty | `execute` |
 | 10 | `OP_START_RECOVERY` | `(address newCosigner, bytes newMainPub)` | `startRecovery` (recovery key) |
 | 11 | `OP_ROTATE_RECOVERY` | `(bytes newPub, bytes pop)` | `execute` |
+| 12 | `OP_BURN_NFT` | `(address collection, uint256 tokenId)` | `execute` |
+| 13 | `OP_ARM_LAUNCH` | `(uint256 n)`: armed credits become `n` (0 disarms) | `execute` |
 
 `execute(accountId, opType, opData, deadline, sig)` must be sent by the account's cosigner before `deadline`. The leaf index is read from the signature. If the operation itself fails after the signature checks out, the leaf stays spent and the vault emits `OpFailed`.
 
@@ -353,7 +370,7 @@ A signature therefore cannot be replayed on another chain, another vault deploym
 
 | Contract | Events |
 |---|---|
-| `QwaddleVault` | `AccountOpened`, `Deposited`, `Withdrawn`, `Credited`, `NftDeposited`, `NftMinted`, `NftMoved`, `NftUnvaulted`, `Listed`, `ListingClosed`, `Sold`, `Payout`, `PayoutFailed`, `CollectionPayoutChanged`, `LeafUsed`, `KeyRotated`, `CosignerProposed`, `CosignerChanged`, `RecoveryKeyRotated`, `OpFailed`, `RecoveryStarted`, `RecoveryCancelled`, `RecoveryFinalized` |
+| `QwaddleVault` | `AccountOpened`, `Deposited`, `Withdrawn`, `Credited`, `NftDeposited`, `NftMinted`, `NftMoved`, `NftUnvaulted`, `Listed`, `ListingClosed`, `Sold`, `Payout`, `PayoutFailed`, `CollectionPayoutChanged`, `LeafUsed`, `KeyRotated`, `CosignerProposed`, `CosignerChanged`, `RecoveryKeyRotated`, `OpFailed`, `RecoveryStarted`, `RecoveryCancelled`, `RecoveryFinalized`, `LaunchCreditEarned`, `LaunchArmed`, `LaunchCreditsUsed`, `LaunchPassSet`, `LaunchBurnCostChanged` |
 | `QwaddleFactory` | `CollectionCreated`, `CreatorAllowed`, `LaunchesOpened`, `AdminTransferStarted`, `AdminTransferred`, `ProtocolPayoutProposed`, `ProtocolPayoutCancelled`, `ProtocolPayoutChanged` |
 | `QwaddleCollection` | ERC-721 `Transfer` / `Approval` / `ApprovalForAll`, `TraitsSealed`, `Revealed` |
 
@@ -366,7 +383,7 @@ A signature therefore cannot be replayed on another chain, another vault deploym
 | Robinhood Chain | 4663 | not deployed yet | not deployed yet | |
 | Robinhood Chain testnet | 46630 | `0x36868f9f9ec643f7a4164896493bb5bb502dbba5` | `0x89479411ead06bf77ffc9b1a426e45ffbe7368b5` | 162016784 |
 
-The app reads these from `app/public/deployments/<chainId>.json`. The testnet deployment above runs an earlier version of the contracts in which fees, mint revenue and royalties were credited to vault accounts instead of being sent to payout wallets. This document describes the current contracts.
+The app reads these from `app/public/deployments/<chainId>.json`. The testnet deployment above runs an earlier version of the contracts in which fees, mint revenue and royalties were credited to vault accounts instead of being sent to payout wallets, and burn-to-launch did not exist. This document describes the current contracts.
 
 ### Verify a signature yourself
 
@@ -401,6 +418,12 @@ The first transaction is the mint. The second is the reveal, which stores the tr
 
 **Can I list on OpenSea?**
 Only outside the vault. Withdraw the NFT to your wallet; it is then a normal ERC-721 token that any marketplace supporting Robinhood Chain can trade. Post-quantum protection ends when it leaves the vault, and the contracts publish no royalty information for other marketplaces. You can deposit it back at any time.
+
+**Is a launch credit worth anything?**
+No. Credits only let a PQ account launch a collection on Qwaddle. They cannot be sold, moved or turned back into ETH or items, and the admin can change how many a launch needs.
+
+**Is Qwaddle quantum-proof?**
+No system can promise that. Qwaddle requires a hash-based LMS signature for every action that takes something out of your vault, so breaking your wallet's ECDSA key alone (for example with Shor's algorithm) is not enough to move what is inside. Your wallet, the chain and the website still rely on classical cryptography (see [Security model](#7-security-model)).
 
 **Is Qwaddle safe to use?**
 It is an unaudited beta. The design is meant to reduce specific risks, not remove all risk. Only use amounts you can afford to lose.

@@ -59,6 +59,8 @@ async function deployStack(conn: Conn, caps = { account: ACCOUNT_CAP, tvl: TVL_C
   ]);
   assert.equal(vault.address.toLowerCase(), predicted.toLowerCase());
   await factory.write.openLaunches();
+  // Burn-to-launch is covered in BurnToLaunch.ts; here any account may launch.
+  await vault.write.setLaunchBurnCost([0n]);
   return { factory, vault };
 }
 
@@ -374,6 +376,7 @@ describe("Security scenarios", () => {
         [OpType.RotateKey, enc.rotate(pubHex(nextKey), keyPop(nextKey, v, victim.id, OpType.RotateKey))],
         [OpType.SetCosigner, enc.address(thiefAddr)],
         [OpType.CancelRecovery, "0x"],
+        [OpType.BurnNft, enc.burn(col.address, 1n)],
       ];
       for (const [op, data] of ops) {
         const sig = await signFor(env, victim, op, data); // fully valid LMS signature

@@ -4,8 +4,18 @@
  * Reads come from contract state plus the factory's own event log; nothing is cached
  * that can change, except `isOfficial`, which is fixed when a collection is created.
  */
-import { isAddress, parseEventLogs, zeroAddress, type Address, type Hex, type Log } from "viem";
-import { factoryAbi } from "../abi.generated";
+import {
+  BaseError,
+  ContractFunctionRevertedError,
+  ContractFunctionZeroDataError,
+  isAddress,
+  parseEventLogs,
+  zeroAddress,
+  type Address,
+  type Hex,
+  type Log,
+} from "viem";
+import { factoryAbi, vaultAbi } from "../abi.generated";
 import { scanLogs, type Chain, type Reader } from "./chain";
 
 const lc = (a: string) => a.toLowerCase();
@@ -224,4 +234,100 @@ export function cancelProtocolPayout(c: Chain, onStep?: (s: string) => void) {
 /** Admin only, once the timelock has passed. */
 export function executeProtocolPayout(c: Chain, onStep?: (s: string) => void) {
   return send(c, "executeProtocolPayout", [], onStep);
+}
+
+// --------------------------------------------------------------- burn-to-launch
+
+export interface LaunchPass {
+  /** Collection creators burn for launch credits (Genesis), or null when burning is off. */
+  collection: Address | null;
+  /** Credits a launch costs (the admin is exempt). */
+  cost: number;
+  /** Upper bound the admin can set. */
+  maxCost: number;
+}
+
+/** True when a read failed because the contract has no such function (an older deployment). */
+function missingFn(e: unknown): boolean {
+  return e instanceof BaseError && !!e.walk((x) => x instanceof ContractFunctionZeroDataError || x instanceof ContractFunctionRevertedError);
+}
+
+/**
+ * Burn-to-launch settings (they live in the vault). Null on deployments from before
+ * burn-to-launch (the reads revert): launching there needs no credits. Network errors are
+ * thrown, so callers show an error instead of wrong numbers.
+ */
+export async function readLaunchPass(r: Reader): Promise<LaunchPass | null> {
+  const v = { address: r.deployment.vault, abi: vaultAbi } as const;
+  try {
+    const [collection, cost, maxCost] = await Promise.all([
+      r.publicClient.readContract({ ...v, functionName: "launchPass" }),
+      r.publicClient.readContract({ ...v, functionName: "launchBurnCost" }),
+      r.publicClient.readContract({ ...v, functionName: "MAX_LAUNCH_BURN_COST" }),
+    ]);
+    return { collection: collection === zeroAddress ? null : collection, cost: Number(cost), maxCost: Number(maxCost) };
+  } catch (e) {
+    if (missingFn(e)) return null;
+    throw e;
+  }
+}
+
+export interface LaunchCredits {
+  /** All credits of the account: unarmed plus armed. */
+  total: number;
+  /** Credits armed for the next launch with OP_ARM_LAUNCH; null on deployments without arming. */
+  armed: number | null;
+}
+
+/**
+ * Launch credits of a PQ account (0 on deployments without burn-to-launch). Network errors
+ * are thrown.
+ */
+export async function readLaunchCredits(r: Reader, accountId: bigint): Promise<LaunchCredits> {
+  const v = { address: r.deployment.vault, abi: vaultAbi, args: [accountId] } as const;
+  const [free, armed] = await Promise.all([
+    r.publicClient.readContract({ ...v, functionName: "launchCredits" }).catch((e) => {
+      if (missingFn(e)) return 0n;
+      throw e;
+    }),
+    r.publicClient.readContract({ ...v, functionName: "launchArmed" }).catch((e) => {
+      if (missingFn(e)) return null;
+      throw e;
+    }),
+  ]);
+  return { total: Number(free) + Number(armed ?? 0n), armed: armed === null ? null : Number(armed) };
+}
+
+/** Pass and credits together (one load for the burn dialog, the Studio and the vault header). */
+export async function readLaunchInfo(r: Reader, accountId: bigint) {
+  const [pass, credits] = await Promise.all([readLaunchPass(r), readLaunchCredits(r, accountId)]);
+  return { pass, credits };
+}
+
+async function sendVault(c: Chain, functionName: "setLaunchBurnCost" | "setLaunchPass", args: readonly unknown[], onStep?: (s: string) => void) {
+  onStep?.("Confirm in your wallet…");
+  const hash = await c.walletClient.writeContract({
+    address: c.deployment.vault,
+    abi: vaultAbi,
+    functionName,
+    args,
+    account: c.account,
+    chain: c.walletClient.chain,
+  } as never);
+  onStep?.("Waiting for confirmation…");
+  const receipt = await c.publicClient.waitForTransactionReceipt({ hash });
+  if (receipt.status !== "success") throw new Error("Transaction reverted");
+  return receipt;
+}
+
+/** Admin only. Credits a launch costs, 0 .. MAX_LAUNCH_BURN_COST. */
+export function setLaunchBurnCost(c: Chain, cost: number, onStep?: (s: string) => void) {
+  if (!Number.isInteger(cost) || cost < 0 || cost > 100) throw new Error("The burn cost must be a whole number from 0 to 100.");
+  return sendVault(c, "setLaunchBurnCost", [BigInt(cost)], onStep);
+}
+
+/** Admin only. An official collection, or the zero address to turn burning off. */
+export function setLaunchPass(c: Chain, collection: Address, onStep?: (s: string) => void) {
+  if (!isAddress(collection)) throw new Error("That is not a valid address.");
+  return sendVault(c, "setLaunchPass", [collection], onStep);
 }

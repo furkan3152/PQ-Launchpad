@@ -91,6 +91,9 @@ export const enc = {
     encodeAbiParameters([{ type: "address" }, { type: "uint256" }, { type: "uint256" }], [collection, tokenId, toAccount]),
   list: (collection: Hex, tokenId: bigint, price: bigint) =>
     encodeAbiParameters([{ type: "address" }, { type: "uint256" }, { type: "uint256" }], [collection, tokenId, price]),
+  /** OP_BURN_NFT: burn a launch-pass token for one launch credit. */
+  burn: (collection: Hex, tokenId: bigint) =>
+    encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [collection, tokenId]),
   uint: (x: bigint) => encodeAbiParameters([{ type: "uint256" }], [x]),
   address: (a: Hex) => encodeAbiParameters([{ type: "address" }], [a]),
   rotate: (newPub: Hex, popSig: Hex) => encodeAbiParameters([{ type: "bytes" }, { type: "bytes" }], [newPub, popSig]),
@@ -137,12 +140,24 @@ export async function installArbSys(conn: Awaited<ReturnType<typeof network.crea
   return conn.viem.getContractAt("MockArbSys", ARB_SYS);
 }
 
+/** Production default of QwaddleVault.launchBurnCost. */
+export const LAUNCH_BURN_COST = 10n;
+
 /**
  * Deploys the stack. Launching is opened by default so tests can use any creator. The mock
  * ArbSys is installed unless `arbSys: false` (then collections use the dev-chain fallback).
+ * Burn-to-launch is off by default (launchBurnCost 0) so tests about other things can launch
+ * from any account; pass `launchBurnCost` (e.g. LAUNCH_BURN_COST) to keep it on.
  */
 export async function deploy(
-  opts: { launchesOpen?: boolean; accountCap?: bigint; tvlCap?: bigint; arbSys?: boolean; protocolPayout?: Hex } = {},
+  opts: {
+    launchesOpen?: boolean;
+    accountCap?: bigint;
+    tvlCap?: bigint;
+    arbSys?: boolean;
+    protocolPayout?: Hex;
+    launchBurnCost?: bigint;
+  } = {},
 ) {
   const conn = await network.create();
   const { viem } = conn;
@@ -152,6 +167,8 @@ export async function deploy(
   const arbSys = (opts.arbSys ?? true) ? await installArbSys(conn) : undefined;
   const stack = await deployStack(conn, opts);
   if (opts.launchesOpen ?? true) await stack.factory.write.openLaunches();
+  const cost = opts.launchBurnCost ?? 0n;
+  if (cost !== LAUNCH_BURN_COST) await stack.vault.write.setLaunchBurnCost([cost]);
   return { ...conn, viem, publicClient, wallets, ...stack, treasury: treasuryKey(stack.vault.address), deployer, arbSys };
 }
 

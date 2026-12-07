@@ -7,7 +7,10 @@
  * 255 RGB colours, each layer RLE pairs (count 1..255, colour index; 0 = transparent).
  */
 import { parseEther, parseEventLogs, toHex, type Address, type Hex } from "viem";
-import { collectionAbi, factoryAbi } from "../abi.generated";
+import { collectionAbi, factoryAbi, vaultAbi } from "../abi.generated";
+
+/** Factory ABI plus the vault's errors, so a launch refused by the vault (NotEnoughCredits) reads as such. */
+const launchAbi = [...factoryAbi, ...vaultAbi.filter((x) => x.type === "error")] as const;
 import type { Chain } from "./chain";
 
 export const SIZE = 32;
@@ -366,7 +369,7 @@ export async function launch(
       c,
       await c.walletClient.writeContract({
         address: c.deployment.factory,
-        abi: factoryAbi,
+        abi: launchAbi,
         functionName: "createCollection",
         args: [
           {

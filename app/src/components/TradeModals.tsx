@@ -15,12 +15,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { encodeAbiParameters, formatEther, parseEther, type Address, type Hex } from "viem";
 import { vaultAbi } from "../abi.generated";
-import { useApp } from "../state";
+import { useApp, useGate } from "../state";
 import { explain, onTx, type Reader } from "../lib/chain";
 import { OpType } from "../lib/digest";
 import { nextSafeLeaf } from "../lib/keystore";
 import { accountsOfWallet, buy, depositNft, execute, LEAVES, readAccount, vaultApproved } from "../lib/session";
 import { readCollection, tokenState, type Collection, type Listing } from "../lib/market";
+import { readLaunchInfo } from "../lib/gate";
 import {
   Button,
   ButtonLink,
@@ -1004,6 +1005,145 @@ export function UnvaultModal({ col, tokenId, listed, onDone }: { col: Collection
               <Checkbox checked={checked} onChange={setChecked}>
                 I want to move this item out of the vault.
               </Checkbox>
+              <SignatureNote uses={1} />
+            </>
+          )}
+          {ops.error && (
+            <p className="hint err" role="alert">
+              {ops.error}
+            </p>
+          )}
+        </>
+      )}
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------------ burn for a launch credit
+
+const BURN_WORD = "BURN";
+
+/**
+ * Burns a launch-pass (Genesis) item from the unlocked vault account for one launch credit
+ * (OP_BURN_NFT, signed with the vault key like every other vault action). Irreversible, so
+ * it asks for a tick and the typed word BURN, and shows the credits before and after.
+ */
+export function BurnModal({ col, tokenId, listed, onDone }: { col: Collection; tokenId: bigint; listed: boolean; onDone: (changed?: boolean) => void }) {
+  const app = useApp();
+  const { reader, session, version } = app;
+  const { gate } = useGate();
+  const [checked, setChecked] = useState(false);
+  const [closedOk, setClosedOk] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [retry, setRetry] = useState(0);
+  const ops = useVaultOps();
+  const { data: info, error: infoError } = useLoad(
+    () => (reader && session ? readLaunchInfo(reader, session.accountId) : null),
+    [reader, session, version, retry],
+  );
+  // Launching is closed to this wallet: credits cannot be spent until the admin opens
+  // launches or allowlists it, so the burn needs one more acknowledgement.
+  const launchClosed = !!gate && !gate.launchesOpen && !gate.canLaunch;
+  // Burning must still be on for this collection, or the op fails and spends a signature.
+  const passOk = !!info?.pass?.collection && info.pass.collection.toLowerCase() === col.address.toLowerCase();
+  const confirmed = checked && typed.trim().toUpperCase() === BURN_WORD && (!launchClosed || closedOk);
+  const submit = async () => {
+    if (!confirmed || !passOk) return;
+    const data = encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [col.address, tokenId]);
+    const done = await ops.exec(`Burn ${col.name} #${tokenId}`, [{ label: "Burn", op: OpType.BurnNft, data }]);
+    if (done) onDone(true);
+  };
+  const progress = opSteps(["Burn"], ops.index, ops.phase);
+  const gateFooter = vaultGate(app, () => onDone(false), "burn");
+  const cost = info?.pass?.cost ?? null;
+  const before = info?.credits.total ?? null;
+  const loading = !info && !infoError;
+  const reason = infoError
+    ? "Launch credits could not be loaded"
+    : loading
+      ? "Loading launch credits…"
+      : !passOk
+        ? "Burning for launch credits is off for this collection"
+        : launchClosed && !closedOk
+          ? "Tick both boxes and type BURN to confirm"
+          : `Tick the box and type ${BURN_WORD} to confirm`;
+  const credit = (n: number | null) => (n === null ? (infoError ? "—" : <Skeleton w={40} />) : cost ? `${n} / ${cost}` : String(n));
+  return (
+    <Modal
+      open
+      onClose={() => onDone(false)}
+      title="Burn for a launch credit"
+      dismissible={!ops.pending}
+      footer={
+        gateFooter ?? (
+          <>
+            <Button size="lg" variant="ghost" onClick={() => onDone(false)} disabled={ops.pending}>
+              Keep it
+            </Button>
+            <Button
+              size="lg"
+              variant="danger"
+              icon="trash"
+              loading={ops.pending}
+              disabled={!confirmed || !passOk || !info}
+              disabledReason={reason}
+              onClick={() => void submit()}
+            >
+              Burn forever
+            </Button>
+          </>
+        )
+      }
+    >
+      <ItemSummary col={col} tokenId={tokenId} />
+      {ops.pending ? (
+        <PendingSteps steps={progress.steps} active={progress.active} />
+      ) : (
+        <>
+          <KeyValues
+            rows={[
+              { k: "From", v: session ? `Your PQ #${session.accountId}` : "Your vault" },
+              { k: "Launch credits now", v: credit(before) },
+              { k: "After this burn", v: credit(before === null ? null : before + 1), total: true },
+            ]}
+          />
+          {infoError && (
+            <p className="hint err" role="alert">
+              Could not load your launch credits ({infoError}).{" "}
+              <Button size="sm" variant="ghost" icon="refresh" onClick={() => setRetry(retry + 1)}>
+                Retry
+              </Button>
+            </p>
+          )}
+          {info && !passOk && (
+            <Callout tone="danger" icon="alert">
+              Burning for launch credits is not on for this collection right now (the admin changed or turned off the launch pass). Nothing can be burned here.
+            </Callout>
+          )}
+          {launchClosed && (
+            <Callout tone="danger" icon="alert">
+              Launching is closed to you right now. Credits can only be used once the admin opens launches to everyone or allowlists your wallet, and that may not happen. Until then a burn gives you credits you cannot use.
+            </Callout>
+          )}
+          <Callout tone="danger" icon="alert">
+            Burning destroys this item for good. It cannot be undone, restored or minted again, and it is not paid for: you get one launch credit, nothing else. Credits stay with this PQ account, cannot be sold or moved, and are spent when you launch a collection
+            {cost ? ` (${cost} per launch right now)` : ""}.{listed ? " Your current listing is closed." : ""} The admin can change the number of credits a launch needs (0 to 100) or turn burning off at any time, without delay; credits you hold are kept but may not be enough later.
+          </Callout>
+          {session && (
+            <>
+              <Checkbox checked={checked} onChange={setChecked}>
+                I understand this item is destroyed and I get no ETH back.
+              </Checkbox>
+              {launchClosed && (
+                <Checkbox checked={closedOk} onChange={setClosedOk}>
+                  I understand I cannot launch a collection right now and may never be able to use these credits.
+                </Checkbox>
+              )}
+              <Field label={`Type ${BURN_WORD} to confirm`}>
+                {(id, describedBy) => (
+                  <Input id={id} aria-describedby={describedBy} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" placeholder={BURN_WORD} mono />
+                )}
+              </Field>
               <SignatureNote uses={1} />
             </>
           )}

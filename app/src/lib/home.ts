@@ -30,7 +30,7 @@ export function blockTime(r: Reader, block: bigint): Promise<number> {
 
 /**
  * Distinct holders per collection. Tokens inside the vault belong to a vault account
- * (tracked from NftMinted / NftMoved / NftDeposited / NftUnvaulted); tokens that were
+ * (tracked from NftMinted / NftMoved / NftDeposited / NftUnvaulted / LaunchCreditEarned); tokens that were
  * withdrawn are looked up with ownerOf, since their later transfers happen outside the vault.
  */
 async function holders(r: Reader): Promise<Map<string, number>> {
@@ -55,6 +55,9 @@ async function holders(r: Reader): Promise<Map<string, number>> {
         break;
       case "NftUnvaulted":
         at(l.args.collection).set(l.args.tokenId, "out");
+        break;
+      case "LaunchCreditEarned": // burned for a launch credit: no holder any more
+        at(l.args.collection).delete(l.args.tokenId);
         break;
     }
   }

@@ -268,5 +268,7 @@ export function useGateActions() {
     proposeProtocolPayout: (to: Address) => run("Propose fee wallet", (step) => gateTx.proposeProtocolPayout(need(), to, step)),
     cancelProtocolPayout: () => run("Cancel fee wallet change", (step) => gateTx.cancelProtocolPayout(need(), step)),
     executeProtocolPayout: () => run("Apply fee wallet change", (step) => gateTx.executeProtocolPayout(need(), step)),
+    setLaunchBurnCost: (cost: number) => run("Set launch burn cost", (step) => gateTx.setLaunchBurnCost(need(), cost, step)),
+    setLaunchPass: (collection: Address) => run("Set launch pass", (step) => gateTx.setLaunchPass(need(), collection, step)),
   };
 }

@@ -39,6 +39,8 @@ export enum OpType {
   CancelRecovery = 9,
   StartRecovery = 10,
   RotateRecovery = 11,
+  BurnNft = 12,
+  ArmLaunch = 13,
 }
 
 const enc = new TextEncoder();

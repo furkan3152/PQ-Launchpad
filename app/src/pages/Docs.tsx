@@ -9,6 +9,7 @@ import source from "../../../docs/qwaddle-docs.md?raw";
 import { factoryAbi, vaultAbi } from "../abi.generated";
 import { explorerAddress } from "../lib/chain";
 import { listCollections } from "../lib/market";
+import { readLaunchPass } from "../lib/gate";
 import { useApp } from "../state";
 import { fmtDuration } from "../components/Security";
 import { Callout, CopyAddress, Icon, Skeleton, colLink, eth, fmtInt, useLoad } from "../components/ui";
@@ -234,12 +235,14 @@ function LiveGenesis() {
 }
 
 function LiveLaunch() {
-  const { gate, gateError } = useApp();
+  const { gate, gateError, reader, version } = useApp();
+  const pass = useLoad(() => (reader ? readLaunchPass(reader) : null), [reader, version]).data;
   if (gateError) return <Callout tone="danger" icon="alert">Could not read the launch gate: {gateError}</Callout>;
   return (
     <Live title="Launchpad on this network">
       <Row k="Launches" v={gate ? (gate.launchesOpen ? "Open to everyone" : "Closed (admin and allowlist only)") : undefined} />
       {gate && !gate.launchesOpen && <Row k="Allowlisted creators" v={fmtInt(gate.allowlist.length)} />}
+      {pass && <Row k="Genesis burns per launch" v={pass.collection ? (pass.cost === 0 ? "0 (free)" : fmtInt(pass.cost)) : "Burning is off"} />}
     </Live>
   );
 }

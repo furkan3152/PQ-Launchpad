@@ -8,12 +8,11 @@ import { explain, explorerAddress, explorerTx, type Reader } from "../lib/chain"
 import { blockTime } from "../lib/home";
 import {
   HOUSE_ACCOUNT,
-  PAY_MINT,
-  PAY_ROYALTY,
+  PAY_PRIMARY_FEE,
   readHouse,
   readPayoutConfig,
   readPayouts,
-  type FloorBuy,
+  type HousePurchase,
   type HouseAccount,
   type Payout,
   type PayoutConfig,
@@ -191,8 +190,9 @@ export function Treasury() {
 
       <Revenue cfg={cfg} />
       <Holdings house={house} />
-      <FloorBuys house={house} />
+      <Purchases house={house} />
       <FromOthers house={house} />
+      <Sales house={house} />
       <Withdrawals house={house} />
     </div>
   );
@@ -203,7 +203,8 @@ function Policy() {
     <section className="panel tr-policy" aria-label="Treasury policy">
       <div className="panel-b">
         <p>
-          <b>House account:</b> the house vault account (PQ #1) may buy items from the market. Every purchase made into PQ #1 is listed below.
+          <b>House account:</b> the house vault account (PQ #1) can buy and sell items on the market like any account. Every purchase into PQ #1 and every
+          sale by it is listed below.
         </p>
         <p className="hint">This is not an offer, a promise of future purchases, or an investment. Unaudited beta.</p>
       </div>
@@ -235,13 +236,16 @@ function PayoutAddress({ cfg }: { cfg: Loaded<PayoutConfig> }) {
 
 function PayoutAddressBody({ cfg }: { cfg: PayoutConfig }) {
   const now = Math.floor(Date.now() / 1000);
-  const ts = useTimes(cfg.history.slice(0, 5).map((h) => h.block));
+  const ts = useTimes(cfg.history.map((h) => h.block));
   if (!cfg.supported || !cfg.address) {
     return <p className="hint">This deployment predates direct payouts and has no protocol payout address.</p>;
   }
   return (
     <div className="stack">
-      <p className="hint">The primary fee and the market fee are sent here directly, inside the mint or sale transaction. Nothing is kept in the vault.</p>
+      <p className="hint">
+        The primary fee and the market fee are sent here directly, inside the mint or sale transaction. If this wallet refuses a payment, a market fee goes
+        to the seller's vault balance instead and a primary fee goes to the collection's payout wallet; nothing is held back for the protocol.
+      </p>
       <AddrLink address={cfg.address} label="Protocol payout address" />
       {cfg.house.map((h) => (
         <div key={h.collection} className="stack tight">
@@ -276,7 +280,7 @@ function PayoutAddressBody({ cfg }: { cfg: PayoutConfig }) {
         <details className="tr-hist">
           <summary>History ({fmtInt(cfg.history.length)})</summary>
           <ul>
-            {cfg.history.slice(0, 5).map((h, i) => (
+            {cfg.history.map((h, i) => (
               <li key={`${h.tx}-${i}`}>
                 <span>{h.kind === "changed" ? "Set to" : h.kind === "proposed" ? "Proposed" : "Cancelled"}</span>
                 <AccountRef address={h.to} />
@@ -302,11 +306,15 @@ function HouseSummary({ house }: { house: HouseState }) {
         <SectionError what="the house account" error={error} retry={retry} />
       ) : (
         <div className="stack">
-          <p className="hint">The house account earns no revenue. Floor buys count only purchases paid by its cosigner or the protocol payout wallet.</p>
+          <p className="hint">
+            The house account earns no protocol revenue. Proceeds of its own sales stay in its vault balance and are shown below. Purchases count only those
+            paid by its cosigner or a protocol payout wallet.
+          </p>
           <div className="tr-stats">
             <Stat size="sm" label="NFTs held" value={data ? fmtInt(data.held.length) : <Skeleton w={40} h={20} />} />
-            <Stat size="sm" label="Floor buys" value={data ? fmtInt(data.floorBuys.length) : <Skeleton w={40} h={20} />} />
-            <Stat size="sm" label="Spent on floor buys" value={data ? eth(data.spent) : <Skeleton w={60} h={20} />} unit={data ? "ETH" : undefined} />
+            <Stat size="sm" label="Purchases" value={data ? fmtInt(data.purchases.length) : <Skeleton w={40} h={20} />} />
+            <Stat size="sm" label="Spent on purchases" value={data ? eth(data.spent) : <Skeleton w={60} h={20} />} unit={data ? "ETH" : undefined} />
+            <Stat size="sm" label="Sales" value={data ? fmtInt(data.sales.length) : <Skeleton w={40} h={20} />} />
             <Stat size="sm" label="Withdrawn" value={data ? eth(data.withdrawn) : <Skeleton w={60} h={20} />} unit={data ? "ETH" : undefined} />
           </div>
           {data && (
@@ -353,8 +361,8 @@ function Revenue({ cfg }: { cfg: Loaded<PayoutConfig> }) {
         </>
       ) : (
         <>
-          <RevenueTotals data={data} protocol={protocol} />
-          <PayoutTable rows={data.rows.slice(0, limit)} protocol={protocol} />
+          <RevenueTotals data={data} cfg={cfg.data} />
+          <PayoutTable rows={data.rows.slice(0, limit)} />
           <MoreButton shown={limit} total={data.rows.length} onMore={() => setLimit((l) => l + PAGE)} />
           <RevenueNotes data={data} />
         </>
@@ -363,12 +371,16 @@ function Revenue({ cfg }: { cfg: Loaded<PayoutConfig> }) {
   );
 }
 
-/** House mint proceeds or royalties that went somewhere other than the current protocol payout wallet. */
-const offProtocol = (p: Payout, protocol: Address | null) =>
-  !!protocol && (p.kind === PAY_MINT || p.kind === PAY_ROYALTY) && lc(p.to) !== lc(protocol);
+/** Which payout setting a recipient is (or was): payouts always go to the wallet in force at the time. */
+function recipientRole(to: Address, cfg: PayoutConfig): string {
+  if (cfg.address && lc(to) === lc(cfg.address)) return " the protocol payout wallet";
+  const h = cfg.house.find((x) => x.payout && lc(x.payout) === lc(to));
+  if (h) return ` the ${h.name} payout wallet`;
+  if (cfg.former.has(lc(to))) return " a former payout wallet";
+  return "";
+}
 
-function RevenueTotals({ data, protocol }: { data: PayoutSummary; protocol: Address | null }) {
-  const off = data.rows.filter((p) => offProtocol(p, protocol));
+function RevenueTotals({ data, cfg }: { data: PayoutSummary; cfg: PayoutConfig }) {
   return (
     <div className="stack">
       <div className="tr-stats tr-rev">
@@ -381,34 +393,57 @@ function RevenueTotals({ data, protocol }: { data: PayoutSummary; protocol: Addr
         {data.byRecipient.map((t) => (
           <Fragment key={t.to}>
             <span className="label">
-              {eth(t.total, 6)} ETH ({transfers(t.count)}) to
-              {protocol && lc(t.to) === lc(protocol) ? " the protocol payout wallet" : ""}
+              {eth(t.total, 6)} ETH ({transfers(t.count)}) to{recipientRole(t.to, cfg)}
             </span>
             <AddrLink address={t.to} label="Recipient" />
           </Fragment>
         ))}
       </div>
-      {off.length > 0 && (
-        <Callout tone="gold" icon="alert">
-          {fmtInt(off.length)} house collection payout{off.length === 1 ? "" : "s"} went to a wallet other than the current protocol payout address
-          ({eth(off.reduce((t, p) => t + p.amount, 0n), 6)} ETH). Check the recipients below.
-        </Callout>
-      )}
     </div>
   );
 }
 
 function RevenueNotes({ data }: { data: PayoutSummary }) {
   return (
-    <p className="hint">
+    <>
+      <p className="hint">
       Counted from the vault's Payout events. Mint proceeds and royalties of other creators' collections go to those creators' own wallets and are not
       included{data.creators.count > 0 ? ` (${eth(data.creators.total)} ETH in ${transfers(data.creators.count)} so far)` : ""}.
-      {data.failed > 0 ? ` ${fmtInt(data.failed)} payout${data.failed === 1 ? " was" : "s were"} refused by the recipient and routed as the contract notes describe.` : ""}
-    </p>
+      {" "}A primary fee is included in a house collection's mint proceeds when the fee wallet refused it (it goes to the collection's payout wallet); a
+      refused market fee or royalty goes to the seller's vault balance and is not counted here.
+      {data.failed > 0 ? ` ${fmtInt(data.failed)} payout${data.failed === 1 ? " was" : "s were"} refused by the recipient:` : ""}
+      </p>
+      {data.failures.length > 0 && (
+        <Table lined compact caption="Refused payouts, newest first">
+          <thead>
+            <tr>
+              <Th>Kind</Th>
+              <Th num>Amount</Th>
+              <Th hideM>Refused by</Th>
+              <Th>Went to</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.failures.map((p, i) => (
+              <tr key={`${p.tx}-${i}`}>
+                <Td>{p.label}</Td>
+                <Td num className="mono">
+                  {eth(p.amount, 6)} ETH
+                </Td>
+                <Td hideM>
+                  <AccountRef address={p.to} />
+                </Td>
+                <Td>{p.kind === PAY_PRIMARY_FEE ? "Collection payout wallet" : "Seller's vault balance"}</Td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+      )}
+    </>
   );
 }
 
-function PayoutTable({ rows, protocol }: { rows: Payout[]; protocol: Address | null }) {
+function PayoutTable({ rows }: { rows: Payout[] }) {
   const ts = useTimes(rows.map((r) => r.block));
   return (
     <Table lined compact caption="Payouts, newest first">
@@ -425,15 +460,7 @@ function PayoutTable({ rows, protocol }: { rows: Payout[]; protocol: Address | n
           <tr key={`${p.tx}-${i}`}>
             <Td>
               <div className="stack tight">
-                <span>
-                  {p.label}
-                  {offProtocol(p, protocol) && (
-                    <span className="hint" title="Not the current protocol payout address">
-                      {" "}
-                      (other wallet)
-                    </span>
-                  )}
-                </span>
+                <span>{p.label}</span>
                 <span className="show-m mono faint">to {short(p.to)}</span>
               </div>
             </Td>
@@ -494,33 +521,33 @@ function Holdings({ house }: { house: HouseState }) {
   );
 }
 
-// ------------------------------------------------------------------ floor buys
+// ------------------------------------------------------------------ purchases by the house account
 
-function FloorBuys({ house }: { house: HouseState }) {
+function Purchases({ house }: { house: HouseState }) {
   const { data, error, retry } = house;
   return (
     <section className="tr-sec" aria-labelledby="tr-buys-h">
       <SectionHead
         id="tr-buys-h"
-        title="Floor buys"
-        actions={data && data.floorBuys.length > 0 ? <span className="tr-total">{eth(data.spent)} ETH spent</span> : undefined}
+        title="Purchases by the house account"
+        actions={data && data.purchases.length > 0 ? <span className="tr-total">{eth(data.spent)} ETH in total</span> : undefined}
       />
       {error && !data ? (
-        <SectionError what="floor buys" error={error} retry={retry} />
+        <SectionError what="purchases" error={error} retry={retry} />
       ) : !data ? (
         <SkeletonRows rows={3} />
-      ) : data.floorBuys.length === 0 ? (
-        <EmptyState compact title="No floor buys yet">
+      ) : data.purchases.length === 0 ? (
+        <EmptyState compact title="No purchases yet">
           Purchases into PQ #{HOUSE_ACCOUNT.toString()} paid by its cosigner wallet or the protocol payout wallet are listed here with their price.
         </EmptyState>
       ) : (
-        <BuyTable rows={data.floorBuys} cols={data.collections} caption="Floor buys by the house account, newest first" />
+        <BuyTable rows={data.purchases} cols={data.collections} caption="Purchases by the house account, newest first" />
       )}
     </section>
   );
 }
 
-/** Purchases into PQ #1 that other wallets paid for: shown, but not counted as house floor buys. */
+/** Purchases into PQ #1 that other wallets paid for: shown, but not counted as house purchases. */
 function FromOthers({ house }: { house: HouseState }) {
   const { data } = house;
   if (!data || data.fromOthers.length === 0) return null;
@@ -529,14 +556,14 @@ function FromOthers({ house }: { house: HouseState }) {
     <section className="tr-sec" aria-labelledby="tr-others-h">
       <SectionHead id="tr-others-h" title="Bought into PQ #1 by others" actions={<span className="tr-total">{eth(total)} ETH</span>} />
       <p className="hint">
-        Anyone can buy a listing into any vault account. These purchases were paid by other wallets, so they are not counted as floor buys above.
+        Anyone can buy a listing into any vault account. These purchases were paid by other wallets, so they are not counted as house purchases above.
       </p>
       <BuyTable rows={data.fromOthers} cols={data.collections} caption="Purchases into the house account paid by other wallets, newest first" buyer />
     </section>
   );
 }
 
-function BuyTable({ rows: all, cols, caption, buyer }: { rows: FloorBuy[]; cols: Map<string, Collection>; caption: string; buyer?: boolean }) {
+function BuyTable({ rows: all, cols, caption, buyer }: { rows: HousePurchase[]; cols: Map<string, Collection>; caption: string; buyer?: boolean }) {
   const [limit, setLimit] = useState(PAGE);
   const rows = all.slice(0, limit);
   const ts = useTimes(rows.map((r) => r.block));
@@ -582,6 +609,81 @@ function BuyTable({ rows: all, cols, caption, buyer }: { rows: FloorBuy[]; cols:
       </Table>
       <MoreButton shown={limit} total={all.length} onMore={() => setLimit((l) => l + PAGE)} />
     </>
+  );
+}
+
+// ------------------------------------------------------------------ sales by the house account
+
+/** Sales by PQ #1: their net proceeds are credited to its vault balance (no protocol revenue). */
+function Sales({ house }: { house: HouseState }) {
+  const { data } = house;
+  const [limit, setLimit] = useState(PAGE);
+  const rows = data?.sales.slice(0, limit) ?? [];
+  const ts = useTimes(rows.map((r) => r.block));
+  if (!data) return null;
+  return (
+    <section className="tr-sec" aria-labelledby="tr-sold-h">
+      <SectionHead
+        id="tr-sold-h"
+        title={`Sold by PQ #${HOUSE_ACCOUNT}`}
+        actions={data.sales.length > 0 ? <span className="tr-total">{eth(data.salesNet)} ETH to its vault balance</span> : undefined}
+      />
+      {data.sales.length === 0 ? (
+        <p className="hint">The house account has not sold anything.</p>
+      ) : (
+        <>
+          <p className="hint">
+            Net proceeds are the price minus the market fee and royalty (plus any fee or royalty a payout wallet refused), credited to PQ #
+            {HOUSE_ACCOUNT.toString()}'s vault balance like any seller's.
+          </p>
+          <Table lined compact caption={`Sales by PQ #${HOUSE_ACCOUNT}, newest first`}>
+            <thead>
+              <tr>
+                <Th>Item</Th>
+                <Th num>Price</Th>
+                <Th num>Net proceeds</Th>
+                <Th hideM>Buyer</Th>
+                <Th num>Tx</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((b, i) => {
+                const col = data.collections.get(lc(b.collection));
+                return (
+                  <tr key={`${b.tx}-${i}`}>
+                    <Td>
+                      <a className="tr-item" href={`#${itemLink(b.collection, b.tokenId)}`}>
+                        {col && (
+                          <span className="tr-thumb px-frame">
+                            <TokenImg col={col} id={b.tokenId} />
+                          </span>
+                        )}
+                        <span className="truncate">
+                          {col?.name ?? short(b.collection)} #{b.tokenId.toString()}
+                        </span>
+                      </a>
+                    </Td>
+                    <Td num className="mono">
+                      {eth(b.price, 6)} ETH
+                    </Td>
+                    <Td num className="mono">
+                      {b.net === null ? "—" : `${eth(b.net, 6)} ETH`}
+                    </Td>
+                    <Td hideM>
+                      <AccountRef account={b.buyerAccount} />
+                    </Td>
+                    <Td num>
+                      <TxLink hash={b.tx} when={ts.get(b.block)} />
+                    </Td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </Table>
+          <MoreButton shown={limit} total={data.sales.length} onMore={() => setLimit((l) => l + PAGE)} />
+        </>
+      )}
+    </section>
   );
 }
 

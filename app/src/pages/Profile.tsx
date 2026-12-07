@@ -63,6 +63,7 @@ import {
   Ticker,
   TokenImg,
   colLink,
+  Link,
   eth,
   fmtInt,
   itemLink,
@@ -70,6 +71,7 @@ import {
   useLoad,
 } from "../components/ui";
 import { loadDraft } from "../lib/studio";
+import { readLaunchInfo } from "../lib/gate";
 
 const TABS = ["collected", "in-wallet", "created", "listings", "activity", "wallet", "security"] as const;
 type Tab = (typeof TABS)[number];
@@ -215,8 +217,13 @@ function Vault({ tab }: { tab: Tab }) {
 }
 
 function VaultHeader({ data, listed, created }: { data: VaultData; listed?: number; created?: number }) {
-  const { chain, session } = useApp();
+  const { chain, session, reader, version } = useApp();
   const s = session!;
+  const [retry, setRetry] = useState(0);
+  const { data: launch, error: launchError } = useLoad(
+    () => (reader ? readLaunchInfo(reader, s.accountId) : null),
+    [reader, s.accountId, version, retry],
+  );
   const acct = useOnchainAccount();
   const usage = acct ? keyUsage(s, acct) : null;
   const { held, byAddr } = data;
@@ -254,6 +261,24 @@ function VaultHeader({ data, listed, created }: { data: VaultData; listed?: numb
           <Stat label="Items" value={num(held?.length)} />
           <Stat label="Listed" value={num(listed)} />
           <Stat label="Collections created" value={num(created)} />
+          {launch?.pass && (
+            <Stat
+              label="Launch credits"
+              value={launch.pass.cost > 0 ? `${launch.credits.total} / ${launch.pass.cost}` : String(launch.credits.total)}
+              sub={launch.pass.collection ? <Link to={colLink(launch.pass.collection)}>Burn Genesis to earn</Link> : undefined}
+            />
+          )}
+          {launchError && !launch && (
+            <Stat
+              label="Launch credits"
+              value="—"
+              sub={
+                <button type="button" className="link" onClick={() => setRetry(retry + 1)} title={launchError}>
+                  Could not load · Retry
+                </button>
+              }
+            />
+          )}
         </div>
       </div>
       <AccountCard />
@@ -694,7 +719,7 @@ function MyActivity({ data }: { data: VaultData }) {
     (filter === "mint" && a.kind === "mint") ||
     (filter === "trade" && a.kind === "sale") ||
     (filter === "list" && a.kind === "list") ||
-    (filter === "move" && (a.kind === "transfer" || a.kind === "unvault"));
+    (filter === "move" && (a.kind === "transfer" || a.kind === "unvault" || a.kind === "burn"));
   return (
     <>
       <div className="vt-toolbar">

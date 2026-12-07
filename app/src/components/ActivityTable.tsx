@@ -13,6 +13,7 @@ const LABEL: Record<Activity["kind"], string> = {
   unvault: "Unvault",
   cancel: "Cancelled",
   deposit: "Deposited",
+  burn: "Burned",
 };
 
 const ICON: Record<Activity["kind"], IconName> = {
@@ -23,6 +24,7 @@ const ICON: Record<Activity["kind"], IconName> = {
   unvault: "logout",
   cancel: "x",
   deposit: "vault",
+  burn: "trash",
 };
 
 // Block timestamps never change, so they are cached for the session.
@@ -154,7 +156,15 @@ export function ActivityTable({
                   )}
                 </Td>
                 <Td hideM>
-                  {a.kind === "unvault" ? <AccountRef address={a.to} /> : a.kind === "list" || a.kind === "cancel" ? <span className="faint">—</span> : <AccountRef account={a.account} />}
+                  {a.kind === "unvault" ? (
+                    <AccountRef address={a.to} />
+                  ) : a.kind === "burn" ? (
+                    <span className="faint">Launch credit</span>
+                  ) : a.kind === "list" || a.kind === "cancel" ? (
+                    <span className="faint">—</span>
+                  ) : (
+                    <AccountRef account={a.account} />
+                  )}
                 </Td>
                 <Td num>
                   <span className="ev-time">
