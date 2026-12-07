@@ -689,7 +689,9 @@ if (deployGenesis) {
   ]);
   const receipt = await publicClient.waitForTransactionReceipt({ hash });
   if (receipt.status !== "success") throw new Error(`createCollection ${hash} reverted`);
-  const [address] = await factory.read.collections([(await factory.read.collectionCount()) - 1n, 1n]);
+  // Read at the receipt's block: a load-balanced RPC can answer from a node one block behind.
+  const count = await factory.read.collectionCount({ blockNumber: receipt.blockNumber });
+  const [address] = await factory.read.collections([count - 1n, 1n], { blockNumber: receipt.blockNumber });
   // Saved before the setup, so a run that stops halfway can continue with GENESIS_RESUME.
   out.genesis = address!;
   writeFileSync(deploymentFile, JSON.stringify(out, null, 2) + "\n");

@@ -263,7 +263,8 @@ export async function proposeAdmin(
   }
   const receipt = await publicClient.waitForTransactionReceipt({ hash: await factory.write.transferAdmin([newAdmin], { account: deployer }) });
   if (receipt.status !== "success") throw new Error(`transferAdmin transaction ${receipt.transactionHash} reverted`);
-  if (getAddress(await factory.read.pendingAdmin()) !== getAddress(newAdmin)) throw new Error("after transferAdmin, pendingAdmin is not NEW_ADMIN");
+  // Read at the receipt's block: a load-balanced RPC can answer from a node one block behind.
+  if (getAddress(await factory.read.pendingAdmin({ blockNumber: receipt.blockNumber })) !== getAddress(newAdmin)) throw new Error("after transferAdmin, pendingAdmin is not NEW_ADMIN");
   log(`Factory admin transfer proposed to ${newAdmin} (${receipt.transactionHash}); it must call acceptAdmin()`);
   return { state: "pending", receipt };
 }
