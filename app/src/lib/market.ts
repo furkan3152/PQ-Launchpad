@@ -3,10 +3,11 @@
  * activity, all read straight from the chain. Immutable data (sealed trait sets,
  * token traits and images) is cached in memory; everything else is read fresh.
  */
-import { BaseError, ContractFunctionRevertedError, parseEventLogs, toFunctionSelector, type Address, type Log } from "viem";
+import { BaseError, ContractFunctionRevertedError, getAbiItem, parseEventLogs, toEventSelector, toFunctionSelector, type AbiEvent, type Address, type Log } from "viem";
 import { collectionAbi, factoryAbi, vaultAbi } from "../abi.generated";
 import { logsUpToHead, type Reader } from "./chain";
-import { scanStart, trimFrom } from "./resilience";
+import { ownerCacheFresh, scanStart } from "./resilience";
+import { scanLogs, type Counter, type EventStore } from "./logscan";
 import { isOfficial } from "./gate";
 
 /** Runs `fn` over `items` with at most `n` calls in flight. */
@@ -303,10 +304,6 @@ export type Activity =
   /** An NFT moved from a wallet back into a vault account (depositNFT). */
   | { kind: "deposit"; block: bigint; tx: string; account: bigint; collection: Address; tokenId: bigint };
 
-interface EventStore {
-  to: bigint;
-  logs: Log[];
-}
 const stores = new Map<string, EventStore>();
 const locks = new Map<string, Promise<Log[]>>();
 const CHUNK = 20_000n;
@@ -320,21 +317,37 @@ export function vaultLogs(r: Reader): Promise<Log[]> {
   return next;
 }
 
-async function fetchLogs(r: Reader, key: string): Promise<Log[]> {
-  const deployBlock = BigInt(r.deployment.deployBlock);
-  const store = stores.get(key) ?? { to: deployBlock - 1n, logs: [] };
-  const head = await r.publicClient.getBlockNumber({ cacheTime: 0 });
-  // The newest blocks are read again on every pass: a node may hold a block before its
-  // logs are indexed and answer [] for it, and that answer must not stick for the tab's life.
-  for (let from = scanStart(store.to, deployBlock); from <= head; from += CHUNK) {
-    const to = from + CHUNK - 1n > head ? head : from + CHUNK - 1n;
-    const logs = await logsUpToHead(() => r.publicClient.getLogs({ address: r.deployment.vault, fromBlock: from, toBlock: to }));
-    trimFrom(store.logs, from);
-    store.logs.push(...logs);
-    if (to > store.to) store.to = to;
-  }
-  stores.set(key, store);
-  return store.logs;
+const LISTED = toEventSelector(getAbiItem({ abi: vaultAbi, name: "Listed" }) as AbiEvent);
+const ACCOUNT_OPENED = toEventSelector(getAbiItem({ abi: vaultAbi, name: "AccountOpened" }) as AbiEvent);
+
+/** Vault counters with one event per increment: they tell when a node hid part of the history. */
+function vaultCounters(vault: Address): Counter[] {
+  return [
+    { topic: LISTED, read: (c, blockNumber) => c.readContract({ address: vault, abi: vaultAbi, functionName: "listingCount", blockNumber }) },
+    { topic: ACCOUNT_OPENED, read: (c, blockNumber) => c.readContract({ address: vault, abi: vaultAbi, functionName: "accountCount", blockNumber }) },
+  ];
+}
+
+function fetchLogs(r: Reader, key: string): Promise<Log[]> {
+  return scanLogs(r, key, r.deployment.vault, stores, vaultCounters(r.deployment.vault));
+}
+
+const owners = new Map<string, { at: number; sig: string; owner: Promise<Address> }>();
+
+/**
+ * ownerOf for a token that left the vault, reused for a few minutes (OWNER_TTL_MS) while
+ * its latest vault event (`sig`) stays the same. Lets pages that refresh every minute skip
+ * re-reading every withdrawn token; transfers between wallets show within that window.
+ */
+export function ownerOfCached(r: Reader, collection: Address, tokenId: bigint, sig: string): Promise<Address> {
+  const key = `${r.chainId}:${lc(collection)}:${tokenId}`;
+  const hit = owners.get(key);
+  if (hit && ownerCacheFresh(hit, sig, Date.now())) return hit.owner;
+  const owner = r.publicClient.readContract({ address: collection, abi: collectionAbi, functionName: "ownerOf", args: [tokenId] });
+  const entry = { at: Date.now(), sig, owner };
+  owners.set(key, entry);
+  owner.catch(() => owners.get(key) === entry && owners.delete(key));
+  return owner;
 }
 
 export async function activity(r: Reader): Promise<Activity[]> {

@@ -97,6 +97,27 @@ function readClient(chainId: number, rpc: string, fallbackRpc?: string): PublicC
   }) as PublicClient;
 }
 
+/**
+ * A reader client for a second opinion on log history: the fallback RPC alone (or the
+ * chain's public endpoint) when one differs from the main read RPC. Used when a contract
+ * counter says the main transport returned [] for part of the history. Falls back to the
+ * reader's own client (behind a load balancer a second scan often lands on another node).
+ */
+const historyClients = new Map<number, PublicClient>();
+export function historyClient(r: Reader): PublicClient {
+  if (r.chainId !== DEFAULT_CHAIN_ID) return r.publicClient;
+  const cached = historyClients.get(r.chainId);
+  if (cached) return cached;
+  const alt = [FALLBACK_RPC, PUBLIC_RPC[r.chainId]].find((u): u is string => !!u && u !== DEFAULT_RPC);
+  if (!alt) return r.publicClient;
+  const client = createPublicClient({
+    chain: chainDef(r.chainId, [alt]),
+    transport: http(alt, { batch: { batchSize: 50, wait: 8 }, retryCount: 2, timeout: 15_000 }),
+  }) as PublicClient;
+  historyClients.set(r.chainId, client);
+  return client;
+}
+
 async function loadDeployment(chainId: number): Promise<Deployment> {
   const res = await fetch(`/deployments/${chainId}.json`, { cache: "no-store" });
   if (!res.ok) throw new Error(`Qwaddle is not deployed on chain ${chainId}. Switch network in your wallet.`);

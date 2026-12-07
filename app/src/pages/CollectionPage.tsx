@@ -9,6 +9,7 @@ import {
   chance,
   fmtPct,
   mintState,
+  ownerOfCached,
   pool,
   readCollection,
   statsFor,
@@ -81,7 +82,8 @@ const lc = (a: string) => a.toLowerCase();
  */
 async function holders(r: Reader, col: Collection, acts: Activity[]): Promise<Map<bigint, string>> {
   const own = new Map<bigint, string>();
-  const outside = new Set<bigint>();
+  /** Tokens whose last vault event is an unvault, with that event as the cache key. */
+  const outside = new Map<bigint, string>();
   for (let i = acts.length - 1; i >= 0; i--) {
     const a = acts[i]!; // oldest to newest
     if (a.kind === "mint") {
@@ -91,11 +93,13 @@ async function holders(r: Reader, col: Collection, acts: Activity[]): Promise<Ma
       outside.delete(a.tokenId);
     } else if (a.kind === "unvault") {
       own.set(a.tokenId, `w:${lc(a.to)}`);
-      outside.add(a.tokenId);
+      outside.set(a.tokenId, `${a.block}:${a.tx}`);
     }
   }
-  await pool([...outside], 6, async (id) => {
-    const owner = await r.publicClient.readContract({ address: col.address, abi: collectionAbi, functionName: "ownerOf", args: [id] });
+  // ownerOf answers are reused for a few minutes (ownerOfCached), so the minute refresh
+  // does not re-read every withdrawn token.
+  await pool([...outside], 6, async ([id, sig]) => {
+    const owner = await ownerOfCached(r, col.address, id, sig);
     if (lc(owner) === lc(r.deployment.vault)) {
       const acct = await r.publicClient.readContract({ address: r.deployment.vault, abi: vaultAbi, functionName: "ownerAccount", args: [col.address, id] });
       own.set(id, `a:${acct}`);
@@ -103,6 +107,11 @@ async function holders(r: Reader, col: Collection, acts: Activity[]): Promise<Ma
   });
   return own;
 }
+
+/** Changes whenever the collection's vault activity changes (activity is newest first). */
+const actsSig = (acts: Activity[]) => `${acts.length}:${acts[0]?.tx ?? ""}:${acts[0]?.block ?? ""}`;
+/** With no new activity, listings and holders are re-read at most this often. */
+const QUIET_REFRESH_MS = 180_000;
 
 interface PageData {
   col: Collection;
@@ -112,7 +121,7 @@ interface PageData {
   owners: Map<bigint, string> | null;
 }
 
-type CollectionState = { data?: PageData; error?: string; notFound?: boolean; slow?: boolean };
+type CollectionState = { data?: PageData; error?: string; notFound?: boolean; slow?: boolean; failures?: number };
 
 /** Shown under the skeleton once a first load takes longer than this. */
 const SLOW_MS = 8000;
@@ -124,21 +133,36 @@ function useCollection(address: Address) {
   // Other people's listings, sales and mints: re-read when the tab comes back or every minute.
   const fresh = useRefreshOnVisible();
   const retry = useCallback(() => setNonce((n) => n + 1), []);
+  /** Listings and holders of the last pass, reused while nothing new happened (see QUIET_REFRESH_MS). */
+  const last = useRef<{ address: string; sig: string; at: number; listings: Listing[]; owners: Map<bigint, string> | null } | null>(null);
+  const lastVersion = useRef(version);
   useEffect(() => {
     if (!reader) return;
     let live = true;
+    // A transaction of this user (version bump) must show at once: no reuse then.
+    const forced = lastVersion.current !== version;
+    lastVersion.current = version;
     const slow = window.setTimeout(() => live && setState((s) => (s.data ? s : { ...s, slow: true })), SLOW_MS);
     (async () => {
       const col = await readCollection(reader, address);
       const [schema, all] = await Promise.all([traitSchema(reader, col), activity(reader)]);
       const acts = all.filter((a) => lc(a.collection) === lc(address));
-      const listings = await activeListings(reader, acts);
+      const sig = actsSig(acts);
+      const prev = last.current;
+      const quiet = !forced && !!prev && prev.address === lc(address) && prev.sig === sig && Date.now() - prev.at < QUIET_REFRESH_MS;
+      const listings = quiet ? prev.listings : await activeListings(reader, acts);
       if (!live) return;
       // Keep the holder count already on screen while it is read again.
-      setState((s) => ({ data: { col, schema, acts, listings, owners: s.data && lc(s.data.col.address) === lc(address) ? s.data.owners : null } }));
+      setState((s) => ({
+        failures: s.failures,
+        data: { col, schema, acts, listings, owners: s.data && lc(s.data.col.address) === lc(address) ? s.data.owners : null },
+      }));
+      if (quiet && prev.owners) return;
       // Holder count can need extra reads; fill it in afterwards.
       const owners = await holders(reader, col, acts).catch(() => null);
-      if (live) setState((s) => ({ data: { col, schema, acts, listings, owners: owners ?? s.data?.owners ?? null } }));
+      if (!live) return;
+      last.current = { address: lc(address), sig, at: Date.now(), listings, owners };
+      setState((s) => ({ failures: s.failures, data: { col, schema, acts, listings, owners: owners ?? s.data?.owners ?? null } }));
     })()
       .catch(async (e) => {
         if (!live) return;
@@ -146,7 +170,13 @@ function useCollection(address: Address) {
         const known = await reader.publicClient
           .readContract({ address: reader.deployment.factory, abi: factoryAbi, functionName: "isCollection", args: [address] })
           .catch(() => null);
-        if (live) setState((s) => (s.data ? s : known === false ? { notFound: true } : { error: explain(e), slow: s.slow }));
+        if (!live) return;
+        // Every failed pass bumps `failures`, which arms the next automatic retry.
+        setState((s) => {
+          const failures = (s.failures ?? 0) + 1;
+          if (s.data) return { ...s, failures };
+          return known === false ? { notFound: true, failures } : { error: explain(e), slow: s.slow, failures };
+        });
       })
       .finally(() => window.clearTimeout(slow));
     return () => {
@@ -154,7 +184,7 @@ function useCollection(address: Address) {
       window.clearTimeout(slow);
     };
   }, [reader, address, version, nonce, fresh]);
-  useAutoRetry(!!state.error && !state.data, !!state.data, retry);
+  useAutoRetry(!!state.error && !state.data, !!state.data, retry, state.failures ?? 0);
   return { ...state, retry };
 }
 

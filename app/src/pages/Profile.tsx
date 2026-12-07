@@ -69,6 +69,7 @@ import {
   riseStyle,
   useAutoRetry,
   useLoad,
+  useRefreshOnVisible,
 } from "../components/ui";
 import { loadDraft } from "../lib/studio";
 
@@ -87,21 +88,32 @@ interface Market {
 /** Collections, vault events, active listings and this account's holdings; reload after every tx. */
 function useVaultData() {
   const { reader, chain, session, version } = useApp();
-  const cols = useLoad(() => (reader ? listCollections(reader) : null), [reader, version]).data;
-  const market = useLoad(
+  // Sales, offers taken and transfers by others change this page too: re-read when the
+  // tab comes back or every minute. Collections change rarely, so they follow `version` only.
+  const fresh = useRefreshOnVisible();
+  const colsLoad = useLoad(() => (reader ? listCollections(reader) : null), [reader, version]);
+  const cols = colsLoad.data;
+  const marketLoad = useLoad(
     () => (reader ? activity(reader).then(async (acts): Promise<Market> => ({ acts, listings: await activeListings(reader, acts) })) : null),
-    [reader, version],
-  ).data;
-  const held = useLoad(() => (chain && session ? holdings(chain, session.accountId) : null), [chain, session?.accountId, version]).data;
+    [reader, version, fresh],
+  );
+  const market = marketLoad.data;
+  const heldLoad = useLoad(() => (chain && session ? holdings(chain, session.accountId) : null), [chain, session?.accountId, version, fresh]);
+  const held = heldLoad.data;
+  useAutoRetry(!!colsLoad.error && !cols, !!cols, colsLoad.retry, colsLoad.failures);
+  useAutoRetry(!!marketLoad.error && !market, !!market, marketLoad.retry, marketLoad.failures);
+  useAutoRetry(!!heldLoad.error && !held, !!held, heldLoad.retry, heldLoad.failures);
   const byAddr = useMemo(() => new Map((cols ?? []).map((c) => [lc(c.address), c])), [cols]);
-  const inWallet = useWalletItems(cols);
+  const inWallet = useWalletItems(cols, fresh);
   return { cols, byAddr, market, held, inWallet };
 }
 
 /** Qwaddle items the connected wallet itself holds, outside the vault (needs no PQ key). */
-function useWalletItems(cols: Collection[] | undefined) {
+function useWalletItems(cols: Collection[] | undefined, fresh = 0) {
   const { chain, version } = useApp();
-  return useLoad(() => (chain && cols ? walletItems(chain, chain.account, cols) : null), [chain, cols, version]).data;
+  const load = useLoad(() => (chain && cols ? walletItems(chain, chain.account, cols) : null), [chain, cols, version, fresh]);
+  useAutoRetry(!!load.error && !load.data, !!load.data, load.retry, load.failures);
+  return load.data;
 }
 type VaultData = ReturnType<typeof useVaultData>;
 
@@ -772,7 +784,7 @@ function Wallet() {
   const { chain, session, reader, run, version, busy } = useApp();
   const c = chain!;
   const s = session!;
-  const { acct, error: acctErr, retry: acctRetry } = useOnchainAccountState();
+  const { acct, error: acctErr, retry: acctRetry, failures: acctFails } = useOnchainAccountState();
   const usage = acct ? keyUsage(s, acct) : null;
   const [deposit, setDeposit] = useState("");
   const [withdraw, setWithdraw] = useState("");
@@ -782,9 +794,9 @@ function Wallet() {
   const flowsLoad = useLoad(() => (reader ? balanceFlows(reader, s.accountId) : null), [reader, s.accountId, version]);
   const flows = flowsLoad.data;
   // Failed reads retry by themselves; the panels below also offer a Retry button.
-  useAutoRetry(!!acctErr && !acct, !!acct, acctRetry);
-  useAutoRetry(!!bal.error && walletBal === undefined, walletBal !== undefined, bal.retry);
-  useAutoRetry(!!flowsLoad.error && !flows, !!flows, flowsLoad.retry);
+  useAutoRetry(!!acctErr && !acct, !!acct, acctRetry, acctFails);
+  useAutoRetry(!!bal.error && walletBal === undefined, walletBal !== undefined, bal.retry, bal.failures);
+  useAutoRetry(!!flowsLoad.error && !flows, !!flowsLoad.data, flowsLoad.retry, flowsLoad.failures);
 
   const dep = parseEthInput(deposit);
   const depErr = deposit && (dep === null || dep === 0n) ? "Enter an amount above 0." : dep && walletBal !== undefined && dep > walletBal ? "More than your wallet holds." : null;

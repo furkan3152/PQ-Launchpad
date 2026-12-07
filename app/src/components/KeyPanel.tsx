@@ -61,10 +61,10 @@ export function useOnchainAccount(): OnchainAccount | null {
 }
 
 /** Same as useOnchainAccount, plus the read error and a retry, for screens that must not spin forever. */
-export function useOnchainAccountState(): { acct: OnchainAccount | null; error: string | null; retry: () => void } {
+export function useOnchainAccountState(): { acct: OnchainAccount | null; error: string | null; retry: () => void; failures: number } {
   const { chain, session, version } = useApp();
-  const { data, error, retry } = useLoad(() => (chain && session ? readAccount(chain, session.accountId) : null), [chain, session?.accountId, version]);
-  return { acct: data ?? null, error, retry };
+  const { data, error, retry, failures } = useLoad(() => (chain && session ? readAccount(chain, session.accountId) : null), [chain, session?.accountId, version]);
+  return { acct: data ?? null, error, retry, failures };
 }
 
 /** One-time signatures used / left for the session key, taking the local watermark into account. */

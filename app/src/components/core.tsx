@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { formatEther, type Address } from "viem";
 import { useApp } from "../state";
 import { explain } from "../lib/chain";
-import { retryDelayMs } from "../lib/resilience";
+import { retryDelayMs, shouldAutoRetry } from "../lib/resilience";
 import { collectionImage, isNotRevealed, tokenImage, type Collection } from "../lib/market";
 import { Qelvin } from "./Qelvin";
 
@@ -42,11 +42,16 @@ export const rarityReady = (minted: bigint | number, supply: bigint | number) =>
 /**
  * Loads a promise-returning getter and re-runs it when deps change. `error` is a short
  * readable message (never viem's full dump with the request body); `retry` runs the
- * getter again and keeps the old data on screen while it does.
+ * getter again and keeps the old data on screen while it does. `failures` goes up on
+ * every failed pass (feed it to useAutoRetry).
  */
-export function useLoad<T>(fn: () => Promise<T> | null, deps: unknown[]): { data: T | undefined; error: string | null; retry: () => void } {
+export function useLoad<T>(
+  fn: () => Promise<T> | null,
+  deps: unknown[],
+): { data: T | undefined; error: string | null; retry: () => void; failures: number } {
   const [data, setData] = useState<T>();
   const [error, setError] = useState<string | null>(null);
+  const [failures, setFailures] = useState(0);
   const [nonce, setNonce] = useState(0);
   useEffect(() => {
     let live = true;
@@ -55,7 +60,11 @@ export function useLoad<T>(fn: () => Promise<T> | null, deps: unknown[]): { data
     setError(null);
     p.then(
       (v) => live && setData(v),
-      (e) => live && setError(explain(e)),
+      (e) => {
+        if (!live) return;
+        setError(explain(e));
+        setFailures((f) => f + 1);
+      },
     );
     return () => {
       live = false;
@@ -63,26 +72,49 @@ export function useLoad<T>(fn: () => Promise<T> | null, deps: unknown[]): { data
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, nonce]);
   const retry = useCallback(() => setNonce((n) => n + 1), []);
-  return { data, error, retry };
+  return { data, error, retry, failures };
 }
 
+const pageVisible = () => typeof document === "undefined" || document.visibilityState === "visible";
+const browserOnline = () => typeof navigator === "undefined" || navigator.onLine !== false;
+
 /**
- * Calls `retry` with backoff (5 s, 10 s, 20 s, ... up to 60 s) while `failed` is true.
- * The backoff starts over only after `succeeded` turns true.
+ * Retries a failed load with backoff (5 s, 10 s, 20 s, 40 s, then every 60 s) until it
+ * succeeds. Each failed pass (a new `failures` value) arms the next retry, so it keeps
+ * going even when the caller leaves its error on screen during the retry. Retries wait
+ * while the tab is hidden or the browser is offline, and run at once (backoff reset)
+ * when the tab comes back or the network returns. After MAX_AUTO_RETRIES in a row it
+ * stops until one of those events.
  */
-export function useAutoRetry(failed: boolean, succeeded: boolean, retry: () => void) {
+export function useAutoRetry(failed: boolean, succeeded: boolean, retry: () => void, failures = 0) {
   const tries = useRef(0);
   useEffect(() => {
     if (succeeded) tries.current = 0;
   }, [succeeded]);
   useEffect(() => {
     if (!failed) return;
-    const t = window.setTimeout(() => {
-      tries.current++;
+    const t = shouldAutoRetry(tries.current, pageVisible(), browserOnline())
+      ? window.setTimeout(() => {
+          if (!pageVisible() || !browserOnline()) return; // the visibility/online handlers take over
+          tries.current++;
+          retry();
+        }, retryDelayMs(tries.current))
+      : undefined;
+    const onBack = () => {
+      if (!pageVisible() || !browserOnline()) return;
+      window.clearTimeout(t);
+      tries.current = 0;
       retry();
-    }, retryDelayMs(tries.current));
-    return () => window.clearTimeout(t);
-  }, [failed, retry]);
+    };
+    const onVis = () => document.visibilityState === "visible" && onBack();
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("online", onBack);
+    return () => {
+      window.clearTimeout(t);
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("online", onBack);
+    };
+  }, [failed, failures, retry]);
 }
 
 /**
