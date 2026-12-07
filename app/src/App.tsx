@@ -46,7 +46,7 @@ function AdminGate() {
   return <Admin />;
 }
 
-const RESET_KEY = "qwaddle:notice:testnet-reset-v4";
+const RESET_KEY = "qwaddle:notice:testnet-reset-v5";
 
 /** One-time notice after the testnet contracts were replaced; dismissed per browser. */
 function ResetNotice() {
@@ -55,7 +55,7 @@ function ResetNotice() {
   return (
     <div className="strip" role="status">
       <span>
-        Testnet was upgraded on Dec 7 for a fix to trait randomness. Vaults and NFTs from the earlier test contracts stay on those contracts and are not shown here; open a new vault to keep testing.
+        Testnet was upgraded again on Dec 7 (direct payouts, burn-to-launch, team reserve and security fixes). Vaults and NFTs from the earlier test contracts stay on those contracts and are not shown here; open a new vault to keep testing.
       </span>
       <button
         type="button"
