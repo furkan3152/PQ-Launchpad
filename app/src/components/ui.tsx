@@ -5,6 +5,7 @@
 import type { ReactNode } from "react";
 import { EmptyState } from "./Feedback";
 import { ButtonLink } from "./Button";
+import { useDocTitle } from "../lib/title";
 
 export { eth, ethExact, ethN, short, fmtInt, mintedPct, rarityReady, useLoad, useAutoRetry, useRefreshOnVisible, Frost, Revealing, revealRetryMs, TokenImg, CollectionImg, Link, colLink, itemLink } from "./core";
 export { Icon, Seal, ICON_NAMES, type IconName, type IconProps } from "./Icon";
@@ -25,6 +26,7 @@ export { useReducedMotion, useTicker, useInView, riseStyle } from "./motion";
  * in the link. Nothing from that contract is shown, and no mint or buy is offered.
  */
 export function NotCollectionWarning({ address }: { address: string }) {
+  useDocTitle("Not a Qwaddle collection");
   return (
     <div className="page">
       <EmptyState
