@@ -45,6 +45,9 @@
  *                          Off the dev chain the price must be inside GENESIS_PRICE_MIN_ETH
  *                          (0.0001) .. GENESIS_PRICE_MAX_ETH (0.01). GENESIS_PRICE_USD (optional,
  *                          from genesis-price.ts) is only printed in the summary.
+ *                          GENESIS_START (unix seconds, default 0 = open as soon as sealed): the
+ *                          public mint opening time. It is immutable once Genesis is created, so
+ *                          off the dev chain it must be in the future and at most 30 days ahead.
  *   GENESIS_RESUME=0x...   continue the setup of a Genesis collection that was created but not
  *                          sealed (a run that stopped halfway). Deploys nothing new: reads what
  *                          is already on-chain and sends only the missing palette, categories,
@@ -150,6 +153,13 @@ const deploymentFile = join(here, "..", "..", "app", "public", "deployments", `$
 const TRAIT_BATCH = 6;
 /// Free team reserve of Genesis (setReserve before the seal). Also used by GENESIS_RESUME.
 const genesisReserve = BigInt(env("GENESIS_RESERVE", "333"));
+/// Public mint opening time of Genesis (immutable once created).
+const genesisStart = BigInt(env("GENESIS_START", "0"));
+{
+  const now = BigInt(Math.floor(Date.now() / 1000));
+  if (genesisStart < 0n || (genesisStart !== 0n && (genesisStart <= now || genesisStart > now + 30n * 86400n)))
+    throw new Error(`GENESIS_START ${genesisStart} must be 0 or a unix time in the next 30 days`);
+}
 
 /**
  * Uploads the palette, categories and traits of brand/genesis/traits.json and seals.
@@ -597,7 +607,7 @@ const summary: [string, string][] = [
   [
     "Genesis",
     deployGenesis
-      ? `yes: price ${formatEther(genesisPrice)} ETH${genesisUsd ? ` (~${genesisUsd} USD per genesis-price.ts)` : ""}, supply ${genesisSupply} (team reserve ${genesisReserve}, free), ${genesisPerWallet} per wallet`
+      ? `yes: price ${formatEther(genesisPrice)} ETH${genesisUsd ? ` (~${genesisUsd} USD per genesis-price.ts)` : ""}, supply ${genesisSupply} (team reserve ${genesisReserve}, free), ${genesisPerWallet} per wallet, public mint opens ${genesisStart === 0n ? "when sealed" : new Date(Number(genesisStart) * 1000).toISOString()}`
       : "no",
   ],
   ["new factory admin", newAdmin ? `${newAdmin} (must call acceptAdmin)` : "none (deployer stays admin)"],
@@ -681,7 +691,7 @@ if (deployGenesis) {
       maxSupply: genesisSupply,
       price: genesisPrice,
       maxPerWallet: genesisPerWallet,
-      startTime: 0n,
+      startTime: genesisStart,
       endTime: 0n,
       royaltyBps: 500,
       creatorAccountId: 1n,
