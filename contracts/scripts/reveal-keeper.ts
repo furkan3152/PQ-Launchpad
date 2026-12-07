@@ -29,10 +29,13 @@
  *   systemd:  Restart=always, Environment=COLLECTION=... RPC_URL=... KEEPER_KEY_FILE=...,
  *             ExecStart=/usr/bin/env npx tsx scripts/reveal-keeper.ts 10
  *   or pm2:   pm2 start "npx tsx scripts/reveal-keeper.ts 10" --name reveal-keeper
+ * As a web service (PORT set): GET / shows status JSON; GET /health answers 503 when no round
+ * finished recently, so the host can restart it.
  * Set NODE_USE_ENV_PROXY=1 when the RPC is reached through an HTTP proxy. Watch the logs
  * for "error" and "MISSED", and keep an eye on the keeper's balance.
  */
 import { existsSync, readFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createPublicClient, createWalletClient, http, parseAbi, type Hex } from "viem";
@@ -108,6 +111,22 @@ async function reportMissed(upTo: bigint) {
   }
 }
 
+// Hosted as a web service (PORT set, e.g. Render): a read-only status page for health checks
+// and monitoring. It shows public data only (addresses, counts, balance), never the key.
+const status = { ok: false, chainId, collection: col, keeper: account.address, lastRound: "", stored: "0", total: "0", missed: 0, lastError: "", balanceWei: "0" };
+const origLog = console.log;
+console.log = (...args: unknown[]) => {
+  if (String(args[1] ?? "").startsWith("MISSED")) status.missed++;
+  origLog(...args);
+};
+if (process.env.PORT) {
+  createServer((req, res) => {
+    const fresh = status.lastRound !== "" && Date.now() - Date.parse(status.lastRound) < Math.max(3 * interval, 60_000);
+    res.writeHead(req.url === "/health" && !fresh ? 503 : 200, { "content-type": "application/json", "cache-control": "no-store" });
+    res.end(JSON.stringify({ ...status, ok: fresh }, null, 2));
+  }).listen(Number(process.env.PORT), "0.0.0.0");
+}
+
 for (let i = 0; rounds === 0 || i < rounds; i++) {
   try {
     const [done, total] = await Promise.all([
@@ -124,8 +143,14 @@ for (let i = 0; rounds === 0 || i < rounds; i++) {
       await reportMissed(done);
       console.log(new Date().toISOString(), `all ${total} batches stored`);
     }
+    const [doneNow, bal] = await Promise.all([
+      pc.readContract({ address: col, abi, functionName: "revealedBatches" }),
+      pc.getBalance({ address: account.address }),
+    ]);
+    Object.assign(status, { lastRound: new Date().toISOString(), stored: doneNow.toString(), total: total.toString(), balanceWei: bal.toString(), lastError: "" });
   } catch (e) {
-    console.log(new Date().toISOString(), "error", (e as Error).message.split("\n")[0]);
+    status.lastError = (e as Error).message.split("\n")[0];
+    console.log(new Date().toISOString(), "error", status.lastError);
   }
   await new Promise((r) => setTimeout(r, interval));
 }
