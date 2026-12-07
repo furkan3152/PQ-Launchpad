@@ -11,7 +11,8 @@
  * next round sends again if it did not. Any batch that ended missed is logged once with a
  * "MISSED" line (grep for it in the logs or alerts).
  *
- * Key: its own small hot wallet, not the deployer. KEEPER_KEY_FILE is a JSON file
+ * Key: its own small hot wallet, not the deployer. On a hosted worker set KEEPER_PRIVATE_KEY
+ * as a secret environment variable; otherwise KEEPER_KEY_FILE is a JSON file
  * {"address","privateKey"} (default KEYS_DIR/keeper.json; KEYS_DIR defaults to
  * ~/.qwaddle-mainnet on chain 4663 and ~/.qwaddle-testnet elsewhere); create it with mode
  * 600 and fund it with a little ETH for gas only. Only on the testnet (46630), if that file
@@ -60,13 +61,22 @@ if (!process.env.RPC_URL && !(await pc.getCode({ address: col }))) {
 }
 const DIR = process.env.KEYS_DIR || join(homedir(), chainId === 4663 ? ".qwaddle-mainnet" : ".qwaddle-testnet");
 
-let keyFile = process.env.KEEPER_KEY_FILE ?? join(DIR, "keeper.json");
-if (!existsSync(keyFile)) {
-  if (chainId !== 46630 || process.env.KEEPER_KEY_FILE) throw new Error(`keeper key file not found: ${keyFile}`);
-  keyFile = join(DIR, "deployer.json");
-  console.warn(`WARNING: no keeper key; using the deployer key ${keyFile} (testnet only)`);
+function loadKey(): Hex {
+  // Hosted runs (e.g. a Render background worker) pass the key as a secret env var.
+  const fromEnv = process.env.KEEPER_PRIVATE_KEY?.trim();
+  if (fromEnv) {
+    if (!/^0x[0-9a-fA-F]{64}$/.test(fromEnv)) throw new Error("KEEPER_PRIVATE_KEY is not a 32-byte hex key");
+    return fromEnv as Hex;
+  }
+  let keyFile = process.env.KEEPER_KEY_FILE ?? join(DIR, "keeper.json");
+  if (!existsSync(keyFile)) {
+    if (chainId !== 46630 || process.env.KEEPER_KEY_FILE) throw new Error(`keeper key file not found: ${keyFile}`);
+    keyFile = join(DIR, "deployer.json");
+    console.warn(`WARNING: no keeper key; using the deployer key ${keyFile} (testnet only)`);
+  }
+  return JSON.parse(readFileSync(keyFile, "utf8")).privateKey as Hex;
 }
-const account = privateKeyToAccount(JSON.parse(readFileSync(keyFile, "utf8")).privateKey);
+const account = privateKeyToAccount(loadKey());
 if (chainId !== 46630) {
   // The keeper key sits on a long-running host; it must not be the deployer key.
   const deployers = new Set<string>();
