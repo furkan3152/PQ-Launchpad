@@ -54,7 +54,7 @@ export const EXECUTE_GAS: Readonly<Record<number, number>> = {
 };
 
 /** startRecovery() gas limit (recovery signature plus the new key's leaf-0 proof). */
-export const START_RECOVERY_GAS = 1_310_000; // largest sample 780,174
+export const START_RECOVERY_GAS = 1_400_000; // largest sample 780,174; re-measured after the withdraw change (suggested 1.32M), rounded up
 
 /**
  * execute() without its op body (signature check, leaf bookkeeping, the self-call), worst
