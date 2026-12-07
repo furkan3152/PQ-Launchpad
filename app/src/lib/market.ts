@@ -179,13 +179,17 @@ export function traitSchema(r: Reader, col: Collection): Promise<CategoryDef[]> 
 }
 
 /**
- * Traits come from the hash of the block after the mint (commit-reveal), so for a moment
- * after a mint seedOf / traitsOf / imageOf / tokenURI revert with NotRevealed. Readers
- * turn that into NotRevealedError so the UI can show a "revealing" state, not an error.
+ * Traits come from the hash of the L2 block after the mint (commit-reveal). seedOf /
+ * traitsOf / imageOf / tokenURI revert with NotRevealed until that batch is settled: its
+ * seed is stored by any later mint, transfer, listing or sale, or by reveal(), which anyone
+ * may call, within 256 L2 blocks of the mint; if nothing stores it in that window, the
+ * tokens get the fallback traits (the most common trait of each category, seed 0). Either
+ * way the first value these readers return is final. Readers turn NotRevealed into
+ * NotRevealedError so the UI can show a "revealing" state, not an error.
  */
 export class NotRevealedError extends Error {
   constructor() {
-    super("Traits are not revealed yet. They appear after the next block.");
+    super("Traits are not revealed yet. They appear once the reveal is stored on chain.");
     this.name = "NotRevealedError";
   }
 }
@@ -210,11 +214,19 @@ async function revealed<T>(p: Promise<T>): Promise<T> {
   }
 }
 
-/** Trait index per category. Rejects with NotRevealedError until the mint's block is revealed. */
+/** Trait index per category. Rejects with NotRevealedError until the mint's seed is stored. */
 export function tokenTraits(r: Reader, col: Address, id: bigint): Promise<number[]> {
   return once(`traits:${r.chainId}:${lc(col)}:${id}`, async () => {
     const idx = await revealed(r.publicClient.readContract({ address: col, abi: collectionAbi, functionName: "traitsOf", args: [id] }));
     return idx.map(Number);
+  });
+}
+
+/** True if the token's batch missed its reveal window and has the fallback traits (seed 0). */
+export function tokenUsesFallback(r: Reader, col: Address, id: bigint): Promise<boolean> {
+  return once(`fallback:${r.chainId}:${lc(col)}:${id}`, async () => {
+    const seed = await revealed(r.publicClient.readContract({ address: col, abi: collectionAbi, functionName: "seedOf", args: [id] }));
+    return BigInt(seed) === 0n;
   });
 }
 

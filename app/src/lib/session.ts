@@ -460,18 +460,41 @@ export async function mint(c: Chain, collection: Address, quantity: bigint, toAc
 }
 
 /**
- * Stores the trait seeds of pending mint batches whose block has passed. Normally the
- * next mint does this; it is only needed when nobody minted for 256 blocks.
+ * Stores the trait seeds of every mint batch pending when it is called (anyone may call
+ * reveal; a stored seed never changes). Any mint, transfer, listing or sale in the collection
+ * does the same. It must happen within 256 L2 blocks of the mint (about a minute when the
+ * chain is busy); a batch that misses that window gets the fallback traits (the most common
+ * trait of each category).
+ *
+ * A reveal mined in a batch's target block (the block right after the mint) stores nothing,
+ * yet succeeds. So this waits briefly for the target block, and checks after each receipt
+ * that the batches were settled, sending again if not (on a quiet chain no block is made
+ * without a transaction, so the first reveal may itself become the target block).
+ * Returns true once every batch pending at the call is settled.
  */
-export async function finishReveal(c: Chain, collection: Address) {
-  return wait(c, await c.walletClient.writeContract({
-    address: collection,
-    abi: collectionAbi,
-    functionName: "reveal",
-    args: [5n],
-    account: c.account,
-    chain: c.walletClient.chain,
-  }));
+export async function finishReveal(c: Chain, collection: Address, onStep?: (s: string) => void): Promise<boolean> {
+  const read = { address: collection, abi: collectionAbi } as const;
+  const goal = await c.publicClient.readContract({ ...read, functionName: "commitCount" });
+  let done = await c.publicClient.readContract({ ...read, functionName: "revealedBatches" });
+  for (let attempt = 0; attempt < 3 && done < goal; attempt++) {
+    const [, target] = await c.publicClient.readContract({ ...read, functionName: "commitOf", args: [goal - 1n] });
+    // eth_blockNumber is the L2 block number on Orbit (and block.number on the dev chain).
+    onStep?.("Waiting for the next block…");
+    for (let i = 0; i < 8 && (await c.publicClient.getBlockNumber({ cacheTime: 0 })) < target; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    onStep?.("Confirm the reveal in your wallet…");
+    const receipt = await wait(c, await c.walletClient.writeContract({
+      address: collection,
+      abi: collectionAbi,
+      functionName: "reveal",
+      args: [goal - done],
+      account: c.account,
+      chain: c.walletClient.chain,
+    }));
+    done = await c.publicClient.readContract({ ...read, functionName: "revealedBatches", blockNumber: receipt.blockNumber });
+  }
+  return done >= goal;
 }
 
 export interface CollectionConfig {

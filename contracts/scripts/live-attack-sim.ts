@@ -1,8 +1,8 @@
 /**
- * Read-only attack simulation against the live QwaddleVault (v3) deployment.
+ * Read-only attack simulation against the live QwaddleVault (v4) deployment.
  *
- * Every attempt is an eth_call with an explicit `from` address. No private key is loaded
- * and nothing is broadcast. The attacker model: someone who can send transactions from the
+ * Every attempt is an eth_call (or an eth_simulateV1 for multi-step cases) with an explicit
+ * `from` address. No private key is loaded and nothing is broadcast. The attacker model: someone who can send transactions from the
  * real cosigner address of a target account (for example after breaking its ECDSA key) but
  * does not hold the account's LMS keys.
  *
@@ -18,7 +18,17 @@
  * account's correctly signed op succeeds, the donor signature verifies once its account
  * state is rolled back, a proposed cosigner can accept, buy() at the listed price works.
  *
- *   cd contracts && npx tsx scripts/live-attack-sim.ts
+ * Trait reveal (v4): eth_simulateV1 runs a mint and the following L2 blocks on top of the
+ * live state (simulated blocks get their own L2 numbers and hashes from ArbSys). It checks
+ * that reveal() in the mint block and in the target block stores nothing, that seedOf /
+ * traitsOf / tokenURI revert NotRevealed until the seed is stored, that the vault refuses
+ * OP_LIST and OP_UNVAULT_NFT for such a token (OpFailed with NotRevealed), that the stored
+ * seed equals keccak(arbBlockHash(target), collection, batch) and does not change after
+ * later reveals and mints, and that a batch which missed its window keeps seed 0. Every
+ * stored batch on chain is checked against its target block hash.
+ *
+ *   cd contracts && RPC_URL=... npx tsx scripts/live-attack-sim.ts
+ *   (GENESIS=0x... overrides the collection; default is the v4 Genesis)
  */
 import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
@@ -51,9 +61,9 @@ const pc = createPublicClient({ transport: http(RPC, { timeout: 60_000, retryCou
 const chainId = BigInt(await pc.getChainId());
 const dep = JSON.parse(readFileSync(new URL(`../../app/public/deployments/${chainId}.json`, import.meta.url), "utf8"));
 const vault = dep.vault as Address;
-const GENESIS = (process.env.GENESIS ?? "0xd2cAA438B0891506ee5165925bD40b84Cb9d53C1") as Address;
-/** Another vault address for the wrong-vault case (the earlier testnet build). */
-const OTHER_VAULT = "0xfe50c546331b55924966b32b98707bec89883591" as Address;
+const GENESIS = (process.env.GENESIS ?? "0x94E665d3E68666aA8Fc223368B9Aa10ad8cf9530") as Address;
+/** Another vault address for the wrong-vault case (the v3 testnet build). */
+const OTHER_VAULT = "0x07595a9d1144a1e40d52b54269e39559881de890" as Address;
 
 // ------------------------------------------------------------------------------- ABI
 
@@ -72,6 +82,9 @@ const vAbi = parseAbi([
   "function holdingsOf(uint256) view returns (NftRef[])",
   "function pendingCosigner(uint256) view returns (address)",
   "function execute(uint256 accountId, uint8 opType, bytes opData, uint64 deadline, bytes sig) returns (bool)",
+  "function runOp(uint256 accountId, uint8 opType, bytes opData)",
+  "function ownerAccount(address, uint256) view returns (uint256)",
+  "event OpFailed(uint256 indexed accountId, uint32 leaf, uint8 opType, bytes reason)",
   "function startRecovery(uint256 accountId, address newCosigner, bytes newMainPub, bytes newMainPop, uint64 deadline, bytes recoverySig)",
   "function acceptCosigner(uint256 accountId)",
   "function finalizeRecovery(uint256 accountId)",
@@ -86,7 +99,7 @@ const vAbi = parseAbi([
   "error ListingInactive()", "error WrongPrice()", "error CapExceeded()", "error InsufficientBalance()",
   "error TransferFailed()", "error UnknownOp()", "error NoRecovery()", "error RecoveryNotReady()",
   "error ZeroAddress()", "error Expired()", "error OutOfGas()", "error OnlyVault()",
-  "error ReentrancyGuardReentrantCall()",
+  "error ReentrancyGuardReentrantCall()", "error NotRevealed()",
 ]);
 const colAbi = parseAbi([
   "function ownerOf(uint256) view returns (address)",
@@ -96,6 +109,19 @@ const colAbi = parseAbi([
   "function price() view returns (uint256)",
   "function totalMinted() view returns (uint256)",
   "function seedOf(uint256) view returns (bytes32)",
+  "function isRevealed(uint256) view returns (bool)",
+  "function traitsOf(uint256) view returns (uint256[])",
+  "function tokenURI(uint256) view returns (string)",
+  "function reveal(uint256 maxBatches)",
+  "function revealedBatches() view returns (uint256)",
+  "function commitCount() view returns (uint256)",
+  "function commitOf(uint256) view returns (uint256 firstId, uint256 targetBlock, bytes32 seed, bool missed)",
+  "function mintedBy(address) view returns (uint256)",
+  "function maxPerWallet() view returns (uint256)",
+  "function categoryCount() view returns (uint256)",
+  "function category(uint256) view returns (string name, uint256 traitCount, uint256 totalWeight)",
+  "function trait(uint256, uint256) view returns (string name, uint16 weight, bytes layer)",
+  "event Revealed(uint256 indexed batch, uint256 firstId, uint256 sourceBlock)",
   "error ERC721InsufficientApproval(address operator, uint256 tokenId)",
   "error ERC721IncorrectOwner(address sender, uint256 tokenId, address owner)",
   "error ERC721NonexistentToken(uint256 tokenId)",
@@ -254,7 +280,7 @@ if ((await pc.getStorageAt({ address: vault, slot: word(S.accountCount) })) !== 
 async function logs(event: any, args?: any) {
   const out: any[] = [];
   const latest = head.number!;
-  const step = 50_000n;
+  const step = 10_000n; // Alchemy caps eth_getLogs at 10k blocks
   for (let f = BigInt(dep.deployBlock); f <= latest; f += step) {
     const t = f + step - 1n > latest ? latest : f + step - 1n;
     out.push(...(await pc.getLogs({ address: vault, event, args, fromBlock: f, toBlock: t })));
@@ -300,7 +326,7 @@ for (const l of leafLogs) {
     if (Number(opType) === OP.RotateKey) { st.main = newPub; st.epoch += 1; } else st.rec = newPub;
   }
 }
-console.log(`past execute() with LMS signatures on v3: ${past.map((p) => `#${p.accountId}/${opName(p.opType)}/leaf${p.leaf}`).join(" ") || "none"}`);
+console.log(`past execute() with LMS signatures on v4 (${past.length}): ${past.map((p) => `#${p.accountId}/${opName(p.opType)}/leaf${p.leaf}`).join(" ") || "none"}`);
 
 // ------------------------------------------------------------------------------- keys
 
@@ -389,10 +415,17 @@ for (const [id, a] of accounts) {
     await sim(T, "B zero sig", C, vault, exec(id, op, data, DEADLINE, zeroSig(leaf)), `${n}: all-zero 2508-byte sig, leaf field ${leaf}`, { want: SIG });
     const dig = await digest(id, epoch, leaf, op, DEADLINE, data);
     await sim(T, "C wrong key", C, vault, exec(id, op, data, DEADLINE, hex(atk2.sign(leaf, bytes(dig)))), `${n}: fresh LMS key signs the exact ${T} digest`, { want: SIG });
+    // Two real signatures from other accounts per op (rotating), with attacker opData.
     const donors = realDonors.filter((d) => d.accountId !== id);
-    for (const d of donors.length ? donors : [xDonor]) {
+    const pick = donors.length ? [0, 1].map((k) => donors[(op * 2 + k) % donors.length]).filter((d, k, arr) => arr.indexOf(d) === k) : [xDonor];
+    for (const d of pick) {
       await sim(T, "D stolen sig retargeted", C, vault, exec(id, op, data, DEADLINE, d.leaf >= leaf ? d.sig : withLeaf(d.sig, leaf)), `${n}: real sig of ${d.from} (leaf ${d.leaf}${d.leaf >= leaf ? "" : `->${leaf}`}) with attacker opData`, { want: SIG });
     }
+  }
+  // Every real signature from another account, sent verbatim (its own op, data, deadline) for this account.
+  for (const d of realDonors.filter((d) => d.accountId !== id)) {
+    const dl = d.deadline > NOW ? d.deadline : DEADLINE;
+    await sim(T, "D stolen sig verbatim", C, vault, exec(id, d.opType, d.opData, dl, d.leaf >= leaf ? d.sig : withLeaf(d.sig, leaf)), `${opName(d.opType)}: real sig of ${d.from} (leaf ${d.leaf}${d.leaf >= leaf ? "" : `->${leaf}`}) with its own opData${dl === d.deadline ? "" : ", fresh deadline"}`, { want: SIG });
   }
 
   // Malformed / truncated signatures and leaf games (TransferNft opData).
@@ -405,7 +438,7 @@ for (const [id, a] of accounts) {
     ["2507-byte sig (truncated by 1)", randomSig(leaf, QWADDLE_SIG_LENGTH - 1), SIG],
     ["2509-byte sig", randomSig(leaf, QWADDLE_SIG_LENGTH + 1), SIG],
     ["all-zero 2508 bytes (leaf 0)", zeroSig(null), leaf > 0 ? LEAF : SIG],
-    ["truncated throwaway-valid sig (first 2000 bytes)", (xDonor.sig.slice(0, 2 + 4000) as Hex), SIG],
+    ["truncated throwaway-valid sig (first 2000 bytes)", (withLeaf(xDonor.sig, Math.max(leaf, X_LEAF)).slice(0, 2 + 4000) as Hex), SIG],
     ["leaf 1024 (out of range)", randomSig(1024), LEAF],
     ["leaf 0xffffffff", randomSig(0xffffffff), LEAF],
   ];
@@ -611,6 +644,294 @@ await sim("market", "P positive control", STRANGER, GENESIS, encodeFunctionData(
   await sim("market", "P positive control", STRANGER, GENESIS, encodeFunctionData({ abi: colAbi, functionName: "transferFrom", args: [STRANGER, rndAddr(), tid] }), `Genesis.transferFrom(owner -> other EOA, #${tid}) (override)`, { override: ov, expect: "success" });
 }
 
+// ------------------------------------------------------------- trait reveal (v4 design)
+
+console.log("\n=== trait reveal and mint limits (eth_simulateV1 on top of the live state) ===");
+type SimCall = { from: Address; to: Address; data: Hex; value?: bigint };
+type SimRes = { ok: boolean; ret: Hex; logs: any[]; err: string };
+type SimBlock = { number: bigint; hash: Hex; calls: SimRes[] };
+const toQ = (x: bigint) => `0x${x.toString(16)}`;
+function ovObj(o: Override) {
+  const out: Record<string, any> = {};
+  for (const e of o) {
+    const cur = (out[e.address.toLowerCase()] ??= {});
+    if (e.balance !== undefined) cur.balance = toQ(e.balance);
+    if (e.stateDiff) cur.stateDiff = { ...(cur.stateDiff ?? {}), ...Object.fromEntries(e.stateDiff.map((d) => [d.slot, d.value])) };
+  }
+  return out;
+}
+async function simulate(blocks: { calls: SimCall[]; override?: Override }[]): Promise<SimBlock[]> {
+  const r: any = await pc.request({
+    method: "eth_simulateV1" as any,
+    params: [{
+      blockStateCalls: blocks.map((b) => ({
+        ...(b.override ? { stateOverrides: ovObj(b.override) } : {}),
+        calls: b.calls.map((c) => ({ from: c.from, to: c.to, data: c.data, ...(c.value ? { value: toQ(c.value) } : {}), gas: toQ(30_000_000n) })),
+      })),
+      validation: false,
+    }, "latest"] as any,
+  });
+  return r.map((b: any) => ({
+    number: BigInt(b.number), hash: b.hash,
+    calls: b.calls.map((c: any) => {
+      const ok = c.status === "0x1";
+      let err = "";
+      if (!ok) {
+        const d = (c.returnData && c.returnData !== "0x" ? c.returnData : c.error?.data ?? "0x") as Hex;
+        try { err = d && d.length >= 10 ? decodeErrorResult({ abi: errAbi, data: d }).errorName : (c.error?.message ?? "empty revert"); } catch { err = `raw ${d.slice(0, 10)}`; }
+      }
+      return { ok, ret: c.returnData as Hex, logs: c.logs ?? [], err };
+    }),
+  }));
+}
+function note(target: string, group: string, from: string, attempt: string, expect: string, result: string, ok: boolean) {
+  rows.push({ n: rows.length + 1, target, group, from, attempt, expect, result, ok });
+  console.log(`${String(rows.length).padStart(3)} ${ok ? "ok  " : "FAIL"} [${target}] [${group}] ${attempt} -> ${result}`);
+}
+const gc = (fn: string, args: any[] = []) => encodeFunctionData({ abi: colAbi, functionName: fn as any, args: args as any });
+const gr = (fn: string, r: SimRes): any => decodeFunctionResult({ abi: colAbi, functionName: fn as any, data: r.ret });
+const vr = (fn: string, r: SimRes): any => decodeFunctionResult({ abi: vAbi, functionName: fn as any, data: r.ret });
+const short = (h: Hex) => `${h.slice(0, 10)}..`;
+/** A call that must revert with `want`. */
+const mustRevert = (target: string, group: string, from: string, attempt: string, r: SimRes, want: string) =>
+  note(target, group, from, attempt, want, r.ok ? `SUCCESS ${r.ret.slice(0, 18)}` : r.err, !r.ok && r.err === want);
+/** A call that must succeed and pass `test` (returns [ok, description]). */
+const mustPass = (target: string, group: string, from: string, attempt: string, r: SimRes, expect: string, test: (r: SimRes) => [boolean, string] = () => [true, "SUCCESS"]) => {
+  if (!r.ok) return note(target, group, from, attempt, expect, r.err, false);
+  const [ok, desc] = test(r);
+  note(target, group, from, attempt, expect, desc, ok);
+};
+const opFailedReason = (r: SimRes): string | undefined => {
+  const l = r.logs.find((x: any) => x.address.toLowerCase() === vault.toLowerCase() && x.topics[0] === OP_FAILED_TOPIC);
+  if (!l) return undefined;
+  const [, , reason] = decodeAbiParameters([{ type: "uint32" }, { type: "uint8" }, { type: "bytes" }], l.data) as [number, number, Hex];
+  try { return decodeErrorResult({ abi: errAbi, data: reason }).errorName; } catch { return `raw ${reason.slice(0, 10)}`; }
+};
+/** execute() that must run its signature check, spend the leaf, and fail inside with `want`. */
+const mustOpFail = (target: string, group: string, attempt: string, r: SimRes, want: string) => {
+  if (!r.ok) return note(target, group, "cosigner #X", attempt, `OpFailed(${want})`, r.err, false);
+  const ran = vr("execute", r) as boolean;
+  const why = opFailedReason(r);
+  note(target, group, "cosigner #X", attempt, `OpFailed(${want})`, ran ? "SUCCESS (op ran)" : `leaf spent, OpFailed(${why})`, !ran && why === want);
+};
+const mustOpRun = (target: string, group: string, attempt: string, r: SimRes) => {
+  if (!r.ok) return note(target, group, "cosigner #X", attempt, "success (op ran)", r.err, false);
+  const ran = vr("execute", r) as boolean;
+  note(target, group, "cosigner #X", attempt, "success (op ran)", ran ? "SUCCESS (op ran)" : `leaf spent, OpFailed(${opFailedReason(r)})`, ran);
+};
+const batchSeed = (h: Hex, b: bigint) => keccak256(enc("bytes32,address,uint256", [h, GENESIS, b]));
+const tokenSeed = (s: Hex, id: bigint) => keccak256(enc("bytes32,address,uint256", [s, GENESIS, id]));
+const revealedLogs = (r: SimRes) => r.logs
+  .filter((x: any) => x.address.toLowerCase() === GENESIS.toLowerCase() && x.topics[0] === keccak256(new TextEncoder().encode("Revealed(uint256,uint256,uint256)")))
+  .map((x: any) => ({ batch: BigInt(x.topics[1]), ...(() => { const [firstId, sourceBlock] = decodeAbiParameters([{ type: "uint256" }, { type: "uint256" }], x.data); return { firstId, sourceBlock }; })() }));
+const G = "Genesis";
+const MINTER = rndAddr(), MINTER2 = rndAddr();
+names.set(MINTER.toLowerCase(), "minter"); names.set(MINTER2.toLowerCase(), "minter 2");
+const richAll = (...who: Address[]): Override => who.map((w) => ({ address: w, balance: 10n ** 24n }));
+const LIST_PRICE = price * 2n;
+
+// S1: mint -> reveal in the mint block -> reveal in the target block -> store. One leaf of #X per execute.
+{
+  let done = false;
+  for (let attempt = 0; attempt < 4 && !done; attempt++) {
+    const tm = await pc.readContract({ address: GENESIS, abi: colAbi, functionName: "totalMinted" });
+    const cc = await pc.readContract({ address: GENESIS, abi: colAbi, functionName: "commitCount" });
+    const N = tm + 1n, KB = cc; // predicted token id and batch index
+    const dL = enc("address,uint256,uint256", [GENESIS, N, LIST_PRICE]);
+    const dU = enc("address,uint256,address", [GENESIS, N, STRANGER]);
+    const sL5 = await signX(OP.List, dL, { leaf: 5 }), sU6 = await signX(OP.UnvaultNft, dU, { leaf: 6 });
+    const sL7 = await signX(OP.List, dL, { leaf: 7 }), sL8 = await signX(OP.List, dL, { leaf: 8 });
+    const ex = (op: number, d: Hex, s: Hex): SimCall => ({ from: X_COSIGNER, to: vault, data: exec(X, op, d, DEADLINE, s) });
+    const g = (fn: string, args: any[] = [], from: Address = STRANGER): SimCall => ({ from, to: GENESIS, data: gc(fn, args) });
+    const res = await simulate([
+      { override: [...xOverride, ...richAll(MINTER, MINTER2, STRANGER)], calls: [
+        { from: MINTER, to: GENESIS, data: gc("mint", [1n, X]), value: price }, // 0
+        g("totalMinted"), g("commitCount"), // 1 2
+        g("reveal", [50n]), g("revealedBatches"), g("commitOf", [KB]), // 3 4 5
+        g("isRevealed", [N]), g("seedOf", [N]), g("traitsOf", [N]), g("tokenURI", [N]), // 6 7 8 9
+        { from: vault, to: vault, data: encodeFunctionData({ abi: vAbi, functionName: "runOp", args: [X, OP.List, dL] }) }, // 10
+        { from: vault, to: vault, data: encodeFunctionData({ abi: vAbi, functionName: "runOp", args: [X, OP.UnvaultNft, dU] }) }, // 11
+        ex(OP.List, dL, sL5), ex(OP.UnvaultNft, dU, sU6), // 12 13
+      ] },
+      { calls: [g("reveal", [50n]), g("revealedBatches"), g("commitOf", [KB]), g("isRevealed", [N]), g("seedOf", [N]), g("traitsOf", [N]), ex(OP.List, dL, sL7)] },
+      { calls: [
+        g("isRevealed", [N]), g("seedOf", [N]), g("reveal", [50n]), g("commitOf", [KB]), g("seedOf", [N]), g("traitsOf", [N]), g("tokenURI", [N]), // 0-6
+        ex(OP.List, dL, sL8), g("reveal", [50n]), { from: MINTER2, to: GENESIS, data: gc("mint", [1n, 1n]), value: price }, g("seedOf", [N]), g("commitOf", [KB]), // 7-11
+      ] },
+      { calls: [g("reveal", [50n]), g("seedOf", [N]), g("commitOf", [KB]), g("seedOf", [N + 1n]), g("isRevealed", [N + 1n])] },
+    ]);
+    const [b1, b2, b3, b4] = res;
+    if (!b1.calls[0].ok) throw new Error(`simulated mint failed: ${b1.calls[0].err}`);
+    if (gr("totalMinted", b1.calls[1]) !== N || gr("commitCount", b1.calls[2]) !== KB + 1n) { console.log("a real mint landed while preparing; retrying"); continue; }
+    done = true;
+    const target = b1.number + 1n;
+    console.log(`simulated mint of #${N} into #X in L2 block ${b1.number}: batch ${KB}, target block ${target}`);
+    const T = "Genesis reveal", A = "S pending token";
+    mustPass(T, A, "minter", `commit of batch ${KB} targets the next L2 block`, b1.calls[5], `target ${target}, seed 0`, (r) => { const [, tb, s, m] = gr("commitOf", r); return [tb === target && BigInt(s) === 0n && !m, `target ${tb}, seed ${short(s)}, missed ${m}`]; });
+    mustPass(T, "S reveal before target", "stranger", "reveal(50) in the mint block", b1.calls[3], "no-op: nothing stored", (r) => { const ev = revealedLogs(r).filter((e) => e.batch === KB); return [ev.length === 0 && gr("revealedBatches", b1.calls[4]) === KB && BigInt(gr("commitOf", b1.calls[5])[2]) === 0n, `Revealed events for batch ${KB}: ${ev.length}, revealedBatches ${gr("revealedBatches", b1.calls[4])}`]; });
+    mustPass(T, A, "stranger", "isRevealed in the mint block", b1.calls[6], "false", (r) => [gr("isRevealed", r) === false, String(gr("isRevealed", r))]);
+    mustRevert(T, A, "stranger", "seedOf in the mint block", b1.calls[7], "NotRevealed");
+    mustRevert(T, A, "stranger", "traitsOf in the mint block", b1.calls[8], "NotRevealed");
+    mustRevert(T, A, "stranger", "tokenURI in the mint block", b1.calls[9], "NotRevealed");
+    mustRevert("#X", A, "vault (self-call)", "runOp List of the pending token", b1.calls[10], "NotRevealed");
+    mustRevert("#X", A, "vault (self-call)", "runOp UnvaultNft of the pending token", b1.calls[11], "NotRevealed");
+    mustOpFail("#X", A, "execute List (valid sig, leaf 5) in the mint block", b1.calls[12], "NotRevealed");
+    mustOpFail("#X", A, "execute UnvaultNft (valid sig, leaf 6) in the mint block", b1.calls[13], "NotRevealed");
+    if (b2.number !== target) throw new Error("simulated block numbering is not sequential");
+    mustPass(T, "S reveal before target", "stranger", "reveal(50) in the target block", b2.calls[0], "no-op: nothing stored", (r) => { const ev = revealedLogs(r).filter((e) => e.batch === KB); const s = gr("commitOf", b2.calls[2])[2]; return [ev.length === 0 && gr("revealedBatches", b2.calls[1]) === KB && BigInt(s) === 0n, `Revealed events for batch ${KB}: ${ev.length}, revealedBatches ${gr("revealedBatches", b2.calls[1])}, seed ${short(s)}`]; });
+    mustPass(T, A, "stranger", "isRevealed in the target block", b2.calls[3], "false", (r) => [gr("isRevealed", r) === false, String(gr("isRevealed", r))]);
+    mustRevert(T, A, "stranger", "seedOf in the target block", b2.calls[4], "NotRevealed");
+    mustRevert(T, A, "stranger", "traitsOf in the target block", b2.calls[5], "NotRevealed");
+    mustOpFail("#X", A, "execute List (valid sig, leaf 7) in the target block", b2.calls[6], "NotRevealed");
+    mustPass(T, A, "stranger", "isRevealed after the target block, before any store", b3.calls[0], "false", (r) => [gr("isRevealed", r) === false, String(gr("isRevealed", r))]);
+    mustRevert(T, A, "stranger", "seedOf after the target block, before any store", b3.calls[1], "NotRevealed");
+    const want = batchSeed(b2.hash, KB);
+    mustPass(T, "P positive control", "stranger", "reveal(50) one block after the target stores the batch", b3.calls[2], `Revealed(${KB}, source ${target})`, (r) => { const ev = revealedLogs(r).find((e) => e.batch === KB); return [!!ev && ev.sourceBlock === target && ev.firstId === N, ev ? `Revealed(${ev.batch}, first ${ev.firstId}, source ${ev.sourceBlock})` : "no event"]; });
+    mustPass(T, "S seed formula", "stranger", "stored seed = keccak(arbBlockHash(target), collection, batch)", b3.calls[3], short(want), (r) => { const s = gr("commitOf", r)[2] as Hex; return [s === want, short(s)]; });
+    const tSeed = tokenSeed(want, N);
+    mustPass(T, "S seed formula", "stranger", "seedOf = keccak(batch seed, collection, tokenId)", b3.calls[4], short(tSeed), (r) => [gr("seedOf", r) === tSeed, short(gr("seedOf", r))]);
+    mustPass(T, "P positive control", "stranger", "traitsOf / tokenURI after the store", b3.calls[5], "success", () => [b3.calls[6].ok, `traits [${gr("traitsOf", b3.calls[5]).join(",")}], tokenURI ${b3.calls[6].ok ? "ok" : b3.calls[6].err}`]);
+    mustOpRun("#X", "P positive control", "execute List (valid sig, leaf 8) after the store", b3.calls[7]);
+    mustPass(T, "S seed immutable", "stranger", "seedOf after another reveal(50) and a mint by someone else", b3.calls[10], short(tSeed), (r) => [gr("seedOf", r) === tSeed && gr("commitOf", b3.calls[11])[2] === want && b3.calls[8].ok && b3.calls[9].ok, `${short(gr("seedOf", r))}, batch seed ${short(gr("commitOf", b3.calls[11])[2])}`]);
+    mustPass(T, "S seed immutable", "stranger", "seedOf one block later, after another reveal(50)", b4.calls[1], short(tSeed), (r) => [gr("seedOf", r) === tSeed && gr("commitOf", b4.calls[2])[2] === want && b4.calls[0].ok, short(gr("seedOf", r))]);
+    mustRevert(T, A, "stranger", `seedOf #${N + 1n} (minted one block earlier, now in its target block)`, b4.calls[3], "NotRevealed");
+    mustPass(T, A, "stranger", `isRevealed #${N + 1n} in its target block`, b4.calls[4], "false", (r) => [gr("isRevealed", r) === false, String(gr("isRevealed", r))]);
+  }
+  if (!done) throw new Error("could not simulate a mint against a stable totalMinted");
+}
+
+// S2: the vault's own store: a List one block after the target stores the batch itself.
+{
+  const tm = await pc.readContract({ address: GENESIS, abi: colAbi, functionName: "totalMinted" });
+  const N = tm + 1n;
+  const dL = enc("address,uint256,uint256", [GENESIS, N, LIST_PRICE]);
+  const res = await simulate([
+    { override: [...xOverride, ...richAll(MINTER)], calls: [{ from: MINTER, to: GENESIS, data: gc("mint", [1n, X]), value: price }, { from: STRANGER, to: GENESIS, data: gc("totalMinted") }] },
+    { calls: [{ from: STRANGER, to: GENESIS, data: gc("totalMinted") }] },
+    { calls: [{ from: X_COSIGNER, to: vault, data: exec(X, OP.List, dL, DEADLINE, await signX(OP.List, dL, { leaf: 5 })) }, { from: STRANGER, to: GENESIS, data: gc("isRevealed", [N]) }] },
+  ]);
+  if (gr("totalMinted", res[0].calls[1]) === N) {
+    mustOpRun("#X", "P positive control", "execute List one block after the target, no reveal() before: the vault stores the seed itself", res[2].calls[0]);
+    mustPass("Genesis reveal", "P positive control", "stranger", "isRevealed after that List", res[2].calls[1], "true", (r) => [gr("isRevealed", r) === true, String(gr("isRevealed", r))]);
+  } else console.log("S2 skipped: a real mint landed while preparing");
+}
+
+// S3: a batch that missed its 256-block window keeps seed 0 (fallback traits) and is never re-drawn.
+{
+  const C_TOTAL = 11n, C_COMMITS = 13n, C_REVEALED = 15n; // QwaddleCollection storage (after ERC721's six slots + description, _base, sealed_, _palette, _categories)
+  const [tm, cc, rb] = await Promise.all(["totalMinted", "commitCount", "revealedBatches"].map((f) => pc.readContract({ address: GENESIS, abi: colAbi, functionName: f as any }))) as bigint[];
+  const live = await Promise.all([C_TOTAL, C_COMMITS, C_REVEALED].map((s) => pc.getStorageAt({ address: GENESIS, slot: word(s) })));
+  if (BigInt(live[0]!) !== tm || BigInt(live[1]!) !== cc || BigInt(live[2]!) !== rb) throw new Error("collection storage layout mismatch");
+  const N = tm + 1n;
+  const tgt = (await pc.getBlockNumber()) - 400n;
+  const ov: Override = [{ address: GENESIS, stateDiff: [
+    { slot: word(C_TOTAL), value: word(N) },
+    { slot: word(C_COMMITS), value: word(cc + 1n) },
+    { slot: word(BigInt(keccak256(word(C_COMMITS))) + cc), value: word((tgt << 64n) | N) },
+    { slot: word(mapSlot(N, ERC721_OWNERS)), value: word(BigInt(vault)) },
+  ] }, ...richAll(MINTER)];
+  // Fallback traits: the most common trait of every category (first one on a tie).
+  const ncat = await pc.readContract({ address: GENESIS, abi: colAbi, functionName: "categoryCount" });
+  const fallback: bigint[] = [];
+  for (let c = 0n; c < ncat; c++) {
+    const [, cnt] = await pc.readContract({ address: GENESIS, abi: colAbi, functionName: "category", args: [c] });
+    let best = 0n, bw = -1;
+    for (let t = 0n; t < cnt; t++) { const [, w] = await pc.readContract({ address: GENESIS, abi: colAbi, functionName: "trait", args: [c, t] }); if (w > bw) { bw = w; best = t; } }
+    fallback.push(best);
+  }
+  const g = (fn: string, args: any[] = []): SimCall => ({ from: STRANGER, to: GENESIS, data: gc(fn, args) });
+  const res = await simulate([
+    { override: ov, calls: [g("commitOf", [cc]), g("isRevealed", [N]), g("seedOf", [N]), g("traitsOf", [N]), g("reveal", [50n]), g("revealedBatches"), g("seedOf", [N]), g("commitOf", [cc])] },
+    { calls: [{ from: MINTER, to: GENESIS, data: gc("mint", [1n, 1n]), value: price }, g("reveal", [50n]), g("seedOf", [N]), g("traitsOf", [N]), g("commitOf", [cc])] },
+  ]);
+  const [b1, b2] = res;
+  const T = "Genesis reveal", M = "S missed window";
+  console.log(`injected batch ${cc} (token #${N}) with target block ${tgt}, ${b1.number - tgt} L2 blocks ago (state override)`);
+  mustPass(T, M, "stranger", `batch ${cc} 400 blocks old, never stored: reported missed`, b1.calls[0], "missed, seed 0", (r) => { const [, , s, m] = gr("commitOf", r); return [m === true && BigInt(s) === 0n, `missed ${m}, seed ${short(s)}`]; });
+  mustPass(T, M, "stranger", "isRevealed of its token", b1.calls[1], "true", (r) => [gr("isRevealed", r) === true, String(gr("isRevealed", r))]);
+  mustPass(T, M, "stranger", "seedOf of its token", b1.calls[2], "0x0 (fallback)", (r) => [BigInt(gr("seedOf", r)) === 0n, short(gr("seedOf", r))]);
+  mustPass(T, M, "stranger", "traitsOf = most common trait per category", b1.calls[3], `[${fallback.join(",")}]`, (r) => { const t = gr("traitsOf", r) as bigint[]; return [t.join(",") === fallback.join(","), `[${t.join(",")}]`]; });
+  mustPass(T, M, "stranger", "reveal(50) on the missed batch: marks it, no draw", b1.calls[4], `Revealed(${cc}, source 0)`, (r) => { const ev = revealedLogs(r).find((e) => e.batch === cc); return [!!ev && ev.sourceBlock === 0n && gr("revealedBatches", b1.calls[5]) >= cc + 1n && BigInt(gr("seedOf", b1.calls[6])) === 0n && BigInt(gr("commitOf", b1.calls[7])[2]) === 0n, ev ? `Revealed(${ev.batch}, source ${ev.sourceBlock}), seed still ${short(gr("seedOf", b1.calls[6]))}` : "no event"]; });
+  mustPass(T, M, "stranger", "after a later mint and reveal: seed still 0, same traits (no re-roll)", b2.calls[2], "0x0", (r) => [b2.calls[0].ok && b2.calls[1].ok && BigInt(gr("seedOf", r)) === 0n && (gr("traitsOf", b2.calls[3]) as bigint[]).join(",") === fallback.join(",") && BigInt(gr("commitOf", b2.calls[4])[2]) === 0n, `${short(gr("seedOf", r))}, traits [${(gr("traitsOf", b2.calls[3]) as bigint[]).join(",")}]`]);
+}
+
+// S4: every batch on chain: stored seed matches its target block hash, and nothing changes it.
+{
+  const cc = await pc.readContract({ address: GENESIS, abi: colAbi, functionName: "commitCount" });
+  const tm = await pc.readContract({ address: GENESIS, abi: colAbi, functionName: "totalMinted" });
+  const live: { b: bigint; firstId: bigint; target: bigint; seed: Hex; missed: boolean }[] = [];
+  for (let b = 0n; b < cc; b++) {
+    const [firstId, target, seed, missed] = await pc.readContract({ address: GENESIS, abi: colAbi, functionName: "commitOf", args: [b] });
+    live.push({ b, firstId, target, seed, missed });
+    if (BigInt(seed) !== 0n) {
+      const h = (await pc.getBlock({ blockNumber: target })).hash as Hex;
+      note("Genesis reveal", "S live batch", "-", `batch ${b} (tokens from #${firstId}): seed vs keccak(hash of L2 block ${target}, collection, batch)`, short(batchSeed(h, b)), short(seed), seed === batchSeed(h, b));
+    } else {
+      note("Genesis reveal", "S live batch", "-", `batch ${b} (tokens from #${firstId}): not stored`, "stored or missed", missed ? "missed (fallback)" : "pending", true);
+    }
+  }
+  const ids = Array.from({ length: Number(tm) }, (_, i) => BigInt(i + 1));
+  const reads = (): SimCall[] => [...live.map((l) => ({ from: STRANGER, to: GENESIS, data: gc("commitOf", [l.b]) })), ...ids.map((id) => ({ from: STRANGER, to: GENESIS, data: gc("seedOf", [id]) }))];
+  const res = await simulate([
+    { override: richAll(MINTER2), calls: [...reads(), { from: STRANGER, to: GENESIS, data: gc("reveal", [1000n]) }, { from: MINTER2, to: GENESIS, data: gc("mint", [1n, 1n]), value: price }, { from: STRANGER, to: GENESIS, data: gc("reveal", [1000n]) }, ...reads()] },
+    { calls: [{ from: STRANGER, to: GENESIS, data: gc("reveal", [1000n]) }, ...reads()] },
+    { calls: [{ from: STRANGER, to: GENESIS, data: gc("reveal", [1000n]) }, ...reads()] },
+  ]);
+  const n = live.length + ids.length;
+  const snap = (calls: SimRes[]) => calls.map((r, i) => (r.ok ? (i < live.length ? gr("commitOf", r)[2] : gr("seedOf", r)) : `revert ${r.err}`) as string);
+  const before = snap(res[0].calls.slice(0, n));
+  const after1 = snap(res[0].calls.slice(n + 3, 2 * n + 3));
+  const after2 = snap(res[1].calls.slice(1));
+  const after3 = snap(res[2].calls.slice(1));
+  const extraOk = res[0].calls[n].ok && res[0].calls[n + 1].ok && res[0].calls[n + 2].ok && res[1].calls[0].ok && res[2].calls[0].ok;
+  for (let i = 0; i < n; i++) {
+    const what = i < live.length ? `batch ${live[i].b} seed` : `seedOf #${ids[i - live.length]}`;
+    const settledLive = i < live.length ? BigInt(live[i].seed) !== 0n || live[i].missed : true;
+    const same = before[i] === after1[i] && before[i] === after2[i] && before[i] === after3[i];
+    note("Genesis reveal", "S seed immutable", "stranger", `${what} across reveal(1000), a mint, and two more blocks of reveal(1000)`, "unchanged", same ? `unchanged ${String(before[i]).slice(0, 12)}` : `${before[i]} -> ${after1[i]} -> ${after2[i]} -> ${after3[i]}`, same && extraOk && settledLive && !String(before[i]).startsWith("revert"));
+  }
+}
+
+// S5: maxPerWallet counts per sending address (mintedBy), not per receiving account.
+{
+  const maxPW = await pc.readContract({ address: GENESIS, abi: colAbi, functionName: "maxPerWallet" });
+  const W1 = rndAddr(), W2 = rndAddr();
+  names.set(W1.toLowerCase(), "wallet A"); names.set(W2.toLowerCase(), "wallet B");
+  await sim("Genesis mint", "T wallet limit", W1, GENESIS, gc("mint", [maxPW + 1n, 1n]), `mint(${maxPW + 1n}) in one call, exact payment`, { value: price * (maxPW + 1n), override: rich(W1), want: ["WalletLimit"] });
+  const acct2 = accountCount >= 2n ? 2n : 1n;
+  const res = await simulate([{ override: richAll(W1, W2), calls: [
+    { from: W1, to: GENESIS, data: gc("mint", [maxPW, 1n]), value: price * maxPW },
+    { from: W1, to: GENESIS, data: gc("mint", [1n, acct2]), value: price },
+    { from: W2, to: GENESIS, data: gc("mint", [1n, 1n]), value: price },
+    { from: W1, to: GENESIS, data: gc("mintedBy", [W1]) },
+  ] }]);
+  const [b] = res;
+  mustPass("Genesis mint", "P positive control", "wallet A", `mint(${maxPW}) into #1`, b.calls[0], "success", () => [true, `SUCCESS, mintedBy ${gr("mintedBy", b.calls[3])}`]);
+  mustRevert("Genesis mint", "T wallet limit", "wallet A", `then mint(1) into another account #${acct2}`, b.calls[1], "WalletLimit");
+  mustPass("Genesis mint", "P positive control", "wallet B", "another wallet mints into #1 (no per-account cap by design)", b.calls[2], "success");
+}
+
+// S6: a cosigner change proposed before a key rotation dies with the old key.
+{
+  const PROP = rndAddr();
+  names.set(PROP.toLowerCase(), "proposed cosigner");
+  const dS = enc("address", [PROP]);
+  const dR = enc("bytes,bytes", [atkPub, hex(atk.sign(0, bytes(await keyPop(X, OP.RotateKey, atkPub))))]);
+  const res = await simulate([{ override: xOverride, calls: [
+    { from: X_COSIGNER, to: vault, data: exec(X, OP.SetCosigner, dS, DEADLINE, await signX(OP.SetCosigner, dS, { leaf: 5 })) },
+    { from: STRANGER, to: vault, data: encodeFunctionData({ abi: vAbi, functionName: "pendingCosigner", args: [X] }) },
+    { from: X_COSIGNER, to: vault, data: exec(X, OP.RotateKey, dR, DEADLINE, await signX(OP.RotateKey, dR, { leaf: 6 })) },
+    { from: STRANGER, to: vault, data: encodeFunctionData({ abi: vAbi, functionName: "pendingCosigner", args: [X] }) },
+    { from: PROP, to: vault, data: encodeFunctionData({ abi: vAbi, functionName: "acceptCosigner", args: [X] }) },
+  ] }]);
+  const [b] = res;
+  mustOpRun("#X", "P positive control", "execute SetCosigner(proposed), valid sig leaf 5", b.calls[0]);
+  mustPass("#X", "P positive control", "stranger", "pendingCosigner after the proposal", b.calls[1], "proposed", (r) => { const a = vr("pendingCosigner", r) as Address; return [a.toLowerCase() === PROP.toLowerCase(), label(a)]; });
+  mustOpRun("#X", "U rotate clears proposal", "execute RotateKey, valid sig leaf 6", b.calls[2]);
+  mustPass("#X", "U rotate clears proposal", "stranger", "pendingCosigner after the rotation", b.calls[3], "0x0", (r) => { const a = vr("pendingCosigner", r) as Address; return [BigInt(a) === 0n, a]; });
+  mustRevert("#X", "U rotate clears proposal", "proposed cosigner", "acceptCosigner after the rotation", b.calls[4], "NotCosigner");
+}
+
 // --------------------------------------------------------------------------- report
 
 const fails = rows.filter((r) => !r.ok);
@@ -619,7 +940,10 @@ const controls = rows.filter((r) => r.expect === "success");
 console.log("\n| # | target | group | from | attempt | expected | result | ok |\n|---|---|---|---|---|---|---|---|");
 for (const r of rows) console.log(`| ${r.n} | ${r.target} | ${r.group} | ${r.from} | ${r.attempt} | ${r.expect} | ${r.result} | ${r.ok ? "yes" : "NO"} |`);
 const byReason = new Map<string, number>();
-for (const r of attacks) byReason.set(r.result.replace(/\(.*$/, ""), (byReason.get(r.result.replace(/\(.*$/, "")) ?? 0) + 1);
+const bucket = (r: Row) => /^[A-Z][A-Za-z]+(\(|$)/.test(r.result) ? r.result.replace(/\(.*$/, "")
+  : r.result.startsWith("leaf spent, OpFailed(") ? r.result.replace(/^leaf spent, /, "")
+  : "state check (no-op / value as expected)";
+for (const r of attacks) byReason.set(bucket(r), (byReason.get(bucket(r)) ?? 0) + 1);
 console.log(`\nattack attempts: ${attacks.length}, reverted for the expected reason: ${attacks.filter((r) => r.ok).length}`);
 console.log(`revert reasons: ${[...byReason].map(([k, v]) => `${k} x${v}`).join(", ")}`);
 console.log(`positive controls: ${controls.length}, passed: ${controls.filter((r) => r.ok).length}`);

@@ -19,7 +19,7 @@ import {
   type Collection,
   type Listing,
 } from "../lib/market";
-import { mint } from "../lib/session";
+import { finishReveal, mint } from "../lib/session";
 import {
   WalletCapNote,
   AccountRef,
@@ -321,7 +321,7 @@ function Identity({ col, state }: { col: Collection; state: ReturnType<typeof mi
 // ------------------------------------------------------------------ mint
 
 function useMintInfo(col: Collection) {
-  const { reader, chain, session, version } = useApp();
+  const { reader, chain, version } = useApp();
   const [info, setInfo] = useState<{ batch: bigint; mine: bigint | null } | null>(null);
   useEffect(() => {
     if (!reader) return;
@@ -329,17 +329,16 @@ function useMintInfo(col: Collection) {
     const r = reader.publicClient;
     Promise.all([
       r.readContract({ address: col.address, abi: collectionAbi, functionName: "MAX_BATCH" }),
+      // The limit counts mints sent by each wallet (mintedBy), not mints received by an account.
       chain ? r.readContract({ address: col.address, abi: collectionAbi, functionName: "mintedBy", args: [chain.account] }) : Promise.resolve(null),
-      // The limit also applies per vault account (mintedTo), whichever wallet sends the mint.
-      chain && session ? r.readContract({ address: col.address, abi: collectionAbi, functionName: "mintedTo", args: [session.accountId] }) : Promise.resolve(null),
     ]).then(
-      ([batch, byWallet, toAccount]) => live && setInfo({ batch, mine: byWallet === null ? null : toAccount !== null && toAccount > byWallet ? toAccount : byWallet }),
+      ([batch, byWallet]) => live && setInfo({ batch, mine: byWallet }),
       () => live && setInfo(null),
     );
     return () => {
       live = false;
     };
-  }, [reader, chain, session?.accountId, col.address, version]);
+  }, [reader, chain, col.address, version]);
   return info;
 }
 
@@ -351,7 +350,14 @@ function MintBody({ col, state, onDone }: { col: Collection; state: "live" | "so
   const info = useMintInfo(col);
   const [qty, setQty] = useState(1);
   const [pending, setPending] = useState(false);
-  const [minted, setMinted] = useState<{ n: number; at: number; capped: "wallet" | "supply" | null; first: bigint | null } | null>(null);
+  const [minted, setMinted] = useState<{
+    n: number;
+    at: number;
+    capped: "wallet" | "supply" | null;
+    first: bigint | null;
+    /** Trait mode: whether the follow-up reveal was stored (false if it was skipped or failed). */
+    revealed: boolean;
+  } | null>(null);
   const left = col.maxSupply - col.totalMinted;
   const walletLeft = info?.mine != null ? col.maxPerWallet - info.mine : col.maxPerWallet;
   let cap = left < walletLeft ? left : walletLeft;
@@ -364,14 +370,25 @@ function MintBody({ col, state, onDone }: { col: Collection; state: "live" | "so
     if (!chain || !session) return;
     setPending(true);
     let first: bigint | null = null;
-    const ok = await run(`Mint ${q} × ${col.name}`, async () => {
+    let revealed = false;
+    const ok = await run(`Mint ${q} × ${col.name}`, async (step) => {
       const receipt = await mint(chain, col.address, BigInt(q), session.accountId, total);
       const [ev] = parseEventLogs({ abi: vaultAbi, eventName: "NftMinted", logs: receipt.logs });
       first = ev?.args.firstTokenId ?? null;
+      // Store the trait draw right away: if nothing in the collection does it within 256 L2
+      // blocks, the items get the fallback traits. The mint stands even if this is declined.
+      if (col.onchainTraits) {
+        try {
+          revealed = await finishReveal(chain, col.address, step);
+        } catch {
+          revealed = false;
+        }
+      }
     });
     setPending(false);
     // Caps as they stand after this mint (reads may refresh a block later).
-    if (ok) setMinted({ n: q, at: Date.now(), first, capped: walletLeft - BigInt(q) <= 0n ? "wallet" : left - BigInt(q) <= 0n ? "supply" : null });
+    if (ok)
+      setMinted({ n: q, at: Date.now(), first, revealed, capped: walletLeft - BigInt(q) <= 0n ? "wallet" : left - BigInt(q) <= 0n ? "supply" : null });
   };
 
   return (
@@ -406,7 +423,11 @@ function MintBody({ col, state, onDone }: { col: Collection; state: "live" | "so
             </b>
             <span>
               Sealed into your vault.
-              {col.onchainTraits ? " Traits are drawn from the next block, so the art shows as revealing for a moment." : " They join the grid as soon as the block is read."}
+              {!col.onchainTraits
+                ? " They join the grid as soon as the block is read."
+                : minted.revealed
+                  ? " Traits are drawn from the block after the mint and are now stored on chain."
+                  : " The traits are not stored yet. Open an item and click Reveal now within about a minute, or the items get the fallback (most common) traits."}
             </span>
             {minted.first !== null && (
               <span className="cp-minted-art">

@@ -16,6 +16,7 @@ import {
   readCollection,
   tokenState,
   tokenTraits,
+  tokenUsesFallback,
   isNotRevealed,
   traitSchema,
   type Activity,
@@ -81,6 +82,8 @@ interface ItemData {
   traits: number[];
   /** Traits not revealed yet (they come from the block after the mint). */
   revealing: boolean;
+  /** The mint's reveal window was missed, so the token has the fallback traits. */
+  fallback: boolean;
   state: TokenState;
   acts: Activity[];
   listings: Listing[];
@@ -101,6 +104,7 @@ async function loadItem(r: Reader, address: Address, tokenId: bigint): Promise<I
     activity(r),
     marketFeeBps(r).catch(() => null),
   ]);
+  const fallback = traits !== null && col.onchainTraits ? await tokenUsesFallback(r, address, tokenId).catch(() => false) : false;
   const [listings, ownerCosigner] = await Promise.all([
     activeListings(r, all).then((ls) => ls.filter((l) => lc(l.collection) === lc(address))),
     state.ownerAccount !== 0n ? readAccount(r, state.ownerAccount).then((a) => a.cosigner, () => null) : Promise.resolve(null),
@@ -108,7 +112,7 @@ async function loadItem(r: Reader, address: Address, tokenId: bigint): Promise<I
   const acts = all.filter(
     (a) => lc(a.collection) === lc(address) && (a.kind === "mint" ? tokenId >= a.first && tokenId < a.first + a.quantity : a.tokenId === tokenId),
   );
-  return { key: `${lc(address)}:${tokenId}`, col, schema, traits: traits ?? [], revealing: traits === null, state, acts, listings, feeBps, ownerCosigner };
+  return { key: `${lc(address)}:${tokenId}`, col, schema, traits: traits ?? [], revealing: traits === null, fallback, state, acts, listings, feeBps, ownerCosigner };
 }
 
 /** Every minted token's trait indices (cached for good by the lib), filled in progressively. */
@@ -158,15 +162,18 @@ function useRarity(data: ItemData | undefined, all: Map<bigint, number[]>, done:
     if (!data || !data.schema.length || !data.traits.length || !all.size) return null;
     const { schema, traits: mine, listings } = data;
     const tokenId = BigInt(data.key.split(":")[1]!);
+    // The full read may have run while this item was still revealing (it is left out then);
+    // count it with the traits this page just read so its own traits never show "0 of N".
+    const read = all.has(tokenId) ? all : new Map(all).set(tokenId, mine);
     const counts = schema.map(() => 0);
-    for (const t of all.values()) t.forEach((v, ci) => v === mine[ci] && counts[ci]!++);
+    for (const t of read.values()) t.forEach((v, ci) => v === mine[ci] && counts[ci]!++);
     // Same score as the collection page: sum of -log(creator weight chance); rank 1 = rarest.
     let rank: number | null = null;
     if (done) {
       const score = (t: number[]) => t.reduce((s, v, ci) => (schema[ci] ? s - Math.log(Math.max(1e-9, chance(schema[ci]!, v) / 100)) : s), 0);
       const me = score(mine);
       rank = 1;
-      for (const [id, t] of all) {
+      for (const [id, t] of read) {
         if (id === tokenId) continue;
         const s = score(t);
         if (s > me || (s === me && id < tokenId)) rank++;
@@ -176,7 +183,7 @@ function useRarity(data: ItemData | undefined, all: Map<bigint, number[]>, done:
       let f: bigint | null = null;
       for (const l of listings) {
         if (l.tokenId === tokenId) continue;
-        const t = all.get(l.tokenId);
+        const t = read.get(l.tokenId);
         if (t && t[ci] === mine[ci] && (f === null || l.price < f)) f = l.price;
       }
       return f;
@@ -185,7 +192,7 @@ function useRarity(data: ItemData | undefined, all: Map<bigint, number[]>, done:
     counts.forEach((c, ci) => {
       if (top === null || c < counts[top]! || (c === counts[top]! && chance(schema[ci]!, mine[ci]!) < chance(schema[top]!, mine[top]!))) top = ci;
     });
-    return { counts, sample: all.size, rank, traitFloor, top };
+    return { counts, sample: read.size, rank, traitFloor, top };
   }, [data, all, done]);
 }
 
@@ -516,7 +523,15 @@ function PricePanel({ data, tokenId, rarity, open }: { data: ItemData; tokenId: 
     ) : (
       <>
         <div className="ip-acts">
-          <Button size="lg" variant="primary" icon="tag" onClick={() => open({ kind: "list" })} loading={pending}>
+          <Button
+            size="lg"
+            variant="primary"
+            icon="tag"
+            onClick={() => open({ kind: "list" })}
+            loading={pending}
+            disabled={data.revealing}
+            title={data.revealing ? "Wait until the traits are revealed" : undefined}
+          >
             List for sale
           </Button>
           <Button size="lg" icon="send" onClick={() => open({ kind: "send" })} disabled={pending}>
@@ -524,10 +539,18 @@ function PricePanel({ data, tokenId, rarity, open }: { data: ItemData; tokenId: 
           </Button>
         </div>
         <div className="ip-extra">
-          <Button size="sm" variant="ghost" icon="logout" onClick={() => open({ kind: "unvault" })} disabled={pending}>
+          <Button
+            size="sm"
+            variant="ghost"
+            icon="logout"
+            onClick={() => open({ kind: "unvault" })}
+            disabled={pending || data.revealing}
+            title={data.revealing ? "Wait until the traits are revealed" : undefined}
+          >
             Withdraw to wallet
           </Button>
         </div>
+        {data.revealing && <p className="small muted">Listing and withdrawing open once the traits are revealed.</p>}
       </>
     );
   } else if (role === "owner-locked") {
@@ -656,7 +679,9 @@ function RevealPanel({ col }: { col: ItemData["col"] }) {
     const t = window.setInterval(() => setNow(Date.now()), 5000);
     return () => window.clearInterval(t);
   }, []);
-  const slow = now - since > 60_000;
+  // The reveal must be stored within 256 L2 blocks (about a minute when the chain is busy),
+  // so the button shows at once; the hint below adds urgency after a while.
+  const slow = now - since > 20_000;
   return (
     <section className="panel rise" style={riseStyle(3)} aria-labelledby="ip-traits-h">
       <div className="panel-h">
@@ -668,13 +693,29 @@ function RevealPanel({ col }: { col: ItemData["col"] }) {
       <div className="panel-b reveal-note" role="status">
         <Qelvin pose="think" size={80} />
         <div className="stack tight">
-          <p>Revealing traits. They are drawn from the hash of the block after the mint, so they show up a moment after minting.</p>
-          <p className="small muted">This page checks again by itself.</p>
-          {slow && chain && (
+          <p>
+            Revealing traits. They are drawn from the hash of the block after the mint and show here once that result is
+            stored on chain. After that they never change.
+          </p>
+          <p className="small muted">
+            The next mint, transfer, listing or sale in this collection stores it, and so can anyone with one transaction. It
+            has to happen within 256 blocks of the mint (about a minute when the chain is busy). If it does not, the item gets
+            the fallback: the most common trait of each category. This page checks again by itself.
+          </p>
+          {chain && (
             <p className="small muted">
-              Still waiting? If no one has minted for a while, the reveal needs one more transaction.{" "}
-              <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => void run("Finish reveal", () => finishReveal(chain, col.address))}>
-                Finish reveal
+              {slow ? "Still waiting? Store it now so the drawn traits count." : "You can store it yourself now."}{" "}
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={!!busy}
+                onClick={() =>
+                  void run("Reveal now", async (step) => {
+                    if (!(await finishReveal(chain, col.address, step))) throw new Error("The reveal is not stored yet. Wait a moment and try again.");
+                  })
+                }
+              >
+                Reveal now
               </Button>
             </p>
           )}
@@ -697,7 +738,7 @@ function Traits({ data, rarity, done }: { data: ItemData; rarity: Rarity | null;
         <span className="faint num">{schema.length}</span>
         <span className="grow" />
         {!ready ? (
-          <span className="faint small">Rarity settles as more mint</span>
+          <span className="faint small">Rarity settles as more are minted</span>
         ) : rarity?.rank ? (
           <span className={`badge ip-rank ${rarity.rank <= Math.max(1, Math.ceil(rarity.sample / 10)) ? "gold" : ""}`}>
             Rarity rank <b>#{fmtInt(rarity.rank)}</b> of {fmtInt(rarity.sample)}
@@ -707,6 +748,12 @@ function Traits({ data, rarity, done }: { data: ItemData; rarity: Rarity | null;
         )}
       </div>
       <div className="panel-b">
+        {data.fallback && (
+          <p className="small muted">
+            The reveal for this mint was not stored within 256 blocks, so this item has the fallback traits: the most common
+            trait of each category. They never change.
+          </p>
+        )}
         <ul className="ip-traits">
           {schema.map((cat, ci) => {
             const t = traits[ci];
@@ -833,7 +880,7 @@ function MobileBar({ data, open }: { data: ItemData; open: (m: ModalState) => vo
   let action: { label: string; icon: IconName; run: () => void; primary: boolean } | null = null;
   if (role === "visitor" && l) action = { label: "Buy now", icon: "cart", run: () => open({ kind: "buy", listing: l, tokenId: l.tokenId }), primary: true };
   else if (role === "wallet") action = { label: "Deposit to vault", icon: "vault", run: () => open({ kind: "deposit" }), primary: true };
-  else if (role === "owner" && !l) action = { label: "List for sale", icon: "tag", run: () => open({ kind: "list" }), primary: true };
+  else if (role === "owner" && !l && !data.revealing) action = { label: "List for sale", icon: "tag", run: () => open({ kind: "list" }), primary: true };
   else if (role === "owner" && l) action = { label: "Edit price", icon: "tag", run: () => open({ kind: "edit", listing: l }), primary: false };
   if (!action) return null;
   return (

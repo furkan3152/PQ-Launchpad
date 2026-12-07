@@ -212,7 +212,7 @@ function Hero({ col, data }: { col: Collection; data: HomeData }) {
   const [party, setParty] = useState<{ key: number; n: number; first: bigint | null } | null>(null);
   useEffect(() => {
     if (!party) return;
-    // Long enough for the traits to be revealed (they come from the next block).
+    // Long enough for the traits to be revealed in a busy mint (the next mint stores them).
     const id = window.setTimeout(() => setParty(null), 15000);
     return () => window.clearTimeout(id);
   }, [party]);
@@ -510,7 +510,7 @@ function MintParty({ n, first, col, onClose }: { n: number; first: bigint | null
         </b>
         <span>
           {n === 1 ? "It is" : "They are"} in your vault now.
-          {col.onchainTraits && " Traits are drawn from the next block, so the art shows as revealing for a moment."}
+          {col.onchainTraits && " Traits are drawn from the next block and shown once they are stored on chain, so the art shows as revealing until then."}
         </span>
         {first !== null && (
           <span className="cp-minted-art">

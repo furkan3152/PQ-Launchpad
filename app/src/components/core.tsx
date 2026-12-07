@@ -65,11 +65,12 @@ export function Frost({ label }: { label?: string }) {
 
 /**
  * Shown where a token's art would be while its traits are still being revealed: traits
- * come from the hash of the block after the mint, so they appear a moment later.
+ * come from the hash of the block after the mint and show once that seed is stored on
+ * chain (by the next mint, transfer, listing or sale, or by anyone's reveal).
  */
 export function Revealing({ size = 40 }: { size?: number }) {
   return (
-    <span className="reveal-wait" role="status" title="Traits appear after the next block">
+    <span className="reveal-wait" role="status" title="Traits appear once the reveal is stored on chain">
       <Qelvin pose="think" size={size} />
       <span className="reveal-wait-t">Revealing…</span>
     </span>

@@ -1,11 +1,18 @@
 /**
- * Qwaddle end-to-end test on Robinhood Chain testnet (chain id 46630), v3 contracts.
+ * Qwaddle end-to-end test on Robinhood Chain testnet (chain id 46630), v4 contracts
+ * (vault and factory from app/public/deployments/46630.json, Genesis from GENESIS or the
+ * v4 default below; the script checks that Genesis belongs to that vault).
  *
  * Real LMS signatures, real transactions, eight independent wallets (A–H), each with its
- * own PQ account. Resumable: progress lives in ~/.qwaddle-testnet/e2e-state-v3.json.
- * EOAs A–F are read from ~/.qwaddle-testnet/e2e-wallets.json (read only); the v3 LMS
- * masters of every account and the EOAs G and H live in ~/.qwaddle-testnet/e2e-wallets-v3.json
- * (chmod 600). Secrets are never printed.
+ * own PQ account. Resumable: progress lives in ~/.qwaddle-testnet/e2e-state-<E2E_TAG>.json
+ * (E2E_TAG defaults to v4). EOAs A–F are read from ~/.qwaddle-testnet/e2e-wallets.json and
+ * the EOAs G and H from e2e-wallets-v3.json (both read only), so leftovers from earlier runs
+ * are used before the deployer funds anything. The LMS masters of every account are new
+ * for each tag and live in ~/.qwaddle-testnet/e2e-wallets-<E2E_TAG>.json (chmod 600).
+ * Secrets are never printed.
+ *
+ * Env: RPC_URL (default: the public testnet RPC). With a proxied RPC, run Node with
+ * NODE_USE_ENV_PROXY=1.
  *
  *   npx tsx scripts/testnet-e2e.ts            run (or resume) every scenario
  *   npx tsx scripts/testnet-e2e.ts probe      print on-chain state only
@@ -36,6 +43,7 @@ import {
   decodeFunctionData,
   defineChain,
   encodeAbiParameters,
+  encodeFunctionData,
   http,
   nonceManager,
   parseAbi,
@@ -63,12 +71,15 @@ import { collectionAbi, factoryAbi, vaultAbi } from "../../app/src/abi.generated
 // ------------------------------------------------------------------ config
 
 const CHAIN_ID = 46630n;
-const RPC = "https://rpc.testnet.chain.robinhood.com";
+const RPC = process.env.RPC_URL ?? "https://rpc.testnet.chain.robinhood.com";
 const EXPLORER = "https://explorer.testnet.chain.robinhood.com";
 const DIR = "/root/.qwaddle-testnet";
-const STATE_FILE = `${DIR}/e2e-state-v3.json`;
+const TAG = process.env.E2E_TAG ?? "v4";
+const STATE_FILE = `${DIR}/e2e-state-${TAG}.json`;
 const BASE_WALLETS_FILE = `${DIR}/e2e-wallets.json`;
-const WALLETS_FILE = `${DIR}/e2e-wallets-v3.json`;
+/** EOAs G and H of the v3 run (read only; their LMS masters are not reused). */
+const OLD_EOA_FILE = `${DIR}/e2e-wallets-v3.json`;
+const WALLETS_FILE = `${DIR}/e2e-wallets-${TAG}.json`;
 const DEPLOYMENT = JSON.parse(readFileSync(new URL("../../app/public/deployments/46630.json", import.meta.url), "utf8")) as {
   chainId: number;
   vault: Address;
@@ -77,7 +88,9 @@ const DEPLOYMENT = JSON.parse(readFileSync(new URL("../../app/public/deployments
 };
 const VAULT = DEPLOYMENT.vault.toLowerCase() as Address;
 const FACTORY = DEPLOYMENT.factory.toLowerCase() as Address;
-const GENESIS = "0xd2cAA438B0891506ee5165925bD40b84Cb9d53C1" as Address;
+const GENESIS = (process.env.GENESIS ?? "0x94E665d3E68666aA8Fc223368B9Aa10ad8cf9530") as Address;
+/** The previous (v3) vault: used only as a wrong-domain value in signatures. */
+const OTHER_VAULT = "0x07595a9d1144a1e40d52b54269e39559881de890" as Address;
 /** The owner's wallet: pending factory admin. Never sent from, never sent to. */
 const OWNER_WALLET = "0x08b2b32E932D5f429073a441E6eFd8e3D42369b2".toLowerCase();
 const MULTICALL3 = "0xcA11bde05977b3631167028862bE2a173976CA11" as Address;
@@ -93,12 +106,14 @@ const FUND: Record<Name, bigint> = {
   B: parseEther("0.0031"), // 2 mints + gas (wrong-payment calls run before the mint)
   C: parseEther("0.0017"), // 1 mint + gas
   D: parseEther("0.0017"), // 1 mint + gas
-  E: parseEther("0.0015"), // 1 buy + the reverting buy of the dead listing + gas
+  E: parseEther("0.0013"), // 1 buy + the reverting buy of the dead listing (0.0006 value) + gas
   F: parseEther("0.0003"), // gas only
   G: parseEther("0.0005"), // app flow: deposit 0.0002 + gas
-  H: parseEther("0.0019"), // reverting mint into A's account + gas
+  H: parseEther("0.0003"), // gas only (reveal, acceptCosigner, listing for E)
 };
 const MIN_DEPLOYER_RESERVE = parseEther("0.003");
+/** Hard cap on what this run may spend in total (gas), checked at the end. */
+const SPEND_CAP = parseEther("0.015");
 
 const chain = defineChain({
   id: Number(CHAIN_ID),
@@ -167,6 +182,9 @@ async function memo<T>(key: string, fn: () => Promise<T>): Promise<T> {
 const deployerJson = JSON.parse(readFileSync(`${DIR}/deployer.json`, "utf8")) as { privateKey: Hex; address: Address };
 const deployer = privateKeyToAccount(deployerJson.privateKey);
 const BASE = loadJson<BaseWallets>(BASE_WALLETS_FILE, {});
+for (const [n, w] of Object.entries(loadJson<V3Wallets>(OLD_EOA_FILE, {}))) {
+  if (!BASE[n] && w.privateKey && w.address) BASE[n] = { privateKey: w.privateKey, address: w.address };
+}
 const W: V3Wallets = loadJson<V3Wallets>(WALLETS_FILE, {});
 function saveWallets() {
   writeFileSync(WALLETS_FILE, JSON.stringify(W, null, 2), { mode: 0o600 });
@@ -177,7 +195,7 @@ function ensureWallets() {
   const fresh = () => toHex(randomBytes(32));
   for (const n of NAMES) {
     if (!W[n]) {
-      // A–F keep their EOA (read from e2e-wallets.json); G and H get new ones. LMS masters are always new.
+      // EOAs come from e2e-wallets.json (A–F) and e2e-wallets-v3.json (G, H); only a missing one is made here. LMS masters are always new.
       W[n] = { mainMaster: fresh(), recMaster: fresh(), extra: {} };
       if (!BASE[n]) {
         const pk = fresh();
@@ -331,6 +349,23 @@ async function expectRevert(id: string, scenario: string, test: string, expected
   return actual;
 }
 
+/**
+ * The deployer's nonce is shared with the reveal keeper, so a send from it can race the
+ * keeper. A "nonce too low" or "replacement" error means the tx was not taken: retry.
+ */
+async function nonceRetry<T>(fn: () => Promise<T>): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      const m = e instanceof BaseError ? `${e.shortMessage} ${e.details ?? ""}` : String(e);
+      if (i >= 4 || !/nonce|replacement/i.test(m)) throw e;
+      console.log(`  nonce clash, retrying (${m.slice(0, 80)})`);
+      await new Promise((r) => setTimeout(r, 2500));
+    }
+  }
+}
+
 function guardAddr(a: string) {
   if (a.toLowerCase() === OWNER_WALLET) throw new Error("refusing to touch the owner wallet");
 }
@@ -369,7 +404,7 @@ async function send(label: string, scenario: string, kind: string, from: Private
       const est = await pub.estimateContractGas({ account: from, address: call.address, abi: call.abi ?? ALL_ABI, functionName: call.fn, args: call.args, value: call.value } as never);
       gas = (est * 3n) / 2n;
     }
-    const hash = await wallet(from).writeContract({ address: call.address, abi: call.abi ?? ALL_ABI, functionName: call.fn, args: call.args, value: call.value, gas: gas ?? 1_500_000n } as never);
+    const hash = await nonceRetry(() => wallet(from).writeContract({ address: call.address, abi: call.abi ?? ALL_ABI, functionName: call.fn, args: call.args, value: call.value, gas: gas ?? 1_500_000n } as never));
     return checkStatus(await trackHash(label, scenario, kind, hash, call.value ?? 0n), label, opts.expectFail);
   }
   return checkStatus(await waitRec(rec), label, opts.expectFail);
@@ -383,7 +418,7 @@ async function sendEth(label: string, scenario: string, from: PrivateKeyAccount,
   guardAddr(to);
   const rec = st.txs[label];
   if (rec) return waitRec(rec);
-  const hash = await wallet(from).sendTransaction({ to, value } as never);
+  const hash = await nonceRetry(() => wallet(from).sendTransaction({ to, value } as never));
   return trackHash(label, scenario, "eth transfer", hash, value);
 }
 
@@ -587,11 +622,73 @@ async function s2Mint() {
   await step("2-mint", async () => {
     await memo("2.treasuryBefore", async () => (await getAccount(1n)).balance);
     await memo("2.mintedBefore", () => rg<bigint>("totalMinted"));
-    for (const [n, q] of [["B", 2n], ["A", 3n], ["D", 1n]] as [Name, bigint][]) {
+    for (const [n, q] of [["B", 2n], ["A", 3n]] as [Name, bigint][]) {
       if (tokens()[n]) continue;
       tokens()[n] = (await mintTx(n, q, `mint-${n}`)).ids;
       save();
     }
+  });
+  await step("2-pending-list", async () => {
+    // D mints one token and, right behind it from the same wallet, lists it with a signature
+    // made before the mint landed. The list lands in the mint block or the target block, where
+    // the seed cannot be stored yet: the vault must refuse it (OpFailed NotRevealed, leaf spent).
+    const D = idOf("D");
+    if (!st.txs["mint-D"]) {
+      const expected = (await rg<bigint>("totalMinted")) + 1n;
+      st.vals["2p.expected"] = expected.toString();
+      const p = await prepare("list-D-pending", "D", OpType.List, enc.list(GENESIS, expected, LIST_PRICE));
+      const a = acc("D");
+      const nonce = await pub.getTransactionCount({ address: a.address, blockTag: "pending" });
+      const gp = await pub.getGasPrice();
+      const common = { chainId: Number(CHAIN_ID), type: "eip1559" as const, maxFeePerGas: gp * 2n, maxPriorityFeePerGas: 0n };
+      const raw1 = await a.signTransaction({ ...common, nonce, to: GENESIS, value: PRICE, gas: 800_000n, data: encodeFunctionData({ abi: CABI, functionName: "mint", args: [1n, D] } as never) });
+      const raw2 = await a.signTransaction({ ...common, nonce: nonce + 1, to: VAULT, value: 0n, gas: 1_500_000n, data: encodeFunctionData({ abi: VABI, functionName: "execute", args: execArgs("D", p) } as never) });
+      const h1 = await pub.sendRawTransaction({ serializedTransaction: raw1 });
+      const h2 = await pub.sendRawTransaction({ serializedTransaction: raw2 });
+      st.txs["mint-D"] = { label: "mint-D", scenario: "2", kind: "mint x1", hash: h1, value: PRICE.toString() };
+      st.txs["list-D-pending"] = { label: "list-D-pending", scenario: "2", kind: "execute List (OpFailed)", hash: h2, value: "0" };
+      save();
+      console.log(`  tx mint-D: ${h1}\n  tx list-D-pending: ${h2}`);
+    }
+    const mrc = checkStatus(await waitRec(st.txs["mint-D"]!), "mint-D");
+    const lrc = await waitRec(st.txs["list-D-pending"]!);
+    const id = logsOf(mrc, "NftMinted")[0]!.args.firstTokenId as bigint;
+    tokens().D = [id.toString()];
+    save();
+    const p = st.vals["prep:list-D-pending"] as Prepared;
+    const failed = logsOf(lrc, "OpFailed").map((l) => opErr(l.args.reason as Hex));
+    const leafUsed = logsOf(lrc, "LeafUsed").map((l) => Number(l.args.leaf));
+    const listed = logsOf(lrc, "Listed").length;
+    const revAtMint = await rg<boolean>("isRevealed", [id], mrc.blockNumber);
+    const target = mrc.blockNumber + 1n;
+    const a = await getAccount(D);
+    result(
+      "2-pending-list",
+      "2",
+      `D token #${id}'i mint eder ve hemen arkasından (aynı cüzdan, sıradaki nonce) listeler; mint L2 ${mrc.blockNumber}, hedef L2 ${target}, listeleme L2 ${lrc.blockNumber}`,
+      `listeleme hedef bloktan önce/hedef blokta, tx başarılı, OpFailed(NotRevealed), LeafUsed(${p.leaf}), listing yok, isRevealed(mint bloğu)=false`,
+      `tx ${lrc.status}, OpFailed=${failed.join(",") || "yok"}, LeafUsed=${leafUsed.join(",") || "yok"}, Listed=${listed}, activeListing=${await rv<bigint>("activeListing", [GENESIS, id])}, isRevealed(mint bloğu)=${revAtMint}, nextLeaf=${a.nextLeaf}, beklenen token=${st.vals["2p.expected"]}`,
+      lrc.status === "success" && lrc.blockNumber <= target && failed.join() === "NotRevealed" && leafUsed.join() === String(p.leaf) && listed === 0 && !revAtMint && a.nextLeaf === p.leaf + 1 && String(id) === st.vals["2p.expected"],
+      ["mint-D", "list-D-pending"],
+    );
+    if (listed) {
+      // The race was lost (the list landed after the target block): take the listing down so later steps hold.
+      const lid = logsOf(lrc, "Listed")[0]!.args.listingId as bigint;
+      await exec("cancel-D-pending", "2", "execute Cancel", "D", OpType.Cancel, enc.uint(lid));
+    }
+    // The burnt leaf is never used again: the script's guard refuses a new message on it,
+    // the app's leaf picker starts above it, and the chain refuses the same signature.
+    let refused = "imzaladı";
+    try {
+      const { k } = await currentMainKey("D");
+      lmsSign(k, p.leaf, digestOf(D, BigInt(a.keyEpoch), p.leaf, OpType.List, BigInt(p.deadline), enc.list(GENESIS, id, LIST_PRICE * 2n)));
+    } catch (e) {
+      refused = (e as Error).message.split(" key ")[0]!;
+    }
+    const m = await app();
+    const appNext = m.keystore.nextSafeLeaf(keyId(mainKey("D")), a.nextLeaf);
+    result("2-pending-guard", "2", `Yakılan leaf ${p.leaf} ile yeni bir mesaj (aynı token, başka fiyat) imzalanmak istenir; uygulamanın leaf seçicisi (keystore.nextSafeLeaf)`, `betik: LEAF REUSE BLOCKED; uygulama > ${p.leaf}`, `betik: ${refused}; uygulama: ${appNext} (zincir nextLeaf ${a.nextLeaf})`, refused === "LEAF REUSE BLOCKED" && appNext > p.leaf);
+    await revertOnchain("2-pending-replay", "2", `NotRevealed ile yakılan leaf ${p.leaf} imzasının aynen tekrarı`, "BadLeaf", acc("D"), { address: VAULT, fn: "execute", args: execArgs("D", p) }, 1_500_000n);
   });
   await step("2-limits", async () => {
     await revertOnchain("2-walletlimit", "2", "A'nın 4. mint'i (cüzdan başı 3)", "WalletLimit", acc("A"), { address: GENESIS, fn: "mint", args: [1n, idOf("A")], value: PRICE }, 600_000n);
@@ -617,7 +714,8 @@ async function s2Mint() {
       }
     };
     const [t0, s0, u0] = [await atMint("traitsOf"), await atMint("seedOf"), await atMint("tokenURI")];
-    result("2-cr-mintblock", "2", `C'nin token #${id}'i: mint bloğunda (L2 ${mintBlock}, Solidity block.number ${parentAtMint}) traitsOf / seedOf / tokenURI`, "NotRevealed / NotRevealed / NotRevealed", `${t0} / ${s0} / ${u0}`, t0 === "NotRevealed" && s0 === "NotRevealed" && u0 === "NotRevealed", ["mint-C"]);
+    const r0 = await rg<boolean>("isRevealed", [id], mintBlock);
+    result("2-cr-mintblock", "2", `C'nin token #${id}'i: mint bloğunda (L2 ${mintBlock}, Solidity block.number ${parentAtMint}) traitsOf / seedOf / tokenURI / isRevealed`, "NotRevealed / NotRevealed / NotRevealed / false", `${t0} / ${s0} / ${u0} / ${r0}`, t0 === "NotRevealed" && s0 === "NotRevealed" && u0 === "NotRevealed" && !r0, ["mint-C"]);
     const commitsBefore = await rg<bigint>("commitCount");
     const revealedBefore = await rg<bigint>("revealedBatches");
     st.vals["cr.commits"] = commitsBefore.toString();
@@ -636,9 +734,11 @@ async function s2Mint() {
     } catch (e) {
       pending = errName(e);
     }
+    const r1 = await rg<boolean>("isRevealed", [id]);
+    pending += `, isRevealed=${r1}`;
     st.vals["cr.wait"] = `${Math.round((Date.now() - t0ms) / 1000)}s until L2 block ${target}`;
     save();
-    result("2-cr-pending", "2", `Hedef blok (L2 ${target}) oluştu, reveal() çağrılmadı: traitsOf(#${id})`, "NotRevealed (seed henüz saklanmadı)", `${pending} (${st.vals["cr.wait"]})`, pending === "NotRevealed" || revealedBefore >= commitsBefore, ["mint-C"]);
+    result("2-cr-pending", "2", `Hedef blok (L2 ${target}) oluştu, reveal() çağrılmadı: traitsOf(#${id})`, "NotRevealed (seed henüz saklanmadı)", `${pending} (${st.vals["cr.wait"]})`, (pending.startsWith("NotRevealed") && !r1) || revealedBefore >= commitsBefore, ["mint-C"]);
     // reveal() is public: H stores the pending seeds. A reveal mined in the target block itself
     // stores nothing, so send again (at most twice more) until revealedBatches goes up.
     let rrc = await send("reveal-H", "2", "reveal()", acc("H"), { address: GENESIS, fn: "reveal", args: [10n] });
@@ -653,7 +753,9 @@ async function s2Mint() {
     } catch {
       traits = null;
     }
-    result("2-cr-reveal", "2", "H (mint etmeyen herhangi biri) reveal(10) çağırır", `Revealed olayı, revealedBatches=${commitsBefore}, traitsOf okunur`, `${revealed.join(", ")}; revealedBatches ${revealedBefore} -> ${revealedAfter}; traits=${traits ? `[${traits}]` : "NotRevealed"}`, revealedAfter >= commitsBefore && !!traits, ["reveal-H"]);
+    const [, , storedSeed, missed] = await rg<[bigint, bigint, Hex, boolean]>("commitOf", [commitsBefore - 1n]);
+    const r2 = await rg<boolean>("isRevealed", [id]);
+    result("2-cr-reveal", "2", "H (mint etmeyen herhangi biri) reveal(10) çağırır", `revealedBatches=${commitsBefore}, batch seed saklı (missed=false), isRevealed=true, traitsOf okunur`, `H'nin tx'indeki Revealed: ${revealed.join(", ") || "yok (batch'i başka bir işlem saklamış)"}; revealedBatches ${revealedBefore} -> ${revealedAfter}; seed=${storedSeed.slice(0, 10)}…, missed=${missed}, isRevealed=${r2}; traits=${traits ? `[${traits}]` : "NotRevealed"}`, revealedAfter >= commitsBefore && !!traits && r2 && !missed && BigInt(storedSeed) !== 0n, ["reveal-H"]);
     if (!traits) return;
     // A settled batch never changes: a second reveal and a later read give the same seed.
     const seedBefore = await rg<Hex>("seedOf", [id]);
@@ -787,7 +889,7 @@ async function s4Attacks() {
     const A = idOf("A");
     const cases: [string, string, { chainId?: bigint; vault?: Address }, bigint][] = [
       ["4-dom-chain", "chainId 31337 için imza", { chainId: 31337n }, BigInt(a.keyEpoch)],
-      ["4-dom-vault", "Başka vault adresi (v2 vault) için imza", { vault: "0xfe50c546331b55924966b32b98707bec89883591" }, BigInt(a.keyEpoch)],
+      ["4-dom-vault", "Başka vault adresi (v3 vault) için imza", { vault: OTHER_VAULT }, BigInt(a.keyEpoch)],
       ["4-dom-epoch", "keyEpoch+1 için imza", {}, BigInt(a.keyEpoch) + 1n],
     ];
     for (const [id, t, over, ep] of cases) {
@@ -916,6 +1018,9 @@ async function s8Rotate() {
     const preId = logsOf(pre.r, "Listed")[0]!.args.listingId as bigint;
     st.vals["8.preId"] = preId.toString();
     const genBefore = await memo("8.genBefore", async () => (await getAccount(D)).listingGen);
+    // A cosigner change proposed with the old key must die with it.
+    await exec("propose-cosigner-D", "8", "execute SetCosigner (öneri)", "D", OpType.SetCosigner, enc.address(addr("B")));
+    const pendBefore = await rv<Address>("pendingCosigner", [D]);
     const newKey = mainKey("D", 1n);
     const pop = keyPop(newKey, D, OpType.RotateKey);
     // A proof made for another purpose is not accepted for a rotation.
@@ -923,6 +1028,9 @@ async function s8Rotate() {
     await exec("rotate-D", "8", "execute RotateKey", "D", OpType.RotateKey, enc.keyPair(pubOf(newKey), pop));
     const a = await getAccount(D);
     result("8-rotate", "8", "D yeni anahtara döner (epoch 1, keyPopDigest kanıtı)", `keyEpoch=1, nextLeaf=1, main.I=${keyId(newKey)}`, `keyEpoch=${a.keyEpoch}, nextLeaf=${a.nextLeaf}, main.I=${a.main.I}`, a.keyEpoch === 1 && a.nextLeaf === 1 && sameAddr(a.main.I, keyId(newKey)), ["rotate-D"]);
+    const pendAfter = await rv<Address>("pendingCosigner", [D]);
+    result("8-pending-cleared", "8", "Rotasyondan önce D, B cüzdanını cosigner olarak önerir; rotasyon öneriyi siler", "önce pendingCosigner=B, sonra 0; cosigner hâlâ D", `önce ${sameAddr(pendBefore, addr("B")) ? "B" : pendBefore}, sonra ${pendAfter}, cosigner=${sameAddr(a.cosigner, addr("D")) ? "D" : a.cosigner}`, sameAddr(pendBefore, addr("B")) && /^0x0+$/.test(pendAfter) && sameAddr(a.cosigner, addr("D")), ["propose-cosigner-D", "rotate-D"]);
+    await revertOnchain("8-accept-dead", "8", "B, rotasyonla silinen öneriyi acceptCosigner ile kabul etmeye çalışır", "NotCosigner", acc("B"), { address: VAULT, fn: "acceptCosigner", args: [D] }, 200_000n);
     result("8-listing-dead", "8", `Rotasyondan önceki listing #${preId}`, `isListingValid=false, listingGen ${genBefore} -> ${Number(genBefore) + 1}`, `isListingValid=${await rv<boolean>("isListingValid", [preId])}, listingGen ${genBefore} -> ${a.listingGen}`, !(await rv<boolean>("isListingValid", [preId])) && a.listingGen === Number(genBefore) + 1, ["list-D-prerotate", "rotate-D"]);
     await revertOnchain("8-buy-dead", "8", `E, rotasyon öncesi listing'i (#${preId}) satın almaya çalışır`, "ListingInactive", acc("E"), { address: VAULT, fn: "buy", args: [preId, idOf("E")], value: D_PRICE }, 400_000n);
     const ldata = enc.list(GENESIS, T0, parseEther("0.0008"));
@@ -1361,6 +1469,99 @@ async function s14Leaves() {
   });
 }
 
+/**
+ * Second try at listing a token before its batch can be stored, for when 2-pending-list lost
+ * the race (the list landed after the target block, so it was a valid listing). H mints one
+ * token into D's account while D's wallet sends the list at the same moment (two wallets, so
+ * no nonce order between them). At most three tries (H's mint limit); a lost try is cancelled.
+ * The mint price goes to the treasury and is swept back to the deployer afterwards.
+ */
+async function s2bPendingRetry() {
+  if (st.results["2-pending-list"]?.pass) return;
+  // Tries cost H's mint allowance (3); an earlier try whose list could not be sent counts too.
+  const firstTry = Number(st.vals["2b.firstTry"] ?? 1);
+  await step("2b-pending-retry", async () => {
+    const D = idOf("D");
+    for (const t of Object.values(st.txs)) if (!t.status) await waitRec(t);
+    for (let k = firstTry; k <= 3; k++) {
+      if (st.results[`2b-try-${k}`]?.pass) break;
+      const mintL = `mint-H-for-D-${k}`;
+      const listL = `list-D-pending-${k}`;
+      if (!st.txs[mintL]) {
+        const need = PRICE + parseEther("0.00005") - (await ethBal(addr("H")));
+        if (need > 0n && !st.txs[`fund-H-retry-${k}`]) await sendEth(`fund-H-retry-${k}`, "0-fonlama", deployer, addr("H"), need);
+        const needD = parseEther("0.0001") - (await ethBal(addr("D")));
+        if (needD > 0n && !st.txs[`fund-D-retry-${k}`]) await sendEth(`fund-D-retry-${k}`, "0-fonlama", deployer, addr("D"), needD);
+        const expected = (await rg<bigint>("totalMinted")) + 1n;
+        st.vals[`2b.expected.${k}`] = expected.toString();
+        const p = await prepare(listL, "D", OpType.List, enc.list(GENESIS, expected, LIST_PRICE));
+        const gp = await pub.getGasPrice();
+        const common = { chainId: Number(CHAIN_ID), type: "eip1559" as const, maxFeePerGas: gp * 2n, maxPriorityFeePerGas: 0n };
+        const h = acc("H");
+        const d = acc("D");
+        const [nh, nd] = await Promise.all([pub.getTransactionCount({ address: h.address, blockTag: "pending" }), pub.getTransactionCount({ address: d.address, blockTag: "pending" })]);
+        const raw1 = await h.signTransaction({ ...common, nonce: nh, to: GENESIS, value: PRICE, gas: 800_000n, data: encodeFunctionData({ abi: CABI, functionName: "mint", args: [1n, D] } as never) });
+        const raw2 = await d.signTransaction({ ...common, nonce: nd, to: VAULT, value: 0n, gas: 1_500_000n, data: encodeFunctionData({ abi: VABI, functionName: "execute", args: execArgs("D", p) } as never) });
+        const s1 = pub.sendRawTransaction({ serializedTransaction: raw1 });
+        await new Promise((r) => setTimeout(r, 25));
+        const s2 = pub.sendRawTransaction({ serializedTransaction: raw2 });
+        const [h1, h2] = await Promise.all([s1, s2]);
+        st.txs[mintL] = { label: mintL, scenario: "2", kind: "mint x1", hash: h1, value: PRICE.toString() };
+        st.txs[listL] = { label: listL, scenario: "2", kind: "execute List (bekleyen token)", hash: h2, value: "0" };
+        save();
+        console.log(`  tx ${mintL}: ${h1}\n  tx ${listL}: ${h2}`);
+      }
+      const mrc = checkStatus(await waitRec(st.txs[mintL]!), mintL);
+      const lrc = await waitRec(st.txs[listL]!);
+      const id = logsOf(mrc, "NftMinted")[0]!.args.firstTokenId as bigint;
+      const p = st.vals[`prep:${listL}`] as Prepared;
+      const failed = logsOf(lrc, "OpFailed").map((l) => opErr(l.args.reason as Hex));
+      const listed = logsOf(lrc, "Listed");
+      const leafUsed = logsOf(lrc, "LeafUsed").map((l) => Number(l.args.leaf));
+      const target = mrc.blockNumber + 1n;
+      const a = await getAccount(D);
+      result(
+        `2b-try-${k}`,
+        "2",
+        `Deneme ${k}: H, D'nin hesabına token #${id} mint eder, D'nin cüzdanı aynı anda listeler (mint L2 ${mrc.blockNumber}, hedef L2 ${target}, listeleme L2 ${lrc.blockNumber}, aynı blokta sıra ${lrc.blockNumber === mrc.blockNumber ? (lrc.transactionIndex > mrc.transactionIndex ? "mint önce" : "listeleme önce") : "-"})`,
+        `listeleme mint'ten sonra ve en geç hedef blokta, tx başarılı, OpFailed(NotRevealed), LeafUsed(${p.leaf}), listing yok`,
+        `tx ${lrc.status}, OpFailed=${failed.join(",") || "yok"}, LeafUsed=${leafUsed.join(",") || "yok"}, Listed=${listed.length}, isRevealed(mint bloğu)=${await rg<boolean>("isRevealed", [id], mrc.blockNumber)}, nextLeaf=${a.nextLeaf}, beklenen token=${st.vals[`2b.expected.${k}`]}`,
+        lrc.status === "success" && lrc.blockNumber <= target && failed.join() === "NotRevealed" && leafUsed.join() === String(p.leaf) && listed.length === 0 && a.nextLeaf > p.leaf && String(id) === st.vals[`2b.expected.${k}`],
+        [mintL, listL],
+      );
+      if (listed.length) await exec(`cancel-D-pending-${k}`, "2", "execute Cancel", "D", OpType.Cancel, enc.uint(listed[0]!.args.listingId as bigint));
+      if (!st.results[`2b-try-${k}`]!.pass) continue;
+      let refused = "imzaladı";
+      try {
+        const { k: key } = await currentMainKey("D");
+        lmsSign(key, p.leaf, digestOf(D, BigInt(a.keyEpoch), p.leaf, OpType.List, BigInt(p.deadline), enc.list(GENESIS, id, LIST_PRICE * 2n)));
+      } catch (e) {
+        refused = (e as Error).message.split(" key ")[0]!;
+      }
+      const m = await app();
+      const appNext = m.keystore.nextSafeLeaf(keyId((await currentMainKey("D")).k), a.nextLeaf);
+      result("2b-guard", "2", `NotRevealed ile yakılan leaf ${p.leaf} ile yeni bir mesaj (aynı token, başka fiyat) imzalanmak istenir; uygulamanın leaf seçicisi (keystore.nextSafeLeaf)`, `betik: LEAF REUSE BLOCKED; uygulama > ${p.leaf}`, `betik: ${refused}; uygulama: ${appNext} (zincir nextLeaf ${a.nextLeaf})`, refused === "LEAF REUSE BLOCKED" && appNext > p.leaf);
+      await revertOnchain("2b-replay", "2", `NotRevealed ile yakılan leaf ${p.leaf} imzasının aynen tekrarı`, "BadLeaf", acc("D"), { address: VAULT, fn: "execute", args: execArgs("D", p) }, 1_500_000n);
+      // Once the batch is stored the same token lists normally; take it down again.
+      const ok = await exec(`list-D-after-reveal-${k}`, "2", "execute List", "D", OpType.List, enc.list(GENESIS, id, LIST_PRICE));
+      const lid = logsOf(ok.r, "Listed")[0]!.args.listingId as bigint;
+      result("2b-after", "2", `Batch saklandıktan sonra aynı token #${id} listelenir`, "isRevealed=true, listing geçerli", `isRevealed=${await rg<boolean>("isRevealed", [id])}, #${lid} valid=${await rv<boolean>("isListingValid", [lid])}`, (await rg<boolean>("isRevealed", [id])) && (await rv<boolean>("isListingValid", [lid])), [`list-D-after-reveal-${k}`]);
+      await exec(`cancel-D-after-reveal-${k}`, "2", "execute Cancel", "D", OpType.Cancel, enc.uint(lid));
+      break;
+    }
+    // The extra mint revenue goes back to the deployer the same way as in step 13.
+    const bal = (await getAccount(1n)).balance;
+    if (bal > 0n && !st.txs["treasury-sweep-2"]) {
+      const out = spawnSync("npx", ["tsx", "scripts/treasury-ops.ts", "withdraw", deployer.address, "all"], { cwd: new URL("..", import.meta.url).pathname, encoding: "utf8" });
+      const hash = `${out.stdout}\n${out.stderr}`.match(/^tx (0x[0-9a-f]{64})/m)?.[1] as Hex | undefined;
+      if (!hash) throw new Error(`treasury-ops failed: ${out.stderr.slice(0, 300)}`);
+      st.vals["13.bal2"] = bal.toString();
+      await trackHash("treasury-sweep-2", "13", "treasury-ops withdraw (execute WithdrawEth)", hash);
+    }
+    await checkAccounting("pending-retry");
+  });
+}
+
 // ------------------------------------------------------------------ sweep and summary
 
 async function sweep() {
@@ -1381,11 +1582,33 @@ async function sweep() {
   }
 }
 
+/** reveal() transactions the deployer (keeper) sent to Genesis since `fromBlock`, and their fees. */
+async function keeperFees(fromBlock: bigint): Promise<{ wei: bigint; hashes: string[] }> {
+  let wei = 0n;
+  const hashes: string[] = [];
+  let url = `${EXPLORER}/api/v2/addresses/${deployer.address}/transactions?filter=from`;
+  for (let page = 0; page < 10; page++) {
+    const j = (await (await fetch(url)).json()) as { items: { hash: string; block_number: number; method: string | null; to: { hash: string } | null; fee: { value: string } }[]; next_page_params: Record<string, string> | null };
+    for (const t of j.items) {
+      if (BigInt(t.block_number) < fromBlock) return { wei, hashes };
+      if (t.method === "reveal" && t.to && sameAddr(t.to.hash, GENESIS) && !Object.values(st.txs).some((x) => x.hash === t.hash)) {
+        wei += BigInt(t.fee.value);
+        hashes.push(t.hash);
+      }
+    }
+    if (!j.next_page_params) break;
+    url = `${EXPLORER}/api/v2/addresses/${deployer.address}/transactions?filter=from&${new URLSearchParams(j.next_page_params)}`;
+  }
+  return { wei, hashes };
+}
+
 async function finish() {
   await step("15-sweep", async () => {
     await sweep();
   });
   await step("15-summary", async () => {
+    // Give the RPC's load balancer a moment so every node has the sweep receipts.
+    await new Promise((r) => setTimeout(r, 8000));
     const depEnd = await ethBal(deployer.address);
     const walletsEnd = Object.fromEntries(await Promise.all(NAMES.map(async (n) => [n, (await ethBal(addr(n))).toString()])));
     let vaultLeft = 0n;
@@ -1405,8 +1628,15 @@ async function finish() {
     st.vals["net.spent"] = (start - end + external).toString();
     save();
     const fees = Object.values(st.txs).reduce((s, t) => s + BigInt(t.feeWei ?? "0"), 0n);
+    // The reveal keeper sends reveal() from the deployer too; its fees leave the deployer but
+    // are not this test's transactions. Count them from the explorer (Blockscout API).
+    const keeper = await keeperFees(BigInt(st.vals["start.block"] as string));
+    st.vals["keeper.fees"] = keeper.wei.toString();
+    st.vals["keeper.txs"] = keeper.hashes;
     const net = start - end + external;
-    result("15-cost", "15", `Net harcama: başlangıç - son (deployer + 8 cüzdan + vault'taki test/hazine bakiyesi) + hazineden süpürülen dış gelir (${external} wei)`, `= toplam gas ücreti ${fees} wei, < 0.02 ETH`, `${net} wei`, net === fees && net < parseEther("0.02"));
+    st.vals["net.spent"] = net.toString();
+    save();
+    result("15-cost", "15", `Net harcama: başlangıç - son (deployer + 8 cüzdan + vault'taki test/hazine bakiyesi) + hazineden süpürülen dış gelir (${external} wei)`, `= testin gas ücreti ${fees} wei + aynı sürede deployer'dan giden keeper reveal() ücreti (${keeper.hashes.length} tx), < ${eth(SPEND_CAP)} ETH`, `${net} wei (keeper ${keeper.wei} wei)`, net === fees + keeper.wei && net < SPEND_CAP);
     const [admin, pending, open] = await Promise.all([
       rv<Address>("admin", [], FACTORY, FABI),
       rv<Address>("pendingAdmin", [], FACTORY, FABI),
@@ -1421,15 +1651,15 @@ async function finish() {
 // ------------------------------------------------------------------ report
 
 const SCENARIOS: [string, string, string][] = [
-  ["0-fonlama", "0. Fonlama", "Deployer'dan test cüzdanlarına yalnızca eksik kadar ETH gönderildi. A–F cüzdanlarında önceki koşulardan yalnızca ~0.0000104 ETH toz vardı; süpürülecek anlamlı bakiye yoktu."],
-  ["1", "1. Hesap açma (yeni kanıt biçimi)", "A–F ve H betikle, G uygulamanın kendi koduyla hesap açtı. Her hesap için yeni rastgele 32 baytlık ana ve kurtarma master'ları kullanıldı; ağaçlar v3 vault adresine bağlı. Her iki anahtar leaf 0 ile openPopDigest(ana, kurtarma, cosigner) imzalar."],
-  ["2", "2. Mint, limitler ve commit-reveal", "Genesis mint'i (0.0014 ETH): B 2, A 3, D 1, C 1 adet. A'nın 4. mint'i (cüzdan limiti) reddedilmeli; hesap başı limit yok. C'nin mint'i commit-reveal için en son yapıldı."],
+  ["0-fonlama", "0. Fonlama", "Önce cüzdanlarda önceki koşulardan kalan ETH kullanıldı (A–F: e2e-wallets.json, G ve H: v3 koşusunun EOA'ları); deployer yalnızca eksik kalanı gönderdi."],
+  ["1", "1. Hesap açma (yeni kanıt biçimi)", "A–F ve H betikle, G uygulamanın kendi koduyla hesap açtı. Her hesap için yeni rastgele 32 baytlık ana ve kurtarma master'ları kullanıldı; ağaçlar v4 vault adresine bağlı. Her iki anahtar leaf 0 ile openPopDigest(ana, kurtarma, cosigner) imzalar."],
+  ["2", "2. Mint, limitler ve commit-reveal", "Genesis mint'i (0.0014 ETH): B 2, A 3, D 1, C 1 adet. D, mint'inin hemen arkasından (sıradaki nonce, mint'ten önce imzalanmış op) token'ı listelemeye çalışır: hedef blok geçmeden listeleme NotRevealed ile reddedilmeli ve leaf yanmalı. A'nın 4. mint'i (cüzdan limiti) reddedilmeli; limit gönderen cüzdan başınadır (mintedBy). C'nin mint'i commit-reveal için en son yapıldı: hedef L2 bloğundan önce NotRevealed, sonra reveal() ile seed saklanır ve bir daha değişmez. Not: v4 için ayrıca bir reveal keeper (deployer cüzdanı, 10 sn'de bir) çalışıyor; bekleyen batch'leri o da saklayabilir."],
   ["3", "3. Listeleme ve satın alma", "A token'ını LMS imzası ve 30 dk deadline ile 0.0005 ETH'ye listeler, E kendi cüzdanından satın alır. Satıcı payı, hazine (ücret + royalty) ve NFT hareketi wei düzeyinde kontrol edildi."],
   ["4", "4. Saldırılar", "Her biri reddedilmeli. Önce eth_call ile custom error adı doğrulandı; işaretli olanlar ayrıca zincire gönderildi ve revert etti."],
   ["5", "5. İptal ve OpFailed (leaf yakılması)", "İmza doğrulandıktan sonra op gövdesi başarısız olursa tx başarılı olur, OpFailed çıkar ve leaf harcanır. Betiğin leaf koruması ve zincir aynı leaf'i tekrar kabul etmemeli."],
   ["6", "6. Transfer, unvault, doğrudan transfer, yeniden yatırma", "B → C hesap içi transfer; C token'ı EOA'sına çıkarır; vault'a düz transferFrom reddedilir; approve + depositNFT ile geri konur."],
   ["7", "7. ETH çekme", "A satış gelirinin tamamını EOA'sına çeker."],
-  ["8", "8. Anahtar rotasyonu listing'leri öldürür", "D listeler, sonra RotateKey (keyPopDigest kanıtı). Eski listing ölür, satın alma reddedilir, eski anahtar reddedilir, yeni anahtar çalışır."],
+  ["8", "8. Anahtar rotasyonu listing'leri öldürür", "D listeler ve B cüzdanını cosigner olarak önerir, sonra RotateKey (keyPopDigest kanıtı). Eski listing ölür, bekleyen cosigner önerisi silinir (B artık kabul edemez), satın alma reddedilir, eski anahtar reddedilir, yeni anahtar çalışır."],
   ["9", "9. Cosigner: öneri + kabul", "E, H cüzdanını önerir (SET_COSIGNER), H acceptCosigner ile kabul eder. Kabulden önce H op gönderemez, başka cüzdan kabul edemez; kabulden sonra eski listing ölür, eski cüzdan reddedilir."],
   ["10", "10. Kurtarma anahtarı rotasyonu ve recovery", "F kurtarma anahtarını ROTATE_RECOVERY ile değiştirir. Eski kurtarma anahtarı reddedilir; yeni anahtarla recovery başlar (B gönderir), ana anahtar iptal eder. RECOVERY_DELAY 3 gün olduğu için finalize bu koşuda test edilemedi."],
   ["11", "11. Uygulama kodu (G hesabı)", "G'nin bütün işlemleri app/src/lib/session.ts fonksiyonlarıyla yapıldı (Web Worker, localStorage, import.meta.env ve /deployments fetch'i yerine süreç içi karşılıkları; uygulama dosyalarında değişiklik yok). Uygulama, başarısız olacak bir op'u imzalamadan önce reddeder (preflight). OpFailed'e uygulama üzerinden ancak yarışla (iki sekme, aynı anda iki çekim) ulaşılır: ikinci çekim leaf'i yakar, istemci o leaf'i tekrar kullanmayı reddeder."],
@@ -1455,13 +1685,13 @@ const esc = (s: string) => s.replace(/\|/g, "\\|").replace(/\n/g, " ");
 function report(extra: string) {
   const L: string[] = [];
   const res = Object.values(st.results);
-  L.push("# Qwaddle — Robinhood Chain Testnet Uçtan Uca Test Raporu (v3)", "");
+  L.push(`# Qwaddle — Robinhood Chain Testnet Uçtan Uca Test Raporu (${TAG})`, "");
   L.push(`Tarih: ${new Date().toISOString().slice(0, 10)} · Ağ: Robinhood Chain testnet (chain id 46630) · Explorer: ${EXPLORER}`, "");
   L.push("| Sözleşme | Adres |", "|---|---|");
-  L.push(`| QwaddleVault (v3) | [${VAULT}](${EXPLORER}/address/${VAULT}) |`);
-  L.push(`| QwaddleFactory (v3) | [${FACTORY}](${EXPLORER}/address/${FACTORY}) |`);
-  L.push(`| Qwaddle Genesis (v3) | [${GENESIS}](${EXPLORER}/address/${GENESIS}) |`, "");
-  L.push("Test hesapları (her biri ayrı EOA ve v3 için yeni üretilmiş rastgele LMS master'ları):", "", "| Hesap | Vault hesap id | Cosigner cüzdanı (başlangıç) |", "|---|---|---|");
+  L.push(`| QwaddleVault (${TAG}) | [${VAULT}](${EXPLORER}/address/${VAULT}) |`);
+  L.push(`| QwaddleFactory (${TAG}) | [${FACTORY}](${EXPLORER}/address/${FACTORY}) |`);
+  L.push(`| Qwaddle Genesis (${TAG}) | [${GENESIS}](${EXPLORER}/address/${GENESIS}) |`, "");
+  L.push(`Test hesapları (her biri ayrı EOA ve ${TAG} için yeni üretilmiş rastgele LMS master'ları):`, "", "| Hesap | Vault hesap id | Cosigner cüzdanı (başlangıç) |", "|---|---|---|");
   for (const n of [...NAMES, "T"] as const) {
     const id = n === "T" ? "1" : st.acct[n]?.id ?? "-";
     const w = n === "T" ? deployer.address : addr(n);
@@ -1530,6 +1760,8 @@ async function main() {
     console.log("report written");
     return;
   }
+  const [gVault, official] = await Promise.all([rg<Address>("vault"), rv<boolean>("isOfficial", [GENESIS], FACTORY, FABI)]);
+  if (!sameAddr(gVault, VAULT) || !official) throw new Error(`Genesis ${GENESIS} does not belong to vault ${VAULT} / factory ${FACTORY}`);
   console.log(`deployer balance ${await ethBal(deployer.address)}`);
   await s0Fund();
   await s1Open();
@@ -1546,6 +1778,7 @@ async function main() {
   await s12AppReads();
   await s13Treasury();
   await s14Leaves();
+  await s2bPendingRetry();
   await finish();
   const res = Object.values(st.results);
   console.log(`\n${res.filter((r) => r.pass).length}/${res.length} checks passed`);
