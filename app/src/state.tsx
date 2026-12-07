@@ -6,6 +6,7 @@ import { readGate, type GateState } from "./lib/gate";
 import type { KeyFile } from "./lib/keystore";
 import { dropKey, type PqKey } from "./lib/pq";
 import { isDisconnectEvent, isDisconnected, setDisconnected } from "./lib/walletPref";
+import { retryDelayMs } from "./lib/resilience";
 
 export interface Session {
   file: KeyFile;
@@ -112,6 +113,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [reader, chain?.account, version, gateTick]);
 
   const refreshGate = useCallback(() => setGateTick((t) => t + 1), []);
+
+  // A failed gate read retries by itself with backoff, and right away when the browser
+  // reports the network is back. A successful read clears gateError (above).
+  const gateTries = useRef(0);
+  useEffect(() => {
+    if (!gateError) {
+      gateTries.current = 0;
+      return;
+    }
+    const t = window.setTimeout(() => {
+      gateTries.current++;
+      refreshGate();
+    }, retryDelayMs(gateTries.current));
+    window.addEventListener("online", refreshGate);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("online", refreshGate);
+    };
+  }, [gateError, gateTick, refreshGate]);
 
   const setSession = useCallback((s: Session | null) => {
     setSessionState((old) => {

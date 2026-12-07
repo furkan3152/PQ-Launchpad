@@ -57,9 +57,14 @@ export const LOW_SHARE = 0.1;
 
 /** On-chain account for the unlocked session; reloads after every transaction. */
 export function useOnchainAccount(): OnchainAccount | null {
+  return useOnchainAccountState().acct;
+}
+
+/** Same as useOnchainAccount, plus the read error and a retry, for screens that must not spin forever. */
+export function useOnchainAccountState(): { acct: OnchainAccount | null; error: string | null; retry: () => void; failures: number } {
   const { chain, session, version } = useApp();
-  const { data } = useLoad(() => (chain && session ? readAccount(chain, session.accountId) : null), [chain, session?.accountId, version]);
-  return data ?? null;
+  const { data, error, retry, failures } = useLoad(() => (chain && session ? readAccount(chain, session.accountId) : null), [chain, session?.accountId, version]);
+  return { acct: data ?? null, error, retry, failures };
 }
 
 /** One-time signatures used / left for the session key, taking the local watermark into account. */

@@ -1,7 +1,9 @@
 /** Formatting helpers, data loading hook, on-chain images and links. */
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { formatEther, type Address } from "viem";
 import { useApp } from "../state";
+import { explain } from "../lib/chain";
+import { retryDelayMs, shouldAutoRetry } from "../lib/resilience";
 import { collectionImage, isNotRevealed, tokenImage, type Collection } from "../lib/market";
 import { Qelvin } from "./Qelvin";
 
@@ -37,10 +39,20 @@ export function mintedPct(part: bigint | number, total: bigint | number) {
 export const rarityReady = (minted: bigint | number, supply: bigint | number) =>
   (Number(supply) > 0 && Number(minted) >= Number(supply)) || (Number(minted) >= 100 && Number(minted) * 10 >= Number(supply));
 
-/** Loads a promise-returning getter and re-runs it when deps change. */
-export function useLoad<T>(fn: () => Promise<T> | null, deps: unknown[]): { data: T | undefined; error: string | null } {
+/**
+ * Loads a promise-returning getter and re-runs it when deps change. `error` is a short
+ * readable message (never viem's full dump with the request body); `retry` runs the
+ * getter again and keeps the old data on screen while it does. `failures` goes up on
+ * every failed pass (feed it to useAutoRetry).
+ */
+export function useLoad<T>(
+  fn: () => Promise<T> | null,
+  deps: unknown[],
+): { data: T | undefined; error: string | null; retry: () => void; failures: number } {
   const [data, setData] = useState<T>();
   const [error, setError] = useState<string | null>(null);
+  const [failures, setFailures] = useState(0);
+  const [nonce, setNonce] = useState(0);
   useEffect(() => {
     let live = true;
     const p = fn();
@@ -48,14 +60,90 @@ export function useLoad<T>(fn: () => Promise<T> | null, deps: unknown[]): { data
     setError(null);
     p.then(
       (v) => live && setData(v),
-      (e) => live && setError(e instanceof Error ? e.message : String(e)),
+      (e) => {
+        if (!live) return;
+        setError(explain(e));
+        setFailures((f) => f + 1);
+      },
     );
     return () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps);
-  return { data, error };
+  }, [...deps, nonce]);
+  const retry = useCallback(() => setNonce((n) => n + 1), []);
+  return { data, error, retry, failures };
+}
+
+const pageVisible = () => typeof document === "undefined" || document.visibilityState === "visible";
+const browserOnline = () => typeof navigator === "undefined" || navigator.onLine !== false;
+
+/**
+ * Retries a failed load with backoff (5 s, 10 s, 20 s, 40 s, then every 60 s) until it
+ * succeeds. Each failed pass (a new `failures` value) arms the next retry, so it keeps
+ * going even when the caller leaves its error on screen during the retry. Retries wait
+ * while the tab is hidden or the browser is offline, and run at once (backoff reset)
+ * when the tab comes back or the network returns. After MAX_AUTO_RETRIES in a row it
+ * stops until one of those events.
+ */
+export function useAutoRetry(failed: boolean, succeeded: boolean, retry: () => void, failures = 0) {
+  const tries = useRef(0);
+  useEffect(() => {
+    if (succeeded) tries.current = 0;
+  }, [succeeded]);
+  useEffect(() => {
+    if (!failed) return;
+    const t = shouldAutoRetry(tries.current, pageVisible(), browserOnline())
+      ? window.setTimeout(() => {
+          if (!pageVisible() || !browserOnline()) return; // the visibility/online handlers take over
+          tries.current++;
+          retry();
+        }, retryDelayMs(tries.current))
+      : undefined;
+    const onBack = () => {
+      if (!pageVisible() || !browserOnline()) return;
+      window.clearTimeout(t);
+      tries.current = 0;
+      retry();
+    };
+    const onVis = () => document.visibilityState === "visible" && onBack();
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("online", onBack);
+    return () => {
+      window.clearTimeout(t);
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("online", onBack);
+    };
+  }, [failed, failures, retry]);
+}
+
+/**
+ * A counter that goes up when the tab comes back into view after `staleMs`, and every
+ * `pollMs` while it stays visible. Put it in a loader's deps to keep on-chain data fresh.
+ */
+export function useRefreshOnVisible(staleMs = 30_000, pollMs = 60_000): number {
+  const [tick, setTick] = useState(0);
+  const last = useRef(Date.now());
+  useEffect(() => {
+    const bump = () => {
+      last.current = Date.now();
+      setTick((t) => t + 1);
+    };
+    const onVis = () => {
+      if (document.visibilityState === "visible" && Date.now() - last.current >= staleMs) bump();
+    };
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible" && Date.now() - last.current >= pollMs) bump();
+    }, Math.min(pollMs, 15_000));
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("focus", onVis);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("focus", onVis);
+    };
+  }, [staleMs, pollMs]);
+  return tick;
 }
 
 /** Shimmer placeholder shown while art loads or when it cannot be shown. */

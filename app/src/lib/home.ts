@@ -6,7 +6,7 @@
 import { parseEventLogs, type Address } from "viem";
 import { collectionAbi, vaultAbi } from "../abi.generated";
 import type { Reader } from "./chain";
-import { activeListings, activity, listCollections, pool, vaultLogs, type Activity, type Collection, type Listing } from "./market";
+import { activeListings, activity, listCollections, ownerOfCached, pool, vaultLogs, type Activity, type Collection, type Listing } from "./market";
 
 const lc = (a: string) => a.toLowerCase();
 
@@ -54,15 +54,15 @@ async function holders(r: Reader): Promise<Map<string, number>> {
         at(l.args.collection).set(l.args.tokenId, `a:${l.args.accountId}`);
         break;
       case "NftUnvaulted":
-        at(l.args.collection).set(l.args.tokenId, "out");
+        at(l.args.collection).set(l.args.tokenId, `out:${l.transactionHash}:${l.logIndex}`);
         break;
     }
   }
-  const outside: { col: string; id: bigint }[] = [];
-  for (const [col, m] of where) for (const [id, h] of m) if (h === "out") outside.push({ col, id });
-  const owners = await pool(outside, 8, ({ col, id }) =>
-    r.publicClient
-      .readContract({ address: col as Address, abi: collectionAbi, functionName: "ownerOf", args: [id] })
+  const outside: { col: string; id: bigint; sig: string }[] = [];
+  for (const [col, m] of where) for (const [id, h] of m) if (h.startsWith("out:")) outside.push({ col, id, sig: h });
+  // Withdrawn tokens: ownerOf is reused for a few minutes, so the minute refresh stays light.
+  const owners = await pool(outside, 8, ({ col, id, sig }) =>
+    ownerOfCached(r, col as Address, id, sig)
       .then((o) => `w:${lc(o)}`)
       .catch(() => null),
   );

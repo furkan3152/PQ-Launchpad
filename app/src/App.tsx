@@ -13,7 +13,7 @@ const TreasuryOnly = lazy(() => import("./pages/Admin").then((m) => ({ default: 
 const TreasuryKeys = lazy(() => import("./pages/TreasuryKeys").then((m) => ({ default: m.TreasuryKeys })));
 import { BottomTabBar, Footer, Header } from "./components/Shell";
 import { ToastRegion } from "./components/Toasts";
-import { Backdrop, ButtonLink, EmptyState, Loading } from "./components/ui";
+import { Backdrop, Button, ButtonLink, EmptyState, Loading } from "./components/ui";
 
 /** Key that changes when the page (not just a tab) changes; drives the page-in transition. */
 function pageKey(r: Route) {
@@ -70,7 +70,7 @@ function ResetNotice() {
 }
 
 export function App() {
-  const { readerError, gateError } = useApp();
+  const { readerError, gateError, refreshGate } = useApp();
   const route = useRoute();
   const [query, setQuery] = useState("");
   const key = pageKey(route);
@@ -110,7 +110,10 @@ export function App() {
       )}
       {!readerError && gateError && route.page !== "treasury-keys" && (
         <div className="strip" role="status">
-          Could not read the launch gate: {gateError}
+          <span>Could not read the launch gate: {gateError} Trying again shortly.</span>
+          <Button size="sm" variant="ghost" icon="refresh" onClick={refreshGate}>
+            Retry
+          </Button>
         </div>
       )}
       <PendingRevealStrip />

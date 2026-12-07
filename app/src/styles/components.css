@@ -297,6 +297,8 @@ button.chip:hover { --fr: var(--frame-2); }
 
 .callout { --fr: var(--ice-edge); display: flex; gap: var(--s-3); padding: var(--s-3) var(--s-4); font-size: var(--fs-13); color: var(--text-2); background: var(--night-1); }
 .callout .i { color: var(--ice); margin-top: 1px; }
+/* long unbroken text (hashes, raw errors) wraps instead of widening the page */
+.callout > div { min-width: 0; overflow-wrap: anywhere; }
 .callout.aurora { --fr: var(--aurora-edge); }
 .callout.aurora .i { color: var(--aurora); }
 .callout.feet { --fr: var(--qelvin-edge); }

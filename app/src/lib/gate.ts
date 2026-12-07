@@ -4,9 +4,10 @@
  * Reads come from contract state plus the factory's own event log; nothing is cached
  * that can change, except `isOfficial`, which is fixed when a collection is created.
  */
-import { isAddress, parseEventLogs, zeroAddress, type Address, type Hex, type Log } from "viem";
+import { getAbiItem, isAddress, parseEventLogs, toEventSelector, zeroAddress, type AbiEvent, type Address, type Hex, type Log } from "viem";
 import { factoryAbi } from "../abi.generated";
-import { logsUpToHead, type Chain, type Reader } from "./chain";
+import type { Chain, Reader } from "./chain";
+import { scanLogs, type EventStore } from "./logscan";
 
 const lc = (a: string) => a.toLowerCase();
 
@@ -36,13 +37,8 @@ export interface GateState {
 
 // --------------------------------------------------------------- factory events
 
-interface EventStore {
-  to: bigint;
-  logs: Log[];
-}
 const stores = new Map<string, EventStore>();
 const locks = new Map<string, Promise<Log[]>>();
-const CHUNK = 20_000n;
 
 /** All factory logs since deployment, fetched incrementally and kept in memory. */
 export function factoryLogs(r: Reader): Promise<Log[]> {
@@ -52,17 +48,14 @@ export function factoryLogs(r: Reader): Promise<Log[]> {
   return next;
 }
 
-async function fetchLogs(r: Reader, key: string): Promise<Log[]> {
-  const store = stores.get(key) ?? { to: BigInt(r.deployment.deployBlock) - 1n, logs: [] };
-  const head = await r.publicClient.getBlockNumber({ cacheTime: 0 });
-  for (let from = store.to + 1n; from <= head; from += CHUNK) {
-    const to = from + CHUNK - 1n > head ? head : from + CHUNK - 1n;
-    const logs = await logsUpToHead(() => r.publicClient.getLogs({ address: r.deployment.factory, fromBlock: from, toBlock: to }));
-    store.logs.push(...logs);
-    store.to = to;
-  }
-  stores.set(key, store);
-  return store.logs;
+const COLLECTION_CREATED = toEventSelector(getAbiItem({ abi: factoryAbi, name: "CollectionCreated" }) as AbiEvent);
+
+function fetchLogs(r: Reader, key: string): Promise<Log[]> {
+  const factory = r.deployment.factory;
+  // collectionCount() goes up once per CollectionCreated: a shortfall means a node hid history.
+  return scanLogs(r, key, factory, stores, [
+    { topic: COLLECTION_CREATED, read: (c, blockNumber) => c.readContract({ address: factory, abi: factoryAbi, functionName: "collectionCount", blockNumber }) },
+  ]);
 }
 
 // --------------------------------------------------------------- reads

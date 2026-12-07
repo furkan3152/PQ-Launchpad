@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { EmptyState } from "./Feedback";
 import { ButtonLink } from "./Button";
 
-export { eth, short, fmtInt, mintedPct, rarityReady, useLoad, Frost, Revealing, revealRetryMs, TokenImg, CollectionImg, Link, colLink, itemLink } from "./core";
+export { eth, short, fmtInt, mintedPct, rarityReady, useLoad, useAutoRetry, useRefreshOnVisible, Frost, Revealing, revealRetryMs, TokenImg, CollectionImg, Link, colLink, itemLink } from "./core";
 export { Icon, Seal, ICON_NAMES, type IconName, type IconProps } from "./Icon";
 export { Button, ButtonLink, IconButton, btnClass, type ButtonProps, type ButtonLinkProps, type IconButtonProps, type ButtonVariant, type ButtonSize } from "./Button";
 export { Badge, OfficialBadge, RankChip, Chip, Kicker, StatusPill, type BadgeTone } from "./Badge";
@@ -28,6 +28,7 @@ export function NotCollectionWarning({ address }: { address: string }) {
   return (
     <div className="page">
       <EmptyState
+        as="h1"
         title="Not a Qwaddle collection"
         pose="think"
         action={

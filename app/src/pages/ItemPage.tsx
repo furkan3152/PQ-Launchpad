@@ -4,7 +4,8 @@
  * from vault events, details, and more items from the collection.
  */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import type { Address } from "viem";
+import { BaseError, ContractFunctionRevertedError, zeroAddress, type Address } from "viem";
+import { factoryAbi } from "../abi.generated";
 import { useApp } from "../state";
 import { explorerAddress, type Reader } from "../lib/chain";
 import {
@@ -12,7 +13,6 @@ import {
   activity,
   chance,
   fmtPct,
-  pool,
   readCollection,
   tokenState,
   tokenTraits,
@@ -28,6 +28,7 @@ import {
 import { finishReveal, readAccount } from "../lib/session";
 import { isNotCollection } from "../lib/gate";
 import { useDocTitle } from "../lib/title";
+import { useTraitReads } from "../components/traitReads";
 import {
   ActivityTable,
 } from "../components/ActivityTable";
@@ -60,7 +61,9 @@ import {
   fmtInt,
   rarityReady,
   riseStyle,
+  useAutoRetry,
   useLoad,
+  useRefreshOnVisible,
   revealRetryMs,
   type IconName,
 } from "../components/ui";
@@ -95,18 +98,45 @@ interface ItemData {
   ownerCosigner: Address | null;
 }
 
-async function loadItem(r: Reader, address: Address, tokenId: bigint): Promise<ItemData> {
-  const col = await readCollection(r, address);
-  if (tokenId < 1n || tokenId > col.totalMinted) throw new Error("not minted");
-  const [schema, traits, state, all, feeBps] = await Promise.all([
+/** The chain's verdict that the item does not exist (as opposed to a failed read). */
+interface Missing {
+  key: string;
+  missing: "collection" | "token";
+}
+
+/** True when `err` is the collection's own "no such token" revert (a burned or never-minted id). */
+function isNonexistentToken(err: unknown): boolean {
+  if (!(err instanceof BaseError)) return false;
+  const rev = err.walk((e) => e instanceof ContractFunctionRevertedError);
+  return rev instanceof ContractFunctionRevertedError && rev.data?.errorName === "ERC721NonexistentToken";
+}
+
+/**
+ * Loads an item, or returns Missing when the contracts say it does not exist: the factory
+ * does not know the collection, the id is past totalMinted, or ownerOf reverts with
+ * ERC721NonexistentToken. Every other failure (network, node errors) is thrown.
+ */
+async function loadItem(r: Reader, address: Address, tokenId: bigint): Promise<ItemData | Missing> {
+  const key = `${lc(address)}:${tokenId}`;
+  const col = await readCollection(r, address).catch(async (e) => {
+    const known = await r.publicClient
+      .readContract({ address: r.deployment.factory, abi: factoryAbi, functionName: "isCollection", args: [address] })
+      .catch(() => null);
+    if (known === false) return null;
+    throw e;
+  });
+  if (!col) return { key, missing: "collection" };
+  if (tokenId < 1n || tokenId > col.totalMinted) return { key, missing: "token" };
+  const [state, schema, traits, all, feeBps] = await Promise.all([
+    tokenState(r, address, tokenId).catch((e) => (isNonexistentToken(e) ? null : Promise.reject(e))),
     traitSchema(r, col),
     col.onchainTraits
-      ? tokenTraits(r, address, tokenId).catch((e) => (isNotRevealed(e) ? null : Promise.reject(e)))
+      ? tokenTraits(r, address, tokenId).catch((e) => (isNotRevealed(e) || isNonexistentToken(e) ? null : Promise.reject(e)))
       : Promise.resolve([] as number[]),
-    tokenState(r, address, tokenId),
     activity(r),
     marketFeeBps(r).catch(() => null),
   ]);
+  if (!state) return { key, missing: "token" };
   const fallback = traits !== null && col.onchainTraits ? await tokenUsesFallback(r, address, tokenId).catch(() => false) : false;
   const [listings, ownerCosigner] = await Promise.all([
     activeListings(r, all).then((ls) => ls.filter((l) => lc(l.collection) === lc(address))),
@@ -115,37 +145,20 @@ async function loadItem(r: Reader, address: Address, tokenId: bigint): Promise<I
   const acts = all.filter(
     (a) => lc(a.collection) === lc(address) && (a.kind === "mint" ? tokenId >= a.first && tokenId < a.first + a.quantity : a.tokenId === tokenId),
   );
-  return { key: `${lc(address)}:${tokenId}`, col, schema, traits: traits ?? [], revealing: traits === null, fallback, state, acts, listings, feeBps, ownerCosigner };
+  return { key, col, schema, traits: traits ?? [], revealing: traits === null, fallback, state, acts, listings, feeBps, ownerCosigner };
 }
 
-/** Every minted token's trait indices (cached for good by the lib), filled in progressively. */
+/**
+ * Every minted token's trait indices (cached for good by the lib), filled in progressively.
+ * Tokens that fail to read are retried in the background; `done` turns true after the
+ * first pass, and the counts grow as retries succeed.
+ */
 function useAllTraits(col: Collection | undefined) {
   const { reader } = useApp();
-  const [map, setMap] = useState<Map<bigint, number[]>>(new Map());
-  const [done, setDone] = useState(false);
   const total = col ? Number(col.totalMinted) : 0;
-  useEffect(() => {
-    setMap(new Map());
-    setDone(false);
-    if (!reader || !col || !col.onchainTraits || !total) return;
-    let live = true;
-    const ids = Array.from({ length: total }, (_, i) => BigInt(i + 1));
-    const acc = new Map<bigint, number[]>();
-    let n = 0;
-    void pool(ids, 12, async (id) => {
-      try {
-        acc.set(id, await tokenTraits(reader, col.address, id));
-      } catch {
-        /* unreadable token: left out of the counts */
-      }
-      n++;
-      if (live && (n % 64 === 0 || n === ids.length)) setMap(new Map(acc));
-    }).then(() => live && setDone(true));
-    return () => {
-      live = false;
-    };
-  }, [reader, col?.address, col?.onchainTraits, total]); // eslint-disable-line react-hooks/exhaustive-deps
-  return { map, done };
+  const ids = useMemo(() => Array.from({ length: total }, (_, i) => BigInt(i + 1)), [total]);
+  const reads = useTraitReads(reader, col?.address ?? zeroAddress, !!col?.onchainTraits, ids);
+  return { map: reads.traits, done: reads.firstPass };
 }
 
 interface Rarity {
@@ -223,9 +236,16 @@ type ModalState =
 export function ItemPage({ address, tokenId }: { address: Address; tokenId: bigint }) {
   const { reader, version } = useApp();
   const [tick, setTick] = useState(0);
-  const { data: loaded, error } = useLoad(() => (reader ? loadItem(reader, address, tokenId) : null), [reader, address, tokenId, version, tick]);
-  const data = loaded && loaded.key === `${lc(address)}:${tokenId}` ? loaded : undefined;
-  useDocTitle(data ? `${data.col.name} #${tokenId.toString()}` : error ? "Item not found" : null);
+  // Other people's listings and sales: re-read when the tab comes back or every minute.
+  const fresh = useRefreshOnVisible();
+  const load = useLoad(() => (reader ? loadItem(reader, address, tokenId) : null), [reader, address, tokenId, version, tick, fresh]);
+  const { error } = load;
+  const current = load.data && load.data.key === `${lc(address)}:${tokenId}` ? load.data : undefined;
+  const missing = current && "missing" in current ? current : undefined;
+  const data = current && !("missing" in current) ? current : undefined;
+  // A failed load (network, node) retries by itself with backoff until it works.
+  useAutoRetry(!!error && !current, !!current, load.retry, load.failures);
+  useDocTitle(data ? `${data.col.name} #${tokenId.toString()}` : missing ? "Item not found" : null);
   const { map: all, done } = useAllTraits(data?.col);
   const rarity = useRarity(data, all, done);
   const [modal, setModal] = useState<ModalState | null>(null);
@@ -241,8 +261,8 @@ export function ItemPage({ address, tokenId }: { address: Address; tokenId: bigi
     return () => window.clearTimeout(t);
   }, [revealing, revealTries, data]);
 
-  if (error && !data && isNotCollection(error)) return <NotCollectionWarning address={address} />;
-  if (error && !data)
+  if (missing?.missing === "collection" || (error && !current && isNotCollection(error))) return <NotCollectionWarning address={address} />;
+  if (missing)
     return (
       <div className="page">
         <EmptyState
@@ -255,7 +275,29 @@ export function ItemPage({ address, tokenId }: { address: Address; tokenId: bigi
             </ButtonLink>
           }
         >
-          This token hasn't been minted, or the collection address is wrong.
+          {missing.missing === "collection" ? "This address is not a Qwaddle collection." : "This token hasn't been minted in this collection."}
+        </EmptyState>
+      </div>
+    );
+  if (error && !current)
+    return (
+      <div className="page">
+        <EmptyState
+          as="h1"
+          title="Could not reach the network"
+          pose="think"
+          action={
+            <>
+              <Button variant="primary" icon="refresh" onClick={load.retry}>
+                Retry
+              </Button>
+              <ButtonLink to="/" variant="secondary" icon="compass">
+                Back to explore
+              </ButtonLink>
+            </>
+          }
+        >
+          {error} We'll keep trying in the background.
         </EmptyState>
       </div>
     );
