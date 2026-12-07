@@ -1100,14 +1100,22 @@ function LaunchStep({ draft, setDraft, official, back }: { draft: Draft; setDraf
   const needsArm = !official && !draft.collection && !!credits && cost > 0 && credits.armed !== null && credits.armed < cost;
   const genesisAddr = credits?.pass?.collection ?? null;
 
+  // A Retry from the error toast runs the same closure again: read the latest draft (it may
+  // already hold the created collection) and remember a completed arm, so a retry after a
+  // failed launch neither re-creates the collection nor spends another one-time key.
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const armedRef = useRef(false);
+
   const go = async () => {
     setRunning(true);
     await run("Launch collection", async (step) => {
-      let d = draft;
-      if (needsArm) {
+      let d = draftRef.current;
+      if (needsArm && !armedRef.current && !d.collection) {
         // Arm exactly the cost; the launch returns any armed credits it does not use.
         const data = encodeAbiParameters([{ type: "uint256" }], [BigInt(cost)]);
         await execute(chain!, session!.key, session!.accountId, OpType.ArmLaunch, data, (s) => step(`Arm launch credits: ${s}`));
+        armedRef.current = true;
       }
       const address = await launch(
         chain!,
@@ -1180,7 +1188,9 @@ function LaunchStep({ draft, setDraft, official, back }: { draft: Draft; setDraf
             <div className="st-done">
               <Celebrate qelvin size={120} />
               <h3 className="t-brand-md">Your collection is live</h3>
-              <p className="muted small">Traits are sealed on-chain. Share the mint page with your collectors.</p>
+              <p className="muted small">
+                {onchain ? "Traits are sealed on-chain." : "Metadata is served from your base URI."} Share the mint page with your collectors.
+              </p>
               <ButtonLink to={colLink(launched)} variant="primary" block iconRight="right">
                 Open your collection
               </ButtonLink>

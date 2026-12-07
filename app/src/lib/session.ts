@@ -293,7 +293,11 @@ async function preflight(c: Chain, accountId: bigint, opType: OpType, opData: He
   const call = { address: c.deployment.vault, abi: vaultAbi, functionName: "runOp", args: [accountId, opType, opData], account: c.deployment.vault } as const;
   try {
     await c.publicClient.simulateContract(call);
-    return await c.publicClient.estimateContractGas(call);
+    // Gas price 0: the "sender" here is the vault itself, and a node that charges a default
+    // gas price times its gas cap against the sender's balance (Hardhat/EDR does) would
+    // spend the vault's own ETH on that check, so an ETH withdrawal from a vault holding
+    // little ETH would fail the estimate although the call itself succeeds.
+    return await c.publicClient.estimateContractGas({ ...call, gasPrice: 0n });
   } catch (e) {
     if (isRevert(e)) throw new Error(`This would fail: ${explain(e)} Nothing was signed.`);
     throw new Error(NOT_CHECKED);

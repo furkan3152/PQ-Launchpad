@@ -54,11 +54,11 @@ digest = keccak256(abi.encode(
 
 - Her hesap `nextLeaf` tutar. İmzadaki `q`, `q >= nextLeaf` ve `q < 1024` olmalı. İmza doğrulandığı anda `nextLeaf = q + 1` yazılır ve `LeafUsed` olayı çıkar; işlemin kendisi (ör. yetersiz bakiye, satılmış ilan) sonra başarısız olsa bile yaprak harcanmış sayılır. İşlem gövdesi kendi kendine yapılan bir çağrıda (`runOp`) try/catch içinde çalışır; başarısızlık `OpFailed(accountId, leaf, opType, reason)` olayıyla bildirilir ve `execute` `false` döner. Böylece zincirde görünen bir imzanın yaprağı ikinci bir mesaj için kullanılamaz.
 - İstisna: işlem gövdesi gaz bittiği için başarısız olursa (`gasleft()` çağrı öncesinin 1/63'ünden azsa) tüm işlem `OutOfGas` ile geri alınır ve yaprak harcanmaz; böylece az gazla gönderilen bir işlem yaprağı boşa yakamaz. Uygulama gaz tahminine pay ekler.
-- Her imza bir `deadline` taşır; süresi geçmiş imza `Expired` ile reddedilir. Uygulama en son blok zamanı + 30 dakika kullanır. Gönderilmemiş veya bekletilmiş bir imza bu süreden sonra kullanılamaz.
+- Her imza bir `deadline` taşır; süresi geçmiş imza `Expired` ile reddedilir. Uygulama en son blok zamanı + 60 dakika kullanır. Gönderilmemiş veya bekletilmiş bir imza bu süreden sonra kullanılamaz.
 - İleri atlamaya izin verilir: eski bir yedek geri yüklense bile istemci zincirdeki `nextLeaf`'i okur ve daha önce kullanılmış bir yaprağı **asla** kullanamaz (kontrat reddeder).
-- Ağaç dolmadan önce (`nextLeaf` 1.000'i geçince arayüz uyarır) `ROTATE_KEY` ile yeni ağaca geçilir.
+- Ağaç dolmadan önce (900 kullanılmış imzadan itibaren arayüz uyarır) `ROTATE_KEY` ile yeni ağaca geçilir.
 - İmza doğrulanmadan önce reddedilen işlemde (yanlış cosigner, süresi geçmiş, geçersiz yaprak veya imza) hiçbir şey tüketilmez.
-- İstemci tarafı: imzalayıcı bir yaprağı imzadan önce yerel kayda yazar ve `max(zincirdeki nextLeaf, kayıttaki en yüksek + 1)` ile devam eder. Kayıt indirilen anahtar dosyasına da yazılır. Kaydı olmayan bir anahtar (yeni cihaz, silinmiş depolama) zincirdeki sayacın 16 yaprak ilerisinden başlar. Seçme, kayda yazma ve imzalama sekmeler arasında bir Web Lock altında yapılır.
+- İstemci tarafı: imzalayıcı bir yaprağı imzadan önce yerel kayda yazar. Son imzalayan bu tarayıcıysa sırayla devam eder; aksi halde (yeni cihaz, silinmiş depolama, başka bir cihaz ileri imzalamış) `max(zincirdeki nextLeaf, kayıttaki en yüksek + 1) + 32` noktasından başlayan 128 yapraklık pencereden rastgele seçer. En üstteki 16 yaprak (1008..1023) anahtar döndürme için ayrılır; arayüz 900 kullanılmış imzadan itibaren uyarır. Kayıt indirilen anahtar dosyasına da yazılır; içe aktarılan kayda 16 yapraklık pay eklenir. İmza cüzdan onayından önce hiçbir isteğe girmez (sabit gaz limitleri); madenlenip yaprağı harcamadan geri alınan bir işlemin yaprağı hemen etkisiz bir işlemle emekliye ayrılır. Seçme, kayda yazma ve imzalama sekmeler arasında bir Web Lock altında yapılır.
 
 ## 5. Kontratlar
 

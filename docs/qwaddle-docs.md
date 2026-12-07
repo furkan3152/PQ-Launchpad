@@ -79,7 +79,7 @@ Your PQ key is generated in the browser and is never sent to a server.
 
 ### Use a second device
 
-On the other device, connect the same wallet, open **Vault**, choose **Import key file**, pick your key file and enter its password. The key file carries a record of which one-time leaves were used. To stay safe when another device may have signed something that has not reached the chain yet, a device that has no record of a key skips 16 leaves past the on-chain counter.
+On the other device, connect the same wallet, open **Vault**, choose **Import key file**, pick your key file and enter its password. The key file carries a record of which one-time leaves were used. To stay safe when another device may have signed something that has not reached the chain yet, an imported record gets a margin of 16 leaves, and a device that has no record of a key (or finds that another device signed past it) picks a random leaf from a window of 128 leaves that starts 32 above the on-chain counter.
 
 ### What to keep safe
 
@@ -176,7 +176,7 @@ Enter the receiving PQ account number. The item moves inside the vault and stays
 
 ### ETH in your vault account
 
-Your account balance holds ETH you deposited and your sale proceeds. **Withdraw** sends it to any address (by default the connected wallet).
+Your account balance holds ETH you deposited and your sale proceeds. **Withdraw** sends it to the connected wallet (the default) or to another regular wallet address. A contract address is refused before anything is signed, unless it is the connected wallet itself: a contract recipient could make the transaction fail on chain after the signature is public. To pay a contract, withdraw to your wallet and forward from there. The same rule applies when you move an NFT out of the vault.
 
 ### Move an NFT to your wallet and back
 
@@ -207,7 +207,7 @@ Your account balance holds ETH you deposited and your sale proceeds. **Withdraw*
 
 <!-- live:launch -->
 
-Launching is closed to other creators until the admin opens it. Until then only the admin and wallets on the creator allowlist can create collections. Opening launches is a one-way switch: once open, anyone can launch, and it cannot be closed again.
+The box above shows the current state. A new deployment starts with launching closed to other creators until the admin opens it; while it is closed, only the admin and wallets on the creator allowlist can create collections. Opening launches is a one-way switch: once open, anyone can launch, and it cannot be closed again.
 
 ### Burn to launch
 
@@ -268,11 +268,13 @@ Everything inside the vault: your NFTs, your ETH balance and your listings. Duri
 An LMS key has 1,024 leaves, and each leaf may sign only one message. Signing two different messages with the same leaf would weaken the key. So:
 
 - the vault spends a leaf as soon as its signature checks out, even if the action then fails;
-- the app records a leaf as used **before** it signs, and the next signature uses the higher of the chain's counter and the local record plus one;
+- the app records a leaf as used **before** it signs. A device that signed last continues in order with the next leaf. In every other case (a new device, a device with no record of the key, or another device signed past it) it picks a random leaf from a window of 128 leaves starting 32 above the higher of the chain's counter and its record, so two devices do not land on the same leaf;
 - where the browser supports it, tabs take turns, so two tabs cannot pick the same leaf;
-- a downloaded key file carries these records to other devices, and a device with no record of a key skips 16 leaves.
+- a downloaded key file carries these records to other devices; an imported record gets a margin of 16 leaves;
+- the signature is never sent anywhere before you confirm the transaction in your wallet: every check (simulation, gas estimate, recipient check) runs without it first, and the transaction uses a fixed gas limit. If you decline in the wallet, the leaf counts as used on that device and nothing else happens;
+- if a signed transaction is mined but reverts before the vault spends its leaf (so the signature is public), the app at once asks for one more transaction that retires that leaf with a no-op.
 
-Leaf 0 of each key signs only its proof of possession. The signature meter in your account turns orange when fewer than 10% of the leaves are left.
+Leaf 0 of each key signs only its proof of possession. The top 16 leaves are kept for key rotation: ordinary actions never use them, so the key can always be rotated. The signature meter in your account warns from 900 used signatures (about 12% left) and suggests rotating the key.
 
 ### Key rotation
 
@@ -360,7 +362,7 @@ keccak256(abi.encode(
   keyEpoch,          // goes up on rotation and recovery
   leaf,
   opType,
-  deadline,          // app default: latest block + 30 minutes
+  deadline,          // app default: latest block + 60 minutes
   keccak256(opData)
 ))
 ```

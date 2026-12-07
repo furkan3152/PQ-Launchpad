@@ -79,7 +79,7 @@ PQ anahtarınız tarayıcıda üretilir ve hiçbir sunucuya gönderilmez.
 
 ### İkinci bir cihaz kullanın
 
-Diğer cihazda aynı cüzdanı bağlayın, **Vault**'u açın, **Import key file**'ı seçin, anahtar dosyanızı seçin ve şifresini girin. Anahtar dosyası hangi tek kullanımlık yaprakların kullanıldığının kaydını taşır. Başka bir cihaz henüz zincire ulaşmamış bir şey imzalamış olabileceği için, bir anahtarın kaydı olmayan cihaz zincirdeki sayacın 16 yaprak ötesine atlar.
+Diğer cihazda aynı cüzdanı bağlayın, **Vault**'u açın, **Import key file**'ı seçin, anahtar dosyanızı seçin ve şifresini girin. Anahtar dosyası hangi tek kullanımlık yaprakların kullanıldığının kaydını taşır. Başka bir cihaz henüz zincire ulaşmamış bir şey imzalamış olabileceği için, içe aktarılan kayda 16 yapraklık bir pay eklenir; bir anahtarın kaydı olmayan (ya da başka bir cihazın kendisini geçtiğini gören) cihaz ise zincirdeki sayacın 32 üstünden başlayan 128 yapraklık bir pencereden rastgele bir yaprak seçer.
 
 ### Neleri güvende tutmalı
 
@@ -174,7 +174,7 @@ Alıcı PQ hesap numarasını girin. Ürün kasanın içinde hareket eder ve pos
 
 ### Kasa hesabınızdaki ETH
 
-Hesap bakiyeniz yatırdığınız ETH'yi ve satış gelirlerinizi tutar. **Withdraw** onu herhangi bir adrese gönderir (varsayılan olarak bağlı cüzdana).
+Hesap bakiyeniz yatırdığınız ETH'yi ve satış gelirlerinizi tutar. **Withdraw** onu bağlı cüzdana (varsayılan) ya da başka bir normal cüzdan adresine gönderir. Bir kontrat adresi, bağlı cüzdanın kendisi değilse, hiçbir şey imzalanmadan reddedilir: kontrat alıcı, imza herkese açık hale geldikten sonra işlemi zincirde başarısız kılabilir. Bir kontrata ödeme yapmak için cüzdanınıza çekin ve oradan iletin. Aynı kural bir NFT'yi kasadan çıkarırken de geçerlidir.
 
 ### NFT'yi cüzdanınıza taşıma ve geri getirme
 
@@ -201,7 +201,7 @@ Hesap bakiyeniz yatırdığınız ETH'yi ve satış gelirlerinizi tutar. **Withd
 
 ### Launchpad durumu
 
-Başka yaratıcılara launch, yönetici açana kadar kapalıdır. O zamana kadar yalnızca yönetici ve yaratıcı izin listesindeki cüzdanlar koleksiyon oluşturabilir. Launch'ları açmak tek yönlü bir anahtardır: bir kez açıldığında herkes launch yapabilir ve yeniden kapatılamaz.
+Yukarıdaki kutu güncel durumu gösterir. Yeni bir dağıtımda başka yaratıcılara launch, yönetici açana kadar kapalıdır; kapalıyken yalnızca yönetici ve yaratıcı izin listesindeki cüzdanlar koleksiyon oluşturabilir. Launch'ları açmak tek yönlü bir anahtardır: bir kez açıldığında herkes launch yapabilir ve yeniden kapatılamaz.
 
 ### Yakarak launch (burn to launch)
 
@@ -262,11 +262,13 @@ Kasanın içindeki her şey: NFT'leriniz, ETH bakiyeniz ve listelemeleriniz. Bet
 Bir LMS anahtarının 1.024 yaprağı vardır ve her yaprak yalnızca bir mesaj imzalayabilir. Aynı yaprakla iki farklı mesaj imzalamak anahtarı zayıflatır. Bu yüzden:
 
 - kasa, imza doğrulanır doğrulanmaz yaprağı harcar, işlem ardından başarısız olsa bile;
-- uygulama bir yaprağı imzalamadan **önce** kullanılmış olarak kaydeder ve sonraki imza, zincirdeki sayaç ile yerel kayıt artı bir'den büyük olanı kullanır;
+- uygulama bir yaprağı imzalamadan **önce** kullanılmış olarak kaydeder. Son imzalayan cihaz sıradaki yaprakla devam eder. Diğer her durumda (yeni cihaz, anahtarın kaydı olmayan cihaz veya başka bir cihaz onu geçmişse) zincirdeki sayaç ile kaydından büyük olanın 32 üstünden başlayan 128 yapraklık bir pencereden rastgele bir yaprak seçer; böylece iki cihaz aynı yaprağa denk gelmez;
 - tarayıcı destekliyorsa sekmeler sırayla çalışır, böylece iki sekme aynı yaprağı seçemez;
-- indirilen bir anahtar dosyası bu kayıtları diğer cihazlara taşır ve bir anahtarın kaydı olmayan cihaz 16 yaprak atlar.
+- indirilen bir anahtar dosyası bu kayıtları diğer cihazlara taşır; içe aktarılan kayda 16 yapraklık bir pay eklenir;
+- imza, işlemi cüzdanınızda onaylamadan önce hiçbir yere gönderilmez: her kontrol (simülasyon, gaz tahmini, alıcı kontrolü) önce imzasız çalışır ve işlem sabit bir gaz limitiyle gönderilir. Cüzdanda reddederseniz yaprak o cihazda kullanılmış sayılır, başka bir şey olmaz;
+- imzalı bir işlem kasa yaprağı harcamadan önce geri alınarak madenlenirse (imza herkese açık olur), uygulama hemen o yaprağı etkisiz bir işlemle emekliye ayıran bir işlem daha ister.
 
-Her anahtarın 0. yaprağı yalnızca sahiplik kanıtını imzalar. Hesabınızdaki imza göstergesi, yaprakların %10'undan azı kaldığında turuncuya döner.
+Her anahtarın 0. yaprağı yalnızca sahiplik kanıtını imzalar. En üstteki 16 yaprak anahtar döndürme için ayrılır: sıradan işlemler onları asla kullanmaz, böylece anahtar her zaman döndürülebilir. Hesabınızdaki imza göstergesi 900 kullanılmış imzadan itibaren (yaklaşık %12 kaldığında) uyarır ve anahtarı döndürmeyi önerir.
 
 ### Anahtar döndürme
 
@@ -350,7 +352,7 @@ keccak256(abi.encode(
   keyEpoch,          // döndürme ve kurtarmada artar
   leaf,
   opType,
-  deadline,          // uygulama varsayılanı: son blok + 30 dakika
+  deadline,          // uygulama varsayılanı: son blok + 60 dakika
   keccak256(opData)
 ))
 ```
