@@ -191,6 +191,7 @@ contract QwaddleVault is ReentrancyGuard {
     error Expired();
     error OutOfGas();
     error OnlyVault();
+    error NotRevealed();
 
     // -------------------------------------------------------------- constructor
 
@@ -460,6 +461,7 @@ contract QwaddleVault is ReentrancyGuard {
             _withdraw(accountId, a, to, amount);
         } else if (opType == OP_UNVAULT_NFT) {
             (address collection, uint256 tokenId, address to) = abi.decode(opData, (address, uint256, address));
+            _requireRevealed(collection, tokenId);
             _unvault(accountId, collection, tokenId, to);
         } else if (opType == OP_TRANSFER_NFT) {
             (address collection, uint256 tokenId, uint256 toAccount) = abi.decode(opData, (address, uint256, uint256));
@@ -470,8 +472,8 @@ contract QwaddleVault is ReentrancyGuard {
             _touch(collection);
         } else if (opType == OP_LIST) {
             (address collection, uint256 tokenId, uint256 price) = abi.decode(opData, (address, uint256, uint256));
+            _requireRevealed(collection, tokenId);
             _list(accountId, a, collection, tokenId, price);
-            _touch(collection);
         } else if (opType == OP_CANCEL) {
             uint256 listingId = abi.decode(opData, (uint256));
             Listing storage l = _listings[listingId];
@@ -735,6 +737,15 @@ contract QwaddleVault is ReentrancyGuard {
     /// it is only a convenience for the reveal.
     function _touch(address collection) private {
         try IQwaddleCollection(collection).reveal{gas: TOUCH_GAS}(TOUCH_BATCHES) {} catch {}
+    }
+
+    /// Stores what the collection can, then refuses a token whose traits are still hidden.
+    /// From the block after the target anyone can compute those traits, while a seller
+    /// listing (or unvaulting to sell elsewhere) in the mint or target block cannot, so a
+    /// fixed price would let buyers pick off the rare ones. Waiting one L2 block is enough.
+    function _requireRevealed(address collection, uint256 tokenId) private {
+        _touch(collection);
+        if (!IQwaddleCollection(collection).isRevealed(tokenId)) revert NotRevealed();
     }
 
     function _requireHolder(address collection, uint256 tokenId, uint256 accountId) private view {

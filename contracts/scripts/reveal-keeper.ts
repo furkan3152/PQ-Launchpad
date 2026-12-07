@@ -4,7 +4,11 @@
  * every pending batch whenever revealedBatches < commitCount. Optional: any mint, transfer,
  * listing or sale stores them too.
  *
- *   COLLECTION=0x... npx tsx scripts/reveal-keeper.ts [intervalSeconds=300] [rounds=0 (forever)]
+ *   COLLECTION=0x... npx tsx scripts/reveal-keeper.ts [intervalSeconds=10] [rounds=0 (forever)]
+ *
+ * Keep the interval well under the window. A reveal mined in a batch's target block stores
+ * nothing (it still succeeds), so each round checks that revealedBatches went up and the
+ * next round sends again if it did not.
  *
  * Env: RPC_URL, KEYS_DIR (default ~/.qwaddle-testnet, uses deployer.json). reveal() is
  * public, so any funded wallet works; the key is never printed.
@@ -20,7 +24,7 @@ const DIR = process.env.KEYS_DIR ?? join(homedir(), ".qwaddle-testnet");
 const col = process.env.COLLECTION as Hex;
 if (!col) throw new Error("set COLLECTION");
 const [intervalArg, roundsArg] = process.argv.slice(2);
-const interval = Number(intervalArg ?? 300) * 1000;
+const interval = Number(intervalArg ?? 10) * 1000;
 const rounds = Number(roundsArg ?? 0);
 const abi = parseAbi(["function reveal(uint256)", "function revealedBatches() view returns (uint256)", "function commitCount() view returns (uint256)"]);
 const transport = http(RPC);
@@ -37,7 +41,8 @@ for (let i = 0; rounds === 0 || i < rounds; i++) {
     if (done < total) {
       const hash = await wc.writeContract({ address: col, abi, functionName: "reveal", args: [total - done] });
       const r = await pc.waitForTransactionReceipt({ hash });
-      console.log(new Date().toISOString(), `revealed ${done}->${total}`, r.status, hash);
+      const after = await pc.readContract({ address: col, abi, functionName: "revealedBatches", blockNumber: r.blockNumber });
+      console.log(new Date().toISOString(), `revealed ${done}->${after} of ${total}`, r.status, hash);
     } else console.log(new Date().toISOString(), `all ${total} batches stored`);
   } catch (e) {
     console.log(new Date().toISOString(), "error", (e as Error).message.split("\n")[0]);

@@ -43,8 +43,11 @@ import {QwaddleRenderer} from "./QwaddleRenderer.sol";
  *
  * Trust and limits, in plain words: the sequencer orders transactions and produces the
  * blocks, so it could influence these hashes; it is trusted not to. Between the target
- * block and the store, anyone can work out the coming seed from public data; that changes
- * nothing, because the only other outcome is the fallback. On a chain with no other
+ * block and the store, anyone can work out the coming seed from public data. The seed
+ * cannot be changed by that (the only other outcome is the fallback), but a price set
+ * without knowing the traits could be picked off by someone who does, so the vault refuses
+ * to list or unvault a token until isRevealed() is true (the vault first tries to store the
+ * seed, so this only bites in the mint block and the target block). On a chain with no other
  * traffic, someone who predicts the sequencer's next block exactly could try different
  * contents for the target block; closing that would need a randomness source from outside
  * the chain.
@@ -253,7 +256,7 @@ contract QwaddleCollection is ERC721 {
         mintedBy[msg.sender] += quantity;
         if (onchainTraits) {
             uint256 l2 = _l2Block();
-            _reveal(type(uint256).max, l2);
+            _reveal(type(uint256).max, l2, true);
             uint256 n = _commits.length;
             // Mints in the same L2 block share one batch (their ids are consecutive).
             if (n == 0 || _commits[n - 1].targetBlock != l2 + 1) {
@@ -271,16 +274,19 @@ contract QwaddleCollection is ERC721 {
     ///         fallback once it is not. Anyone may call it; a settled batch never changes,
     ///         so calling it again is harmless.
     function reveal(uint256 maxBatches) external {
-        if (onchainTraits) _reveal(maxBatches, _l2Block());
+        if (onchainTraits) _reveal(maxBatches, _l2Block(), true);
     }
 
     /// Settles pending batches in order. `l2` is the current L2 block number.
     ///
     /// Gas stays small: every mint first settles all it can, and only mints add batches (at
     /// most one per L2 block), so at most two batches can be waiting with a served hash.
-    /// Inside the window the hash read must succeed; a call that fails (for example one
-    /// starved of gas) reverts the whole transaction instead of skipping the batch.
-    function _reveal(uint256 maxBatches, uint256 l2) private {
+    /// With `strict` (mint and reveal), a hash read that fails inside the window reverts the
+    /// whole transaction, so a mint never adds a batch while an earlier one it could store is
+    /// left behind; this keeps the queue at two. Transfers pass `strict = false`: a failed
+    /// read stops settling and leaves the batch pending (never missed early, since missing
+    /// depends only on the L2 block number), so moving a token can never be blocked by it.
+    function _reveal(uint256 maxBatches, uint256 l2, bool strict) private {
         uint256 i = revealedBatches;
         uint256 n = _commits.length;
         uint256 end = maxBatches > n - i ? n : i + maxBatches;
@@ -289,7 +295,10 @@ contract QwaddleCollection is ERC721 {
             if (l2 <= c.targetBlock) break;
             if (c.targetBlock + HASH_WINDOW >= l2) {
                 bytes32 h = _l2Hash(c.targetBlock);
-                if (h == 0) revert NotRevealed();
+                if (h == 0) {
+                    if (strict) revert NotRevealed();
+                    break;
+                }
                 _batchSeed[i] = keccak256(abi.encode(h, address(this), i));
                 emit Revealed(i, c.firstId, c.targetBlock);
             } else {
@@ -306,10 +315,14 @@ contract QwaddleCollection is ERC721 {
     }
 
     /// Only called for a block inside the served window, so ArbSys does not revert for a
-    /// valid reason; if the call fails anyway, the caller's transaction reverts.
+    /// valid reason. A failed call (or one starved of gas) returns 0; the caller decides.
     function _l2Hash(uint256 n) private view returns (bytes32) {
         if (localBlocks) return blockhash(n);
-        return IArbSys(ARB_SYS).arbBlockHash(n);
+        try IArbSys(ARB_SYS).arbBlockHash(n) returns (bytes32 h) {
+            return h;
+        } catch {
+            return 0;
+        }
     }
 
     /// True if `batch` was not stored within HASH_WINDOW L2 blocks of its target, so its
@@ -357,18 +370,32 @@ contract QwaddleCollection is ERC721 {
     /// 0 if the batch missed its window (the token then has the fallback traits).
     function seedOf(uint256 tokenId) public view returns (bytes32) {
         if (tokenId == 0 || tokenId > totalMinted || !onchainTraits) revert NotRevealed();
-        // Commits are ordered by firstId: find the last one with firstId <= tokenId.
-        uint256 lo = 0;
+        uint256 lo = _batchOf(tokenId);
+        bytes32 batch = _batchSeed[lo];
+        if (batch != 0) return keccak256(abi.encode(batch, address(this), tokenId));
+        if (_missed(lo)) return 0;
+        revert NotRevealed();
+    }
+
+    /// True once the token's traits are final: always in URI mode; in trait mode once its
+    /// batch is stored or has missed its window. False for a token that does not exist.
+    /// The vault refuses to list or unvault a token while this is false (see QwaddleVault).
+    function isRevealed(uint256 tokenId) external view returns (bool) {
+        if (!onchainTraits) return true;
+        if (tokenId == 0 || tokenId > totalMinted) return false;
+        uint256 b = _batchOf(tokenId);
+        return _batchSeed[b] != 0 || _missed(b);
+    }
+
+    /// Index of the batch holding minted `tokenId`. Commits are ordered by firstId: find the
+    /// last one with firstId <= tokenId.
+    function _batchOf(uint256 tokenId) private view returns (uint256 lo) {
         uint256 hi = _commits.length;
         while (hi - lo > 1) {
             uint256 mid = (lo + hi) / 2;
             if (_commits[mid].firstId <= tokenId) lo = mid;
             else hi = mid;
         }
-        bytes32 batch = _batchSeed[lo];
-        if (batch != 0) return keccak256(abi.encode(batch, address(this), tokenId));
-        if (_missed(lo)) return 0;
-        revert NotRevealed();
     }
 
     /// Trait index per category for a minted token (empty in URI mode). A token whose batch
@@ -462,6 +489,6 @@ contract QwaddleCollection is ERC721 {
         from = super._update(to, tokenId, auth);
         if (from == address(vault) && to != address(vault)) everLeft[tokenId] = true;
         // Every transfer (not a mint, which reveals on its own) settles pending batches.
-        if (from != address(0) && onchainTraits) _reveal(type(uint256).max, _l2Block());
+        if (from != address(0) && onchainTraits) _reveal(type(uint256).max, _l2Block(), false);
     }
 }

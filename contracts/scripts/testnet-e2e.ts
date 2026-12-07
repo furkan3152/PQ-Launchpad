@@ -595,10 +595,8 @@ async function s2Mint() {
   });
   await step("2-limits", async () => {
     await revertOnchain("2-walletlimit", "2", "A'nın 4. mint'i (cüzdan başı 3)", "WalletLimit", acc("A"), { address: GENESIS, fn: "mint", args: [1n, idOf("A")], value: PRICE }, 600_000n);
-    // H has minted nothing; A's account already received 3.
-    const hBy = await rg<bigint>("mintedBy", [addr("H")]);
-    const aTo = await rg<bigint>("mintedTo", [idOf("A")]);
-    await revertOnchain("2-accountlimit", "2", `H (mintedBy=${hBy}) A'nın hesabına (mintedTo=${aTo}) 1 mint dener (hesap başı limit)`, "WalletLimit", acc("H"), { address: GENESIS, fn: "mint", args: [1n, idOf("A")], value: PRICE }, 600_000n);
+    // There is no per-account limit any more (mintedTo was removed): maxPerWallet counts
+    // mints by the sending wallet only, so a stranger cannot use up an account's allowance.
   });
   await step("2-commit-reveal", async () => {
     // C mints last, so its batch is the newest commit and nothing auto-reveals it.
@@ -624,33 +622,45 @@ async function s2Mint() {
     const revealedBefore = await rg<bigint>("revealedBatches");
     st.vals["cr.commits"] = commitsBefore.toString();
     st.vals["cr.revealedBefore"] = revealedBefore.toString();
-    // Wait until the seed can be read (the target is the next value of block.number).
+    // The seed is stored only by a later mint, transfer, vault touch or reveal() within 256
+    // L2 blocks of the target (else the batch gets the fallback traits). Wait for the target
+    // L2 block to exist, check the token still reads NotRevealed, then H calls reveal().
+    const [, target] = await rg<[bigint, bigint, Hex, boolean]>("commitOf", [commitsBefore - 1n]);
     const t0ms = Date.now();
-    let traits: bigint[] | null = null;
-    let polls = 0;
-    while (!traits && Date.now() - t0ms < 15 * 60_000) {
-      try {
-        traits = await rg<bigint[]>("traitsOf", [id]);
-      } catch (e) {
-        if (errName(e) !== "NotRevealed") throw e;
-        polls++;
-        await new Promise((r) => setTimeout(r, 3000));
-      }
+    while ((await pub.getBlockNumber({ cacheTime: 0 })) < target && Date.now() - t0ms < 5 * 60_000) {
+      await new Promise((r) => setTimeout(r, 1000));
     }
-    const waited = Math.round((Date.now() - t0ms) / 1000);
-    const parentNow = await parentBlockNumber();
-    st.vals["cr.wait"] = `${waited}s, ${polls} NotRevealed yoklaması, Solidity block.number ${parentAtMint} -> ${parentNow}`;
+    let pending = "no revert";
+    try {
+      await rg("traitsOf", [id]);
+    } catch (e) {
+      pending = errName(e);
+    }
+    st.vals["cr.wait"] = `${Math.round((Date.now() - t0ms) / 1000)}s until L2 block ${target}`;
     save();
-    result("2-cr-readable", "2", `Hedef blok geçtikten sonra traitsOf(#${id}) okunur (reveal() çağrılmadan)`, "trait dizisi döner", traits ? `[${traits}] (${st.vals["cr.wait"]})` : "15 dk içinde okunamadı", !!traits, ["mint-C"]);
-    if (!traits) return;
-    const seedBefore = await rg<Hex>("seedOf", [id]);
-    // reveal() is public: H stores the pending seeds.
-    const rrc = await send("reveal-H", "2", "reveal()", acc("H"), { address: GENESIS, fn: "reveal", args: [10n] });
+    result("2-cr-pending", "2", `Hedef blok (L2 ${target}) oluştu, reveal() çağrılmadı: traitsOf(#${id})`, "NotRevealed (seed henüz saklanmadı)", `${pending} (${st.vals["cr.wait"]})`, pending === "NotRevealed" || revealedBefore >= commitsBefore, ["mint-C"]);
+    // reveal() is public: H stores the pending seeds. A reveal mined in the target block itself
+    // stores nothing, so send again (at most twice more) until revealedBatches goes up.
+    let rrc = await send("reveal-H", "2", "reveal()", acc("H"), { address: GENESIS, fn: "reveal", args: [10n] });
+    for (let k = 1; k < 3 && (await rg<bigint>("revealedBatches", [], rrc.blockNumber)) < commitsBefore; k++) {
+      rrc = await send(`reveal-H-${k}`, "2", "reveal() (tekrar)", acc("H"), { address: GENESIS, fn: "reveal", args: [10n] });
+    }
     const revealed = logsOf(rrc, "Revealed").map((l) => `batch ${l.args.batch} (ilk token ${l.args.firstId})`);
     const revealedAfter = await rg<bigint>("revealedBatches");
-    const traitsAfter = await rg<bigint[]>("traitsOf", [id]);
+    let traits: bigint[] | null = null;
+    try {
+      traits = await rg<bigint[]>("traitsOf", [id]);
+    } catch {
+      traits = null;
+    }
+    result("2-cr-reveal", "2", "H (mint etmeyen herhangi biri) reveal(10) çağırır", `Revealed olayı, revealedBatches=${commitsBefore}, traitsOf okunur`, `${revealed.join(", ")}; revealedBatches ${revealedBefore} -> ${revealedAfter}; traits=${traits ? `[${traits}]` : "NotRevealed"}`, revealedAfter >= commitsBefore && !!traits, ["reveal-H"]);
+    if (!traits) return;
+    // A settled batch never changes: a second reveal and a later read give the same seed.
+    const seedBefore = await rg<Hex>("seedOf", [id]);
+    await send("reveal-H-again", "2", "reveal() (yine)", acc("H"), { address: GENESIS, fn: "reveal", args: [10n] });
     const seedAfter = await rg<Hex>("seedOf", [id]);
-    result("2-cr-reveal", "2", "H (mint etmeyen herhangi biri) reveal(10) çağırır", `Revealed olayı, revealedBatches=${commitsBefore}, seed ve trait'ler değişmez`, `${revealed.join(", ")}; revealedBatches ${revealedBefore} -> ${revealedAfter}; seed aynı=${seedBefore === seedAfter}; traits aynı=${String(traits) === String(traitsAfter)}`, revealed.length > 0 && revealedAfter === commitsBefore && seedBefore === seedAfter && String(traits) === String(traitsAfter), ["reveal-H"]);
+    const traitsAfter = await rg<bigint[]>("traitsOf", [id]);
+    result("2-cr-final", "2", "İkinci reveal() sonrası seed ve trait'ler", "değişmez", `seed aynı=${seedBefore === seedAfter}; traits aynı=${String(traits) === String(traitsAfter)}`, seedBefore === seedAfter && String(traits) === String(traitsAfter), ["reveal-H-again"]);
   });
   await step("2-checks", async () => {
     const plan: [Name, number][] = [["A", 3], ["B", 2], ["C", 1], ["D", 1]];
@@ -662,9 +672,8 @@ async function s2Mint() {
       const owners = await Promise.all(tokens()[n]!.map((t) => ownerOf(BigInt(t))));
       const ownAcc = await Promise.all(tokens()[n]!.map((t) => rv<bigint>("ownerAccount", [GENESIS, BigInt(t)])));
       const by = await rg<bigint>("mintedBy", [addr(n)]);
-      const to = await rg<bigint>("mintedTo", [idOf(n)]);
-      const ok = JSON.stringify(h) === JSON.stringify(exp) && owners.every((o) => sameAddr(o, VAULT)) && ownAcc.every((x) => x === idOf(n)) && by === BigInt(q) && to === BigInt(q);
-      result(`2-hold-${n}`, "2", `${n}: ${q} mint (token ${tokens()[n]!.join(",")})`, `holdings=[${exp}], ownerOf=vault, ownerAccount=${idOf(n)}, mintedBy=mintedTo=${q}`, `holdings=[${h}], ownerOf=${[...new Set(owners.map((o) => (sameAddr(o, VAULT) ? "vault" : o)))]}, ownerAccount=${[...new Set(ownAcc)]}, mintedBy=${by}, mintedTo=${to}`, ok, [`mint-${n}`]);
+      const ok = JSON.stringify(h) === JSON.stringify(exp) && owners.every((o) => sameAddr(o, VAULT)) && ownAcc.every((x) => x === idOf(n)) && by === BigInt(q);
+      result(`2-hold-${n}`, "2", `${n}: ${q} mint (token ${tokens()[n]!.join(",")})`, `holdings=[${exp}], ownerOf=vault, ownerAccount=${idOf(n)}, mintedBy=${q}`, `holdings=[${h}], ownerOf=${[...new Set(owners.map((o) => (sameAddr(o, VAULT) ? "vault" : o)))]}, ownerAccount=${[...new Set(ownAcc)]}, mintedBy=${by}`, ok, [`mint-${n}`]);
     }
     const before = await memo<bigint>("2.mintedBefore", async () => 0n);
     const after = await rg<bigint>("totalMinted");
@@ -1414,7 +1423,7 @@ async function finish() {
 const SCENARIOS: [string, string, string][] = [
   ["0-fonlama", "0. Fonlama", "Deployer'dan test cüzdanlarına yalnızca eksik kadar ETH gönderildi. A–F cüzdanlarında önceki koşulardan yalnızca ~0.0000104 ETH toz vardı; süpürülecek anlamlı bakiye yoktu."],
   ["1", "1. Hesap açma (yeni kanıt biçimi)", "A–F ve H betikle, G uygulamanın kendi koduyla hesap açtı. Her hesap için yeni rastgele 32 baytlık ana ve kurtarma master'ları kullanıldı; ağaçlar v3 vault adresine bağlı. Her iki anahtar leaf 0 ile openPopDigest(ana, kurtarma, cosigner) imzalar."],
-  ["2", "2. Mint, limitler ve commit-reveal", "Genesis mint'i (0.0014 ETH): B 2, A 3, D 1, C 1 adet. A'nın 4. mint'i (cüzdan limiti) ve H'nin A'nın hesabına mint'i (hesap limiti) reddedilmeli. C'nin mint'i commit-reveal için en son yapıldı."],
+  ["2", "2. Mint, limitler ve commit-reveal", "Genesis mint'i (0.0014 ETH): B 2, A 3, D 1, C 1 adet. A'nın 4. mint'i (cüzdan limiti) reddedilmeli; hesap başı limit yok. C'nin mint'i commit-reveal için en son yapıldı."],
   ["3", "3. Listeleme ve satın alma", "A token'ını LMS imzası ve 30 dk deadline ile 0.0005 ETH'ye listeler, E kendi cüzdanından satın alır. Satıcı payı, hazine (ücret + royalty) ve NFT hareketi wei düzeyinde kontrol edildi."],
   ["4", "4. Saldırılar", "Her biri reddedilmeli. Önce eth_call ile custom error adı doğrulandı; işaretli olanlar ayrıca zincire gönderildi ve revert etti."],
   ["5", "5. İptal ve OpFailed (leaf yakılması)", "İmza doğrulandıktan sonra op gövdesi başarısız olursa tx başarılı olur, OpFailed çıkar ve leaf harcanır. Betiğin leaf koruması ve zincir aynı leaf'i tekrar kabul etmemeli."],
