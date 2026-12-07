@@ -10,6 +10,7 @@ import {
 } from "viem";
 import { collectionAbi, factoryAbi, vaultAbi } from "../abi.generated";
 import { errorText, explain, logsUpToHead, type Chain, type Reader } from "./chain";
+import { assertCollection } from "./gate";
 import { fromHex, nextSafeLeaf, toHex, withLeafLock } from "./keystore";
 import { KeyPurpose, OpType } from "./digest";
 import { loadKey, signKeyPop, signOp, signOpenPops, type PqKey } from "./pq";
@@ -418,6 +419,7 @@ export async function depositNft(
   onStage?: (stage: "approve" | "deposit") => void,
 ) {
   onStep("Checking the item…");
+  await assertCollection(c, collection);
   const [owner, acct] = await Promise.all([
     c.publicClient.readContract({ address: collection, abi: collectionAbi, functionName: "ownerOf", args: [tokenId] }),
     readAccount(c, accountId),
@@ -462,6 +464,8 @@ export async function buy(c: Chain, listingId: bigint, toAccountId: bigint, pric
 }
 
 export async function mint(c: Chain, collection: Address, quantity: bigint, toAccountId: bigint, value: bigint) {
+  // The payment goes straight to `collection`; never send it to a contract the factory did not make.
+  await assertCollection(c, collection);
   return wait(c, await c.walletClient.writeContract({
     address: collection,
     abi: collectionAbi,
@@ -487,6 +491,7 @@ export async function mint(c: Chain, collection: Address, quantity: bigint, toAc
  * Returns true once every batch pending at the call is settled.
  */
 export async function finishReveal(c: Chain, collection: Address, onStep?: (s: string) => void): Promise<boolean> {
+  await assertCollection(c, collection);
   const read = { address: collection, abi: collectionAbi } as const;
   const goal = await c.publicClient.readContract({ ...read, functionName: "commitCount" });
   let done = await c.publicClient.readContract({ ...read, functionName: "revealedBatches" });

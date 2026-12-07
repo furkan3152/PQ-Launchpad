@@ -8,20 +8,25 @@ export type Route =
   | { page: "create" }
   | { page: "me"; tab: string }
   | { page: "admin" }
-  | { page: "treasury-keys" };
+  | { page: "treasury-keys" }
+  | { page: "notfound" };
 
 export function parse(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
   const addr = (s?: string) => (s && /^0x[0-9a-fA-F]{40}$/.test(s) ? (s as `0x${string}`) : null);
-  if (parts[0] === "c" && addr(parts[1])) {
-    if (parts[2] && /^\d+$/.test(parts[2])) return { page: "item", address: addr(parts[1])!, tokenId: BigInt(parts[2]) };
-    return { page: "collection", address: addr(parts[1])!, tab: parts[2] === "activity" ? "activity" : "items" };
+  if (parts[0] === "c") {
+    const a = addr(parts[1]);
+    if (!a || parts.length > 3) return { page: "notfound" };
+    if (parts[2] && /^\d+$/.test(parts[2])) return { page: "item", address: a, tokenId: BigInt(parts[2]) };
+    if (parts[2] && parts[2] !== "activity" && parts[2] !== "items") return { page: "notfound" };
+    return { page: "collection", address: a, tab: parts[2] === "activity" ? "activity" : "items" };
   }
   if (parts[0] === "create") return { page: "create" };
   if (parts[0] === "me" || parts[0] === "vault") return { page: "me", tab: parts[1] ?? "collected" };
   if (parts[0] === "admin" && parts[1] === "treasury-keys") return { page: "treasury-keys" };
   if (parts[0] === "admin") return { page: "admin" };
-  return { page: "explore" };
+  if (parts.length === 0) return { page: "explore" };
+  return { page: "notfound" };
 }
 
 export function useRoute(): Route {

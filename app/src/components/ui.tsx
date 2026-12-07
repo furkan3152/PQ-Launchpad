@@ -4,6 +4,7 @@
  */
 import type { ReactNode } from "react";
 import { EmptyState } from "./Feedback";
+import { ButtonLink } from "./Button";
 
 export { eth, short, fmtInt, mintedPct, rarityReady, useLoad, Frost, Revealing, revealRetryMs, TokenImg, CollectionImg, Link, colLink, itemLink } from "./core";
 export { Icon, Seal, ICON_NAMES, type IconName, type IconProps } from "./Icon";
@@ -18,6 +19,29 @@ export { Stat, Ticker, Change, Sparkline, Tabs, Seg, Table, Th, Td, SectionHead,
 export { Field, Input, PriceInput, Textarea, Select, Checkbox, Toggle, Stepper, type InputProps } from "./Form";
 export { NftCard, NftCardSkeleton, CollectionAvatar, CollectionName, AccountRef, type NftCardProps } from "./NftCard";
 export { useReducedMotion, useTicker, useInView, riseStyle } from "./motion";
+
+/**
+ * Shown instead of a collection or item page when the factory did not create the address
+ * in the link. Nothing from that contract is shown, and no mint or buy is offered.
+ */
+export function NotCollectionWarning({ address }: { address: string }) {
+  return (
+    <div className="page">
+      <EmptyState
+        title="Not a Qwaddle collection"
+        pose="think"
+        action={
+          <ButtonLink to="/" variant="primary">
+            Back to Explore
+          </ButtonLink>
+        }
+      >
+        The link points to {address}, which was not made by the Qwaddle factory. We do not show its name, price or mint button.
+        Do not send it any funds. Open collections from Explore instead.
+      </EmptyState>
+    </div>
+  );
+}
 
 /** Legacy shorthand: an EmptyState with only a help line. */
 export function Empty({ children }: { children: ReactNode }) {

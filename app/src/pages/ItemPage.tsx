@@ -26,6 +26,7 @@ import {
   type TokenState,
 } from "../lib/market";
 import { finishReveal, readAccount } from "../lib/session";
+import { isNotCollection } from "../lib/gate";
 import {
   ActivityTable,
 } from "../components/ActivityTable";
@@ -45,6 +46,7 @@ import {
   Modal,
   NftCard,
   NftCardSkeleton,
+  NotCollectionWarning,
   Qelvin,
   RankChip,
   SectionHead,
@@ -237,6 +239,7 @@ export function ItemPage({ address, tokenId }: { address: Address; tokenId: bigi
     return () => window.clearTimeout(t);
   }, [revealing, revealTries, data]);
 
+  if (error && !data && isNotCollection(error)) return <NotCollectionWarning address={address} />;
   if (error && !data)
     return (
       <div className="page">
