@@ -18,6 +18,7 @@ import {
   keyFileHistory,
   keyFileHistoryEntries,
   leavesLeft,
+  LEAF_WARN_USED,
   loadKeyFile,
   newSecret,
   parseKeyFile,
@@ -62,8 +63,8 @@ import {
   useLoad,
 } from "./ui";
 
-/** Signatures left below this share of the tree turn the meter orange (spec: 10%). */
-export const LOW_SHARE = 0.1;
+/** Share of the tree used from which the meter turns orange and a rotation is suggested (900 of 1,024). */
+export const LOW_SHARE = 1 - LEAF_WARN_USED / LEAVES;
 
 /**
  * On-chain account for the unlocked session; reloads after every transaction. `stale` is
@@ -87,7 +88,7 @@ export function useOnchainAccount(): OnchainAccount | null {
 export function keyUsage(s: Session, acct: OnchainAccount) {
   const left = leavesLeft(s.key.keyId, acct.nextLeaf);
   const used = LEAVES - left;
-  return { used, left, low: left < LEAVES * LOW_SHARE };
+  return { used, left, low: used >= LEAF_WARN_USED };
 }
 
 /** Blocks in the signature meter; each one stands for LEAVES / METER_BLOCKS signatures. */
@@ -965,7 +966,8 @@ export function AccountCard() {
           />
           {usage.low && (
             <p className="hint warn">
-              Running low. <a className="link" href="#/me/security">Rotate key</a>
+              {fmtInt(usage.used)} of {fmtInt(LEAVES)} one-time signatures used. Consider a key rotation soon: it takes one signature and
+              gives the account a fresh set of 1,024. <a className="link" href="#/me/security">Rotate key</a>
             </p>
           )}
         </>

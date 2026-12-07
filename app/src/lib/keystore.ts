@@ -398,28 +398,47 @@ export function downloadKeyFile(file: KeyFile, opts: { records?: boolean; name?:
 // queue where Web Locks are missing), and every claim is announced on a BroadcastChannel so
 // other tabs see it at once.
 //
-// Nothing coordinates two devices. So a device takes the next leaf in order (the on-chain
-// counter) ONLY when the counter is exactly its own last signed leaf + 1: its own latest
-// signature landed and nobody signed after it, so any other device sees a counter that is
-// not its own last + 1. In every other case (another device signed since, this device never
-// signed this key, an own signature has not landed or was rejected in the wallet) the leaf
-// is drawn with crypto randomness from the window
-//   [floor + LEAF_GAP, floor + LEAF_GAP + LEAF_WINDOW - 1],  floor = max(on-chain, record + 1),
-// clipped below LEAVES - LEAF_RESERVE. A device in order takes `floor` and a device drawing
-// takes at least floor + 64, so those two never meet. Two devices that both draw at the same
-// floor at the same moment pick the same leaf with probability 1 / LEAF_WINDOW (1 in 256;
-// it was 1 in 8 with the stripes used before). That needs both of them to sign within the
-// same few seconds while neither was the last signer, so in practice it is far rarer.
-// The window is not the whole remaining range on purpose: each draw skips on average
-// LEAF_GAP + LEAF_WINDOW / 2 = 192 leaves; drawing from the whole range would skip half of
-// what is left each time and empty the tree after a few device switches.
-// The top LEAF_RESERVE leaves are only drawn from once the window no longer fits, so a key
-// rotation stays possible; leaves run out only when the counter itself passes 1023.
+// Nothing coordinates two devices. Rules, with L = the last leaf this browser itself signed
+// (claimed; it may or may not have landed) and C = the on-chain counter (nextLeaf):
+//
+// 1. In order: when C <= L + 1, this device's last claim either landed (C == L + 1) or did not
+//    land and nobody signed past it (C <= L). The device signs L + 1. A claimed leaf is never
+//    signed again, even when its transaction never landed (a wallet cancel, a failed gas
+//    estimate, a dropped transaction): its signature may already be public. So each failure
+//    costs exactly one leaf, and the next attempt continues past it.
+// 2. Draw: in every other case (C > L + 1: another device signed past us; no own record on
+//    this browser: a new device or a recovery; or an imported key-file record above L) the
+//    leaf is drawn with crypto randomness from
+//      [floor + LEAF_GAP, floor + LEAF_GAP + LEAF_WINDOW - 1],  floor = max(C, record + 1),
+//    i.e. 64 leaves starting 32 above the counter. A draw costs LEAF_GAP + LEAF_WINDOW / 2 = 64
+//    leaves on average (it was 192); once drawn, the device is in order again (rule 1).
+//
+// Why the two do not meet. A device in order signs L + 1 with C <= L + 1, i.e. the counter
+// itself, or the leaf after its own unlanded claims. A drawing device reading the same
+// counter signs >= C + 32. They can meet only when the in-order device has 32 or more claims
+// above the counter that never landed (or it continues after an unlanded draw), and even then
+// both signatures must be in flight at the same time: a leaf that is never published (a
+// wallet cancel) does no harm when another device signs it later.
+// Two drawing devices at the same floor, both signing within the same few seconds, pick
+// the same leaf with probability 1 / LEAF_WINDOW = 1/64 per such event. That needs two
+// devices of one account signing at the same moment while neither was the last signer;
+// for a single user switching devices it is a rare event, and the 1/64 applies on top of
+// it (the check script estimates ~1.6% per simultaneous pair, 0 for in-order vs draw).
+//
+// End of the tree: the top LEAF_RESERVE leaves (1008..1023) are kept for the key rotation,
+// which retires the tree. Ordinary signatures never use them; the rotation may. A draw keeps
+// its LEAF_GAP distance to the end: its window is clipped at the limit (fewer choices, so two
+// simultaneous draws there meet more often), and when floor + LEAF_GAP is past the limit no
+// leaf is returned and the user is asked to rotate. A draw is therefore never the counter.
+// Only a device in order can sign the last ~32 leaves below the limit; by then the app has
+// been suggesting a rotation since 900 used.
 
 export const NEW_DEVICE_GAP = 16;
-export const LEAF_GAP = 64;
-export const LEAF_WINDOW = 256;
+export const LEAF_GAP = 32;
+export const LEAF_WINDOW = 64;
 export const LEAF_RESERVE = 16;
+/** Used signatures from which the app suggests rotating the key. */
+export const LEAF_WARN_USED = 900;
 const leafSlot = (keyIdHex: string) => `qwaddle:leaf:${keyIdHex.toLowerCase()}`;
 /** Last leaf this browser itself signed (records imported from key files do not count). */
 const ownSlot = (keyIdHex: string) => `qwaddle:leaf-own:${keyIdHex.toLowerCase()}`;
@@ -441,25 +460,30 @@ export function leafFloor(local: number | null, onchainNext: number): number {
   return Math.max(onchainNext, local === null ? 0 : local + 1);
 }
 
+export type LeafPickOpts = {
+  /** The signature retires the tree (key rotation) or the key has no rotation (recovery key): the reserve may be used. */
+  useReserve?: boolean;
+  rand?: (n: number) => number;
+};
+
 /**
  * Leaf choice without storage. `local` is the highest leaf recorded as used here (any
  * source), `own` the last leaf this browser signed itself; null when none. Returns LEAVES
- * (1024) only when every leaf is used. `rand(n)` returns an integer in [0, n).
+ * (1024) when no leaf is safe to use (see the rules above). `rand(n)` returns an integer in [0, n).
  */
-export function pickLeaf(local: number | null, own: number | null, onchainNext: number, rand: (n: number) => number = randomBelow): number {
-  const top = KEY_LEAVES - 1;
+export function pickLeaf(local: number | null, own: number | null, onchainNext: number, opts: LeafPickOpts = {}): number {
+  const rand = opts.rand ?? randomBelow;
+  const limit = KEY_LEAVES - 1 - (opts.useReserve ? 0 : LEAF_RESERVE);
   const floor = leafFloor(local, onchainNext);
-  if (floor > top) return KEY_LEAVES;
-  // This browser signed last and that signature landed: nobody else has signed since.
-  if (own !== null && onchainNext === own + 1 && floor === onchainNext) return floor;
-  let lo = floor + LEAF_GAP;
-  let hi = Math.min(lo + LEAF_WINDOW - 1, top - LEAF_RESERVE);
-  if (lo > hi) {
-    // Near the end of the tree: anything above the counter, never the counter itself
-    // (a device that signed last takes exactly that one).
-    lo = Math.min(floor + 1, top);
-    hi = top;
-  }
+  // In order: this browser signed last, or its own last claims did not land and nobody
+  // signed past them. `floor === own + 1` excludes imported records above `own`.
+  if (own !== null && onchainNext <= own + 1 && floor === own + 1) return floor <= limit ? floor : KEY_LEAVES;
+  // A draw stays LEAF_GAP above the floor up to the end of the tree, so it can never be the
+  // counter or a leaf the device in order is about to take. The window is clipped at the
+  // limit; when nothing is left there, the key has to be rotated.
+  const lo = floor + LEAF_GAP;
+  const hi = Math.min(lo + LEAF_WINDOW - 1, limit);
+  if (lo > hi) return KEY_LEAVES;
   return lo + rand(hi - lo + 1);
 }
 
@@ -473,11 +497,15 @@ function readLeaf(k: string): number | null {
   return raw !== null && /^\d+$/.test(raw) ? Number(raw) : null;
 }
 
-/** Picks the leaf for the next signature. Call it under withLeafLock, right before signing. */
-export function nextSafeLeaf(keyIdHex: string, onchainNext: number): number {
+/**
+ * Picks the leaf for the next signature. Call it under withLeafLock, right before signing.
+ * Returns LEAVES (1024) when no leaf is safe to use: for an ordinary signature that means
+ * only the rotation reserve is left, and the key must be rotated.
+ */
+export function nextSafeLeaf(keyIdHex: string, onchainNext: number, opts: { useReserve?: boolean } = {}): number {
   const id = keyIdHex.toLowerCase();
   const local = maxOf(readLeaf(leafSlot(id)), heard.get(id) ?? null);
-  return pickLeaf(local, readLeaf(ownSlot(id)), onchainNext);
+  return pickLeaf(local, readLeaf(ownSlot(id)), onchainNext, opts);
 }
 
 const maxOf = (a: number | null, b: number | null) => (a === null ? b : b === null ? a : Math.max(a, b));

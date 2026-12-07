@@ -301,8 +301,16 @@ export async function execute(c: Chain, key: PqKey, accountId: bigint, opType: O
   const { leaf, sig } = await withLeafLock(key.keyId, async () => {
     // Fresh counter right before the pick: another device may have signed meanwhile.
     const fresh = await readAccount(c, accountId);
-    const leaf = nextSafeLeaf(key.keyId, Math.max(a.nextLeaf, fresh.nextLeaf));
-    if (leaf >= LEAVES) throw new Error("All 1,024 one-time keys are used. Use account recovery.");
+    // Only the key rotation may use the top leaves kept in reserve for it.
+    const rotation = opType === OpType.RotateKey;
+    const leaf = nextSafeLeaf(key.keyId, Math.max(a.nextLeaf, fresh.nextLeaf), { useReserve: rotation });
+    if (leaf >= LEAVES) {
+      throw new Error(
+        rotation
+          ? "All 1,024 one-time keys are used. Use account recovery."
+          : "This vault key is nearly used up: the one-time keys left are kept for a key rotation. Rotate the key under Security first; nothing was signed.",
+      );
+    }
     onStep(`Signing with one-time key #${leaf}…`);
     const sig = await signOp(key, {
       chainId: c.chainId,
@@ -417,7 +425,8 @@ export async function startRecovery(
   const data = encodeAbiParameters([{ type: "address" }, { type: "bytes" }], [c.account, hex(next.pub)]);
   const until = await deadline(c);
   const sig = await withLeafLock(rec.keyId, async () => {
-    const leaf = nextSafeLeaf(rec.keyId, a.recoveryNextLeaf);
+    // The recovery key has no rotation of its own: its whole tree is usable.
+    const leaf = nextSafeLeaf(rec.keyId, a.recoveryNextLeaf, { useReserve: true });
     if (leaf >= LEAVES) throw new Error("Recovery key exhausted");
     onStep(`Signing with recovery one-time key #${leaf}…`);
     return signOp(rec, {

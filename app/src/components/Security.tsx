@@ -9,7 +9,7 @@ import { vaultAbi } from "../abi.generated";
 import { useApp } from "../state";
 import { OpType } from "../lib/digest";
 import { listingImpact } from "../lib/guards";
-import { encryptSecret, fromHex, newSecret, saveKeyFile, downloadKeyFile, toHex, type KeyFile } from "../lib/keystore";
+import { LEAF_RESERVE, LEAF_WARN_USED, encryptSecret, fromHex, newSecret, saveKeyFile, downloadKeyFile, toHex, type KeyFile } from "../lib/keystore";
 import {
   LEAVES,
   acceptCosignerIfPending,
@@ -213,6 +213,12 @@ function KeyDetails() {
               size="lg"
               meta={[`${fmtInt(usage.used)} of ${fmtInt(LEAVES)} signatures used`, `${fmtInt(usage.left)} left`]}
             />
+            {usage.low && (
+              <p className="hint warn">
+                {fmtInt(usage.used)} signatures used (warning from {fmtInt(LEAF_WARN_USED)}). Consider rotating the key soon (below). The last {LEAF_RESERVE} one-time keys are
+                kept for the rotation, so ordinary actions stop {LEAF_RESERVE} signatures before the end.
+              </p>
+            )}
             <KeyValues
               rows={[
                 { k: "Account", v: <span className="mono">PQ #{s.accountId.toString()}</span> },

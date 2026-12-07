@@ -19,7 +19,7 @@ import { useApp } from "../state";
 import { explain, onTx, type Reader } from "../lib/chain";
 import { ethInputError, ethInputText as ethInput, groupInt, parseEthInput } from "../lib/ethText";
 import { OpType } from "../lib/digest";
-import { hasKeyFile, leavesLeft } from "../lib/keystore";
+import { LEAF_WARN_USED, hasKeyFile, leavesLeft } from "../lib/keystore";
 import { accountsOfWallet, buy, depositNft, execute, LEAVES, readAccount, vaultApproved } from "../lib/session";
 import { readCollection, tokenState, type Collection, type Listing } from "../lib/market";
 import {
@@ -292,7 +292,7 @@ function vaultGate({ chain, session, connectWallet }: ReturnType<typeof useApp>,
 /** Signature budget note shown before a signed action. */
 function SignatureNote({ uses, children }: { uses: number; children?: ReactNode }) {
   const left = useSignaturesLeft();
-  const low = left !== null && left < LEAVES / 10;
+  const low = left !== null && LEAVES - left >= LEAF_WARN_USED;
   const count = uses === 1 ? "a one-time signature" : `${uses} one-time signatures`;
   return (
     <div className={`tm-note px-frame ${low ? "low" : ""}`}>
@@ -307,6 +307,7 @@ function SignatureNote({ uses, children }: { uses: number; children?: ReactNode 
         {low && (
           <>
             {" "}
+            Consider rotating your key soon.{" "}
             <a className="link" href="#/vault/security">
               Rotate key
             </a>
