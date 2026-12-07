@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { formatEther, parseEventLogs, type Address } from "viem";
 import { collectionAbi, factoryAbi, vaultAbi } from "../abi.generated";
 import { useApp } from "../state";
-import { explain, type Reader } from "../lib/chain";
+import { explain, soloReader, type Reader } from "../lib/chain";
 import { hasKeyFile } from "../lib/keystore";
 import {
   activeListings,
@@ -12,10 +12,10 @@ import {
   mintState,
   ownerOfCached,
   pool,
+  READS_AT_ONCE,
   publicLeft,
-  publicMinted,
-  publicSupply,
   readCollection,
+  supplyText,
   statsFor,
   traitSchema,
   type Activity,
@@ -37,6 +37,7 @@ import {
   Badge,
   Button,
   ButtonLink,
+  Callout,
   Chip,
   Celebrate,
   CollectionImg,
@@ -115,7 +116,7 @@ async function holders(r: Reader, col: Collection, acts: Activity[]): Promise<Ma
   }
   // ownerOf answers are reused for a few minutes (ownerOfCached), so the minute refresh
   // does not re-read every withdrawn token.
-  await pool([...outside], 6, async ([id, sig]) => {
+  await pool([...outside], READS_AT_ONCE, async ([id, sig]) => {
     const owner = await ownerOfCached(r, col.address, id, sig);
     if (lc(owner) === lc(r.deployment.vault)) {
       const acct = await r.publicClient.readContract({ address: r.deployment.vault, abi: vaultAbi, functionName: "ownerAccount", args: [col.address, id] });
@@ -138,7 +139,12 @@ interface PageData {
   owners: Map<bigint, string> | null;
 }
 
-type CollectionState = { data?: PageData; error?: string; notFound?: boolean; slow?: boolean; failures?: number };
+/**
+ * `head` is the collection itself, read first (one round trip): the header, stats and mint
+ * box show from it while activity, listings and traits (which scan the vault's log history)
+ * are still loading.
+ */
+type CollectionState = { head?: Collection; data?: PageData; error?: string; notFound?: boolean; slow?: boolean; failures?: number };
 
 /** Shown under the skeleton once a first load takes longer than this. */
 const SLOW_MS = 8000;
@@ -161,8 +167,14 @@ function useCollection(address: Address) {
     lastVersion.current = version;
     const slow = window.setTimeout(() => live && setState((s) => (s.data ? s : { ...s, slow: true })), SLOW_MS);
     (async () => {
-      const col = await readCollection(reader, address);
-      const [schema, all] = await Promise.all([traitSchema(reader, col), activity(reader)]);
+      // The history scan does not depend on the collection read: start both at once.
+      const allP = activity(reader);
+      allP.catch(() => {});
+      // Its own request (soloReader), so the header is not held up by the log scan's requests.
+      const col = await readCollection(soloReader(reader), address);
+      if (!live) return;
+      setState((s) => ({ ...s, head: col }));
+      const [schema, all] = await Promise.all([traitSchema(reader, col), allP]);
       const acts = all.filter((a) => lc(a.collection) === lc(address));
       const sig = actsSig(acts);
       const prev = last.current;
@@ -172,6 +184,7 @@ function useCollection(address: Address) {
       // Keep the holder count already on screen while it is read again.
       setState((s) => ({
         failures: s.failures,
+        head: col,
         data: { col, schema, acts, listings, owners: s.data && lc(s.data.col.address) === lc(address) ? s.data.owners : null },
       }));
       if (quiet && prev.owners) return;
@@ -179,7 +192,7 @@ function useCollection(address: Address) {
       const owners = await holders(reader, col, acts).catch(() => null);
       if (!live) return;
       last.current = { address: lc(address), sig, at: Date.now(), listings, owners };
-      setState((s) => ({ failures: s.failures, data: { col, schema, acts, listings, owners: owners ?? s.data?.owners ?? null } }));
+      setState((s) => ({ failures: s.failures, head: col, data: { col, schema, acts, listings, owners: owners ?? s.data?.owners ?? null } }));
     })()
       .catch(async (e) => {
         if (!live) return;
@@ -192,7 +205,7 @@ function useCollection(address: Address) {
         setState((s) => {
           const failures = (s.failures ?? 0) + 1;
           if (s.data) return { ...s, failures };
-          return known === false ? { notFound: true, failures } : { error: explain(e), slow: s.slow, failures };
+          return known === false ? { notFound: true, failures } : { error: explain(e), slow: s.slow, failures, head: s.head };
         });
       })
       .finally(() => window.clearTimeout(slow));
@@ -209,8 +222,11 @@ function useCollection(address: Address) {
 
 export function CollectionPage({ address, tab }: { address: Address; tab: "items" | "activity" }) {
   const { readerError, retryReader, reader } = useApp();
-  const { data, error, notFound, slow, retry } = useCollection(address);
+  const { data, head: anyHead, error, notFound, slow, retry } = useCollection(address);
   if (notFound || isNotCollection(error)) return <NotCollectionWarning address={address} />;
+  // The collection read already passed the factory check (readCollection); show it while the rest loads.
+  const head = anyHead && lc(anyHead.address) === lc(address) ? anyHead : undefined;
+  if (!data && head) return <CollectionView col={head} error={error} retry={retry} slow={slow} />;
   if (!data && ((!reader && readerError) || error))
     return (
       <div className="page">
@@ -232,20 +248,40 @@ export function CollectionPage({ address, tab }: { address: Address; tab: "items
       </div>
     );
   if (!data) return <CollectionSkeleton slow={slow} />;
-  return <CollectionView data={data} tab={tab} />;
+  return <CollectionView col={data.col} data={data} tab={tab} />;
 }
 
-function CollectionView({ data, tab }: { data: PageData; tab: "items" | "activity" }) {
-  const { col, schema, acts, listings, owners } = data;
+/**
+ * The collection page. Without `data` (activity, listings and traits still loading) the
+ * header, supply and mint box show from `col`, and the market stats and the item grid wait
+ * as skeletons: never a 0 that only means "not read yet".
+ */
+function CollectionView({
+  col,
+  data,
+  tab = "items",
+  error,
+  retry,
+  slow,
+}: {
+  col: Collection;
+  data?: PageData;
+  tab?: "items" | "activity";
+  error?: string;
+  retry?: () => void;
+  slow?: boolean;
+}) {
   useDocTitle(col.name);
   const stages = useGenesisStages();
   // Ticks over at each stage start (not every second), so the mint opens without a reload.
   const now = useStageNow(col, stages);
   const state = mintState(col, BigInt(now));
   const showMint = state === "live" || state === "soon";
-  const stats = statsFor(col.address, acts, listings);
+  const stats = data ? statsFor(col.address, data.acts, data.listings) : null;
   const minted = Number(col.totalMinted);
+  const owners = data?.owners ?? null;
   const uniqueOwners = owners ? new Set(owners.values()).size : null;
+  const wait = <Skeleton w={64} h={22} />;
   const [sheet, setSheet] = useState(false);
 
   return (
@@ -264,7 +300,7 @@ function CollectionView({ data, tab }: { data: PageData; tab: "items" | "activit
                       <NextStageCompact col={col} stages={stages} />
                     ) : (
                       <>
-                        {fmtInt(publicMinted(col))} / {fmtInt(publicSupply(col))} minted · {mintedPct(publicMinted(col), publicSupply(col))}
+                        {fmtInt(col.totalMinted)} / {fmtInt(col.maxSupply)} minted · {mintedPct(col.totalMinted, col.maxSupply)}
                       </>
                     )}
                   </div>
@@ -277,11 +313,14 @@ function CollectionView({ data, tab }: { data: PageData; tab: "items" | "activit
             <div className="cp-stats rise" style={{ ["--i" as string]: 3 }}>
               <Stat
                 label="Floor price"
-                value={stats.floor === null ? "—" : <Ticker value={Number(formatEther(stats.floor))} format={(n) => trimEth(n)} />}
-                unit={stats.floor === null ? undefined : "ETH"}
+                value={!stats ? wait : stats.floor === null ? "—" : <Ticker value={Number(formatEther(stats.floor))} format={(n) => trimEth(n)} />}
+                unit={!stats || stats.floor === null ? undefined : "ETH"}
               />
-              <Stat label="Total volume" value={<Ticker value={Number(formatEther(stats.volume))} format={(n) => trimEth(n)} />} unit="ETH" />
-              <Stat label={`Listed${minted ? ` · ${stats.listed} of ${fmtInt(minted)}` : ""}`} value={minted ? fmtPct((stats.listed / minted) * 100) : "—"} />
+              <Stat label="Total volume" value={!stats ? wait : <Ticker value={Number(formatEther(stats.volume))} format={(n) => trimEth(n)} />} unit={stats ? "ETH" : undefined} />
+              <Stat
+                label={`Listed${stats && minted ? ` · ${stats.listed} of ${fmtInt(minted)}` : ""}`}
+                value={!stats ? (minted ? wait : "—") : minted ? fmtPct((stats.listed / minted) * 100) : "—"}
+              />
               <Stat
                 label="Owners (unique)"
                 value={uniqueOwners === null ? (minted ? <Skeleton w={48} h={20} /> : "—") : <Ticker value={uniqueOwners} />}
@@ -296,13 +335,29 @@ function CollectionView({ data, tab }: { data: PageData; tab: "items" | "activit
         </section>
       </div>
 
-      {tab === "items" ? (
+      {!data ? (
+        <>
+          {error && (
+            <div className="page">
+              <Callout tone="danger" icon="alert">
+                <span>Could not load items and activity. {error} Retrying on its own.</span>{" "}
+                {retry && (
+                  <Button size="sm" variant="ghost" icon="refresh" onClick={retry}>
+                    Retry now
+                  </Button>
+                )}
+              </Callout>
+            </div>
+          )}
+          <BodySkeleton slow={slow} />
+        </>
+      ) : tab === "items" ? (
         <Items data={data} />
       ) : (
         <>
           <StickyBar col={col} tab="activity" />
           <div className="page">
-            <ActivityPanel col={col} acts={acts} />
+            <ActivityPanel col={col} acts={data.acts} />
           </div>
         </>
       )}
@@ -312,16 +367,12 @@ function CollectionView({ data, tab }: { data: PageData; tab: "items" | "activit
 }
 
 /**
- * "Public supply 3000 · Team reserve 333 (n minted)" when the collection has a team reserve:
+ * "3,333 total · 150 team reserve (n minted) · 3,183 public" when the collection has a team reserve:
  * tokens the creator mints free, out of maxSupply, that the public mint never sells.
  */
 function ReserveNote({ col }: { col: Collection }) {
-  if (col.reserve === 0n) return null;
-  return (
-    <p className="hint cp-reserve">
-      Public supply {fmtInt(col.maxSupply - col.reserve)} · Team reserve {fmtInt(col.reserve)} ({fmtInt(col.reserveMinted)} minted)
-    </p>
-  );
+  const text = supplyText(col, { reserveMinted: true });
+  return text ? <p className="hint cp-reserve">{text}</p> : null;
 }
 
 const trimEth = (n: number) => ethN(n);
@@ -524,14 +575,14 @@ function MintBody({ col, state, stages, onDone }: { col: Collection; state: "liv
         <span>ETH each</span>
       </div>
       <Progress
-        value={Number(publicMinted(col))}
-        max={Number(publicSupply(col))}
+        value={Number(col.totalMinted)}
+        max={Number(col.maxSupply)}
         label="Minted"
         meta={[
           <>
-            <b className="tx">{fmtInt(publicMinted(col))}</b> / {fmtInt(publicSupply(col))} minted
+            <b className="tx">{fmtInt(col.totalMinted)}</b> / {fmtInt(col.maxSupply)} minted
           </>,
-          <b className="tx">{mintedPct(publicMinted(col), publicSupply(col))}</b>,
+          <b className="tx">{mintedPct(col.totalMinted, col.maxSupply)}</b>,
         ]}
       />
       <ReserveNote col={col} />
@@ -706,7 +757,7 @@ function MintMobile({
               <NextStageCompact col={col} stages={stages} />
             ) : (
               <>
-                {fmtInt(publicMinted(col))} / {fmtInt(publicSupply(col))} minted
+                {fmtInt(col.totalMinted)} / {fmtInt(col.maxSupply)} minted
               </>
             )}
           </div>
@@ -1389,6 +1440,20 @@ function CollectionSkeleton({ slow }: { slow?: boolean }) {
           </div>
         </section>
       </div>
+      <BodySkeleton />
+    </div>
+  );
+}
+
+/** Tabs, toolbar and item grid placeholders (also under a collection whose header is in). */
+function BodySkeleton({ slow }: { slow?: boolean }) {
+  return (
+    <>
+      {slow && (
+        <div className="page">
+          <p className="hint">The network is slow, still loading items…</p>
+        </div>
+      )}
       <div className="cp-bar">
         <div className="page">
           <div className="tabs">
@@ -1413,6 +1478,6 @@ function CollectionSkeleton({ slow }: { slow?: boolean }) {
           </div>
         </div>
       </div>
-    </div>
+    </>
   );
 }

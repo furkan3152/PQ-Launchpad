@@ -3,10 +3,11 @@
  * chain reads. Nothing here is estimated: every figure is either read from a contract
  * or computed from the vault's event log.
  */
-import { parseEventLogs, type Address } from "viem";
+import { multicall3Abi, parseEventLogs, type Address, type Log } from "viem";
 import { collectionAbi, vaultAbi } from "../abi.generated";
-import type { Reader } from "./chain";
-import { activeListings, activity, listCollections, ownerOfCached, pool, vaultLogs, type Activity, type Collection, type Listing } from "./market";
+import { soloReader, type Reader } from "./chain";
+import { READS_AT_ONCE, activeListings, activity, listCollections, ownerOfCached, pool, readCollection, vaultLogs, type Activity, type Collection, type Listing } from "./market";
+import { noteChainTime } from "./stages";
 
 const lc = (a: string) => a.toLowerCase();
 
@@ -15,6 +16,13 @@ const lc = (a: string) => a.toLowerCase();
 const times = new Map<string, Promise<number>>();
 
 /** Unix timestamp (seconds) of a block; cached for good since blocks never change. */
+/**
+ * Block reads (getBlock) are not folded into a multicall: each is its own JSON-RPC request.
+ * One JSON-RPC batch (50, chain.ts) at a time keeps a long sale history from opening many
+ * parallel HTTP batches against the public RPC.
+ */
+const BLOCK_READS_AT_ONCE = 50;
+
 export function blockTime(r: Reader, block: bigint): Promise<number> {
   const key = `${r.chainId}:${block}`;
   let p = times.get(key);
@@ -33,8 +41,8 @@ export function blockTime(r: Reader, block: bigint): Promise<number> {
  * (tracked from NftMinted / NftMoved / NftDeposited / NftUnvaulted / LaunchCreditEarned); tokens that were
  * withdrawn are looked up with ownerOf, since their later transfers happen outside the vault.
  */
-async function holders(r: Reader): Promise<Map<string, number>> {
-  const logs = parseEventLogs({ abi: vaultAbi, logs: await vaultLogs(r) });
+async function holders(r: Reader, raw: Log[]): Promise<Map<string, number>> {
+  const logs = parseEventLogs({ abi: vaultAbi, logs: raw });
   // collection -> tokenId -> holder key ("a:<account>" inside the vault, "out" outside)
   const where = new Map<string, Map<bigint, string>>();
   const at = (c: Address) => {
@@ -64,7 +72,7 @@ async function holders(r: Reader): Promise<Map<string, number>> {
   const outside: { col: string; id: bigint; sig: string }[] = [];
   for (const [col, m] of where) for (const [id, h] of m) if (h.startsWith("out:")) outside.push({ col, id, sig: h });
   // Withdrawn tokens: ownerOf is reused for a few minutes, so the minute refresh stays light.
-  const owners = await pool(outside, 8, ({ col, id, sig }) =>
+  const owners = await pool(outside, READS_AT_ONCE, ({ col, id, sig }) =>
     ownerOfCached(r, col as Address, id, sig)
       .then((o) => `w:${lc(o)}`)
       .catch(() => null),
@@ -110,15 +118,82 @@ export interface HomeData {
   now: number;
 }
 
+/** The house collection Home features: the sealed official one, else any official one. */
+export function pickGenesis(cols: Collection[]): Collection | undefined {
+  return cols.find((c) => c.official && c.sealed) ?? cols.find((c) => c.official);
+}
+
+export interface HeroData {
+  /** Genesis, or null when this network has no official collection yet. */
+  col: Collection | null;
+  /** Chain time of the latest block (seconds), read with the collection. */
+  now: number;
+}
+
+/**
+ * Just what the Home hero needs: the Genesis collection and a block timestamp, read
+ * together (one multicall plus one block read, sent at once) so the mint box shows about
+ * one round trip after the page loads, before any log history is scanned.
+ *
+ * The deployment file names Genesis; it is shown only when the chain agrees it is an
+ * official factory collection. Without that entry (or if the chain disagrees), Genesis is
+ * found by listing every collection, as before. The block timestamp corrects a wrong device
+ * clock before any countdown or mint button is drawn from it.
+ */
+export async function loadHero(reader: Reader): Promise<HeroData> {
+  // Its own request: not held up by the market's log scan sent at the same moment.
+  const r = soloReader(reader);
+  // The clock correction is taken the moment the timestamp arrives (not when the slower
+  // fallback below finishes), so a late answer is not mistaken for a skewed clock.
+  const head = chainTime(r).then((t) => {
+    noteChainTime(t);
+    return t;
+  });
+  head.catch(() => {});
+  let col: Collection | null = null;
+  const named = r.deployment.genesis;
+  if (named) {
+    const c = await readCollection(r, named).catch(() => null);
+    if (c?.official) col = c;
+  }
+  if (!col) col = pickGenesis(await listCollections(r)) ?? null;
+  const now = await head;
+  return { col, now };
+}
+
+/**
+ * Latest block timestamp (seconds). Where Multicall3 is deployed it is read inside the same
+ * multicall as the collection (getCurrentBlockTimestamp), so the hero waits on one eth_call
+ * instead of on a separate block request as well.
+ */
+function chainTime(r: Reader): Promise<number> {
+  const mc = r.publicClient.chain?.contracts?.multicall3?.address;
+  if (!mc) return r.publicClient.getBlock({ blockTag: "latest" }).then((b) => Number(b.timestamp));
+  return r.publicClient.readContract({ address: mc, abi: multicall3Abi, functionName: "getCurrentBlockTimestamp" }).then(Number);
+}
+
 export async function loadHome(r: Reader): Promise<HomeData> {
-  const [cols, acts] = await Promise.all([listCollections(r), activity(r)]);
-  const [listings, owners, head] = await Promise.all([
-    activeListings(r, acts),
-    holders(r),
-    r.publicClient.getBlock({ blockTag: "latest" }),
-  ]);
+  // Everything that does not need the vault history starts at once, next to the log scan.
+  const colsP = listCollections(r);
+  // Clock correction from this block as soon as it arrives: the rest of this load takes
+  // seconds, and noting it only afterwards would count that wait as clock skew.
+  const headP = r.publicClient.getBlock({ blockTag: "latest" }).then((b) => {
+    noteChainTime(Number(b.timestamp));
+    return b;
+  });
+  colsP.catch(() => {});
+  headP.catch(() => {});
+  // One scan of the vault history feeds activity, listings and holders.
+  const logs = await vaultLogs(r);
+  const acts = await activity(r, logs);
   const saleActs = acts.filter((a): a is Extract<Activity, { kind: "sale" }> => a.kind === "sale");
-  const saleTimes = await pool(saleActs, 6, (a) => blockTime(r, a.block));
+  const [cols, listings, owners, head, saleTimes] = await Promise.all([
+    colsP,
+    activeListings(r, acts),
+    holders(r, logs),
+    headP,
+    pool(saleActs, BLOCK_READS_AT_ONCE, (a) => blockTime(r, a.block)),
+  ]);
   const lastSale = new Map<string, bigint>();
   const salesBy = new Map<string, Sale[]>();
   saleActs.forEach((a, i) => {

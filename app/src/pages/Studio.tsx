@@ -13,7 +13,7 @@ import { readLaunchInfo, readLaunchPass, type GateState } from "../lib/gate";
 import { execute } from "../lib/session";
 import { OpType } from "../lib/digest";
 import { MILESTONE_TITLES, launchMilestones, type MilestoneState } from "../lib/milestones";
-import { listCollections, mintState, publicMinted, publicSupply, type Collection } from "../lib/market";
+import { listCollections, mintState, type Collection } from "../lib/market";
 import {
   LIMITS,
   blank,
@@ -312,8 +312,8 @@ function GenesisMeter({ genesis }: { genesis: Collection | null | undefined }) {
       </div>
     );
   }
-  const minted = Number(publicMinted(genesis));
-  const max = Number(publicSupply(genesis));
+  const minted = Number(genesis.totalMinted);
+  const max = Number(genesis.maxSupply);
   return (
     <div className="sg-meter">
       <div className="row between sg-meter-row">

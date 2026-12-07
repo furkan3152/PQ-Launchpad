@@ -34,6 +34,20 @@ function cspMeta(rpcUrls: string[]): Plugin {
   };
 }
 
+/**
+ * Opens the connection to the read RPC (DNS, TCP, TLS) while the JS bundle downloads, so the
+ * first reads do not pay for the handshake. `crossorigin`: the reads are CORS fetches without
+ * credentials, which use the anonymous connection pool. Only https origins (production).
+ */
+function rpcPreconnect(rpcUrls: string[]): Plugin {
+  const origins = [...new Set(rpcUrls.filter((u) => u.startsWith("https://")).map((u) => new URL(u).origin))];
+  return {
+    name: "qwaddle-rpc-preconnect",
+    apply: "build",
+    transformIndexHtml: () => origins.map((href) => ({ tag: "link", attrs: { rel: "preconnect", href, crossorigin: "" }, injectTo: "head" as const })),
+  };
+}
+
 /** Same defaults as PUBLIC_RPC in src/lib/chain.ts. */
 const PUBLIC_RPC: Record<string, string> = {
   "4663": "https://rpc.mainnet.chain.robinhood.com",
@@ -70,7 +84,11 @@ export default defineConfig(({ mode, command }) => {
     );
   }
   return {
-    plugins: [react(), cspMeta([env.VITE_RPC_URL || DEFAULT_RPC, env.VITE_RPC_FALLBACK_URL ?? ""])],
+    plugins: [
+      react(),
+      cspMeta([env.VITE_RPC_URL || DEFAULT_RPC, env.VITE_RPC_FALLBACK_URL ?? ""]),
+      rpcPreconnect([env.VITE_RPC_URL || DEFAULT_RPC, env.VITE_RPC_FALLBACK_URL ?? ""]),
+    ],
     worker: { format: "es" },
     server: {
       headers: {

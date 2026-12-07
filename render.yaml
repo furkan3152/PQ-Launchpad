@@ -49,6 +49,17 @@ services:
       - path: /deployments/*
         name: Cache-Control
         value: no-store
+      # Vite puts a content hash in every file name under /assets, so they never change.
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      # index.html names the current hashed bundle: always revalidate it.
+      - path: /
+        name: Cache-Control
+        value: no-cache
+      - path: /index.html
+        name: Cache-Control
+        value: no-cache
   - type: worker
     name: qwaddle-keeper-testnet
     runtime: node

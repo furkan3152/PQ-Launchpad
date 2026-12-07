@@ -8,6 +8,7 @@ import {
   custom,
   fallback,
   http,
+  isAddress,
   type Address,
   type EIP1193Provider,
   type Hex,
@@ -36,6 +37,12 @@ export interface Deployment {
   vault: Address;
   factory: Address;
   deployBlock: number;
+  /**
+   * The house (Genesis) collection, when the deployment file names it. Lets Home read it
+   * straight away instead of listing every collection first. Still checked on chain
+   * (factory.isCollection, isOfficial) before it is shown.
+   */
+  genesis?: Address;
   /**
    * Published Genesis mint schedule (optional). Only the team stage time lives here: the
    * public stage always starts at the collection's on-chain startTime.
@@ -128,6 +135,20 @@ function readClient(chainId: number, rpc: string, fallbackRpc?: string): PublicC
   }) as PublicClient;
 }
 
+/**
+ * A second read client on the same RPC, with its own multicall and JSON-RPC batch queues.
+ * For a small read that must not wait behind others: requests sent in one JSON-RPC batch
+ * come back together, so a quick read batched with slower ones (log scans, block reads)
+ * waits for the slowest of them. Other chains (a wallet's own) use the reader's client.
+ */
+const soloClients = new Map<number, PublicClient>();
+export function soloReader(r: Reader): Reader {
+  if (r.chainId !== DEFAULT_CHAIN_ID) return r;
+  let client = soloClients.get(r.chainId);
+  if (!client) soloClients.set(r.chainId, (client = readClient(r.chainId, DEFAULT_RPC, FALLBACK_RPC)));
+  return { ...r, publicClient: client };
+}
+
 /** Display name of the app's chain, for prompts and error text. */
 function appChainName(): string {
   return String(import.meta.env.VITE_CHAIN_NAME || KNOWN_NAMES[DEFAULT_CHAIN_ID] || `chain ${DEFAULT_CHAIN_ID}`);
@@ -169,18 +190,30 @@ async function loadDeployment(chainId: number): Promise<Deployment> {
     throw new Error(`Qwaddle runs on ${appChainName()}. Switch your wallet to it to continue.`);
   }
   if (!res.ok) throw new Error(`Could not load Qwaddle's network settings (HTTP ${res.status}). Check your connection and try again.`);
-  const raw = (await res.json()) as Deployment & { genesisStages?: unknown };
+  const raw = (await res.json()) as Deployment & { genesisStages?: unknown; genesis?: unknown };
   if (raw.chainId !== chainId) throw new Error("Deployment file does not match the chain");
   // A malformed schedule is dropped (no team stage shown) rather than breaking the app.
   const genesisStages = parseGenesisStages(raw.genesisStages);
-  const { genesisStages: _drop, ...rest } = raw;
+  // A malformed Genesis address is dropped too: Home then finds Genesis by listing collections.
+  const genesis = typeof raw.genesis === "string" && isAddress(raw.genesis, { strict: false }) ? (raw.genesis as Address) : undefined;
+  const { genesisStages: _drop, genesis: _drop2, ...rest } = raw;
   void _drop;
-  return genesisStages ? { ...rest, genesisStages } : rest;
+  void _drop2;
+  return { ...rest, ...(genesis ? { genesis } : {}), ...(genesisStages ? { genesisStages } : {}) };
 }
+
+/**
+ * The default chain's deployment file, requested as soon as this module loads (before React
+ * renders), so the first reads are not held up by it. Used once: a retry fetches again.
+ */
+let deploymentPrefetch: Promise<Deployment> | null = typeof window !== "undefined" ? loadDeployment(DEFAULT_CHAIN_ID) : null;
+deploymentPrefetch?.catch(() => {});
 
 /** Public RPC reader for the default chain (VITE_CHAIN_ID / VITE_RPC_URL). */
 export async function publicReader(): Promise<Reader> {
-  const deployment = await loadDeployment(DEFAULT_CHAIN_ID);
+  const pre = deploymentPrefetch;
+  deploymentPrefetch = null;
+  const deployment = await (pre ?? loadDeployment(DEFAULT_CHAIN_ID));
   return { chainId: DEFAULT_CHAIN_ID, deployment, publicClient: readClient(DEFAULT_CHAIN_ID, DEFAULT_RPC, FALLBACK_RPC) };
 }
 

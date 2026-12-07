@@ -92,6 +92,9 @@
 }
 .hm-hero.is-loading .hm-mintbox { margin-top: var(--s-6); --fr: var(--frame-1); --frt: var(--frame-1); }
 .hm-mint-stats { display: flex; align-items: flex-end; gap: 28px; flex-wrap: wrap; }
+/* "3,333 total · 150 team reserve · 3,183 public" under the stats */
+.hm-supply { margin: 8px 0 0; color: var(--text-2); }
+.sheet .hm-supply, .stack > .hm-supply { margin: 0; }
 .hm-mint-prog { margin: 14px 0 16px; display: flex; flex-direction: column; gap: var(--s-2); font-size: var(--fs-13); color: var(--text-2); }
 .hm-mint-prog b { color: var(--text); }
 /* bigger mint bar with 10% notches over the moving stripes */

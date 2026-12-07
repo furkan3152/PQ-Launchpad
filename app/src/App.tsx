@@ -127,7 +127,7 @@ export function App() {
         <Suspense fallback={<div className="page"><Loading label="Loading" /></div>}>
         <div key={pageKey(route)} className="page-in">
           {route.page === "explore" && <Home query={query} />}
-          {route.page === "collection" && <CollectionPage address={route.address} tab={route.tab} />}
+          {route.page === "collection" && <CollectionPage key={route.address.toLowerCase()} address={route.address} tab={route.tab} />}
           {route.page === "item" && <ItemPage address={route.address} tokenId={route.tokenId} />}
           {route.page === "create" && <Studio />}
           {route.page === "me" && <Profile tab={route.tab} />}

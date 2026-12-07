@@ -7,13 +7,12 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useApp } from "../state";
 import { parseEventLogs } from "viem";
 import { collectionAbi, vaultAbi } from "../abi.generated";
-import { fmtPct, mintState, publicLeft, publicMinted, publicSupply, type Collection } from "../lib/market";
-import { dailyVolume, loadHome, mintedBy, recentMints, windowVolume, type HomeData, type MarketRow } from "../lib/home";
+import { fmtPct, mintState, publicLeft, supplyText, type Collection } from "../lib/market";
+import { dailyVolume, loadHero, loadHome, mintedBy, pickGenesis, recentMints, windowVolume, type HomeData, type MarketRow } from "../lib/home";
 import { mint } from "../lib/session";
 import { hasKeyFile } from "../lib/keystore";
 import { MILESTONE_TITLES, launchMilestones } from "../lib/milestones";
 import { go } from "../router";
-import { noteChainTime } from "../lib/stages";
 import { Countdown, MintStages, NextStageCompact, useGenesisStages, useStageNow, useTick } from "../components/MintStages";
 import {
   Badge,
@@ -81,6 +80,13 @@ function startsIn(at: bigint, now: number) {
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+
+/** "3,333 total · 150 team reserve · 3,183 public" under the minted count (collections with a reserve). */
+function SupplyLine({ col }: { col: Collection }) {
+  const text = supplyText(col);
+  return text ? <p className="hint hm-supply">{text}</p> : null;
+}
+
 function byline(col: Collection) {
   return col.official ? "Qwaddle" : short(col.creator);
 }
@@ -122,18 +128,29 @@ export function Home({ query }: { query: string }) {
   const [pulse, setPulse] = useState(0);
   // Other people's mints, listings and sales: re-read when the tab comes back or every minute.
   const fresh = useRefreshOnVisible();
+  // The hero (Genesis + a block timestamp) is one quick read of its own, so the mint box does
+  // not wait for the market below, which scans the vault's log history.
+  const hero = useLoad(() => (reader ? loadHero(reader) : null), [reader, version, pulse, fresh]);
   // A failed load retries by itself (useLoad, with backoff) and from the Retry button. It
   // scans the vault's log history, so only a couple of quick retries; the minute refresh keeps trying.
   const { data, error, retry } = useLoad(() => (reader ? loadHome(reader) : null), [reader, version, pulse, fresh], { maxRetries: 2 });
-  const genesis = useMemo(() => data?.cols.find((c) => c.official && c.sealed) ?? data?.cols.find((c) => c.official), [data]);
-  const livePulse = useMintPulse(genesis);
-  // A block timestamp from the load: corrects countdowns on a device with a wrong clock.
-  useEffect(() => {
-    if (data) noteChainTime(data.now);
-  }, [data]);
+  // Genesis from the hero read; from the market load when that one failed or found none.
+  // undefined while neither has answered, null when the network has no official collection.
+  const genesis = useMemo(() => {
+    const fromData = data ? pickGenesis(data.cols) : undefined;
+    const g = hero.data?.col ?? fromData;
+    return g ?? (hero.data || data ? null : undefined);
+  }, [hero.data, data]);
+  const livePulse = useMintPulse(genesis ?? undefined);
+  // Clock correction (a device with a wrong clock): loadHero and loadHome apply the block
+  // timestamps they read as soon as each arrives (noteChainTime), before anything is drawn from them.
   useEffect(() => {
     if (livePulse) setPulse(livePulse);
   }, [livePulse]);
+  const retryAll = () => {
+    retry();
+    hero.retry();
+  };
 
   if (readerError && !reader) {
     return (
@@ -156,11 +173,11 @@ export function Home({ query }: { query: string }) {
   const q = query.trim();
   return (
     <div className="page home">
-      {error && !data && (
+      {((error && !data) || (hero.error && genesis === undefined)) && (
         <div className="hm-error">
           <Callout tone="danger" icon="alert">
-            <span>Could not load the market. {error} Retrying on its own.</span>{" "}
-            <Button size="sm" variant="ghost" icon="refresh" onClick={retry}>
+            <span>Could not load the market. {error ?? hero.error} Retrying on its own.</span>{" "}
+            <Button size="sm" variant="ghost" icon="refresh" onClick={retryAll}>
               Retry now
             </Button>
           </Callout>
@@ -169,7 +186,7 @@ export function Home({ query }: { query: string }) {
       {q && data && <SearchResults data={data} query={q} />}
 
       <section className="hm-top" aria-label="Featured">
-        {data ? (
+        {genesis !== undefined ? (
           genesis ? (
             <Hero col={genesis} data={data} />
           ) : (
@@ -182,12 +199,12 @@ export function Home({ query }: { query: string }) {
         ) : (
           <HeroSkeleton />
         )}
-        <Rail data={data} genesis={genesis} />
+        <Rail data={data} genesis={genesis ?? undefined} />
       </section>
 
       <MarketSection data={data} query={q} />
       <MintingNow data={data} />
-      <FreshlyListed data={data} genesis={genesis} />
+      <FreshlyListed data={data} genesis={genesis ?? undefined} />
       <VaultBand />
     </div>
   );
@@ -229,17 +246,18 @@ function HeroBadge({ col, now: stageNow }: { col: Collection; now: number }) {
   return <Badge tone="soon">Coming soon</Badge>;
 }
 
-function Hero({ col, data }: { col: Collection; data: HomeData }) {
+/** `data` (the market load) may still be on its way: only the parts that need it wait. */
+function Hero({ col, data }: { col: Collection; data?: HomeData }) {
   const reduce = useReducedMotion();
   const [heroRef, heroVisible] = useInView<HTMLElement>();
   const [boxRef, boxVisible] = useInView<HTMLDivElement>();
   const [sheet, setSheet] = useState(false);
-  const row = data.rows.find((r) => r.col.address === col.address);
+  const row = data?.rows.find((r) => r.col.address === col.address);
   const stages = useGenesisStages();
   // Ticks over at each stage start (not every second), so the mint opens without a reload.
   const now = useStageNow(col, stages);
   const state = mintState(col, BigInt(now));
-  const recent = recentMints(data.acts, col.address, 4);
+  const recent = data ? recentMints(data.acts, col.address, 4) : [];
   const [party, setParty] = useState<{ key: number; n: number; first: bigint | null } | null>(null);
   useEffect(() => {
     if (!party) return;
@@ -282,24 +300,25 @@ function Hero({ col, data }: { col: Collection; data: HomeData }) {
 
           <div className="hm-mintbox panel" ref={boxRef}>
             {state === "soldout" || state === "ended" ? (
-              <SoldOutBox col={col} row={row} state={state} />
+              <SoldOutBox col={col} row={row} loading={!data} state={state} />
             ) : (
               <>
                 <div className="hm-mint-stats">
                   <Stat label="Mint price" value={col.price === 0n ? "Free" : ethExact(col.price)} unit={col.price === 0n ? undefined : "ETH"} />
-                  <Stat label="Minted" value={<Ticker value={Number(publicMinted(col))} />} unit={`/ ${fmtInt(publicSupply(col))}`} />
+                  <Stat label="Minted" value={<Ticker value={Number(col.totalMinted)} />} unit={`/ ${fmtInt(col.maxSupply)}`} />
                   <Stat label="Per wallet" value={fmtInt(col.maxPerWallet)} />
                 </div>
+                <SupplyLine col={col} />
                 {state === "soon" && <MintStages col={col} stages={stages} />}
                 <div className="hm-mint-prog">
                   <div className="row between">
                     <span>{state === "live" ? (col.endTime ? `Public mint · closes ${new Date(Number(col.endTime) * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : "Public mint") : state === "soon" ? "Public mint" : "Setting up"}</span>
                     <span>
-                      <b className="num">{mintedPct(publicMinted(col), publicSupply(col))}</b> minted
+                      <b className="num">{mintedPct(col.totalMinted, col.maxSupply)}</b> minted
                     </span>
                   </div>
                   <div className="hm-prog">
-                    <Progress value={Number(publicMinted(col))} max={Number(publicSupply(col))} label={`${col.name} minted`} />
+                    <Progress value={Number(col.totalMinted)} max={Number(col.maxSupply)} label={`${col.name} minted`} />
                   </div>
                 </div>
                 <MintControls col={col} state={state} showView onMinted={onMinted} />
@@ -321,7 +340,7 @@ function Hero({ col, data }: { col: Collection; data: HomeData }) {
                   <NextStageCompact col={col} stages={stages} />
                 ) : (
                   <>
-                    {fmtInt(publicMinted(col))} / {fmtInt(publicSupply(col))} minted
+                    {fmtInt(col.totalMinted)} / {fmtInt(col.maxSupply)} minted
                   </>
                 )}
               </div>
@@ -334,9 +353,10 @@ function Hero({ col, data }: { col: Collection; data: HomeData }) {
             <div className="stack loose">
               <div className="row between">
                 <Stat label="Mint price" value={priceText(col.price)} size="sm" />
-                <Stat label="Minted" value={`${fmtInt(publicMinted(col))} / ${fmtInt(publicSupply(col))}`} size="sm" />
+                <Stat label="Minted" value={`${fmtInt(col.totalMinted)} / ${fmtInt(col.maxSupply)}`} size="sm" />
               </div>
-              <Progress value={Number(publicMinted(col))} max={Number(publicSupply(col))} label={`${col.name} minted`} variant="thin" />
+              <SupplyLine col={col} />
+              <Progress value={Number(col.totalMinted)} max={Number(col.maxSupply)} label={`${col.name} minted`} variant="thin" />
               {state === "soon" && <MintStages col={col} stages={stages} />}
               <MintControls col={col} state={state} onDone={() => setSheet(false)} onMinted={onMinted} />
               <p className="hint">Minted straight into your vault.</p>
@@ -348,13 +368,15 @@ function Hero({ col, data }: { col: Collection; data: HomeData }) {
   );
 }
 
-function SoldOutBox({ col, row, state }: { col: Collection; row?: MarketRow; state: "soldout" | "ended" }) {
+function SoldOutBox({ col, row, loading, state }: { col: Collection; row?: MarketRow; loading?: boolean; state: "soldout" | "ended" }) {
+  // Floor and owners come from the market load: a skeleton until it is in, never a guess.
+  const wait = <Skeleton w={56} h={24} />;
   return (
     <>
       <div className="hm-mint-stats">
-        <Stat label="Floor" value={row?.floor != null ? eth(row.floor) : "—"} unit={row?.floor != null ? "ETH" : undefined} />
+        <Stat label="Floor" value={loading ? wait : row?.floor != null ? eth(row.floor) : "—"} unit={!loading && row?.floor != null ? "ETH" : undefined} />
         <Stat label={state === "soldout" ? "Minted" : "Minted before close"} value={fmtInt(col.totalMinted)} unit={`/ ${fmtInt(col.maxSupply)}`} />
-        <Stat label="Owners" value={row ? fmtInt(row.owners) : "—"} />
+        <Stat label="Owners" value={loading ? wait : row ? fmtInt(row.owners) : "—"} />
       </div>
       <div className="hm-mint-btns">
         <ButtonLink to={colLink(col.address)} variant="primary" size="lg" className="grow">
@@ -705,8 +727,8 @@ function PartnerRow({ col, now }: { col: Collection; now: number }) {
           </span>
         ) : (
           <span className="hm-drop-prog">
-            <Progress value={Number(publicMinted(col))} max={Number(publicSupply(col))} variant="thin" label={`${col.name} minted`} />
-            <span className="num">{mintedPct(publicMinted(col), publicSupply(col))}</span>
+            <Progress value={Number(col.totalMinted)} max={Number(col.maxSupply)} variant="thin" label={`${col.name} minted`} />
+            <span className="num">{mintedPct(col.totalMinted, col.maxSupply)}</span>
           </span>
         )}
       </span>
@@ -962,7 +984,7 @@ function DropCard({ col, data, index }: { col: Collection; data: HomeData; index
         <div className="hm-dcard-sub">
           by <span className={col.official ? "" : "mono"}>{byline(col)}</span>
         </div>
-        <Progress value={Number(publicMinted(col))} max={Number(publicSupply(col))} variant="thin" label={`${col.name} minted`} />
+        <Progress value={Number(col.totalMinted)} max={Number(col.maxSupply)} variant="thin" label={`${col.name} minted`} />
         <div className="hm-dcard-ft">
           <div>
             <span>Price</span>
@@ -971,7 +993,7 @@ function DropCard({ col, data, index }: { col: Collection; data: HomeData; index
           <div className="r">
             <span>Minted</span>
             <b className="num">
-              {fmtInt(publicMinted(col))} / {fmtInt(publicSupply(col))}
+              {fmtInt(col.totalMinted)} / {fmtInt(col.maxSupply)}
             </b>
           </div>
         </div>

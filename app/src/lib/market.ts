@@ -24,6 +24,13 @@ export async function pool<T, R>(items: readonly T[], n: number, fn: (t: T, i: n
   return out;
 }
 
+/**
+ * How many contract reads `pool` lets run at once. Reads made together are folded into one
+ * multicall (and requests into one JSON-RPC batch, see chain.ts), so a small limit only
+ * turned a list of reads into a chain of round trips. Still bounded for very long lists.
+ */
+export const READS_AT_ONCE = 256;
+
 const memo = new Map<string, Promise<unknown>>();
 function once<T>(key: string, fn: () => Promise<T>): Promise<T> {
   let p = memo.get(key) as Promise<T> | undefined;
@@ -79,6 +86,19 @@ export const publicLeft = (c: Collection) => {
   return left > 0n ? left : 0n;
 };
 
+const fmtN = (n: bigint) => Number(n).toLocaleString("en-US");
+
+/**
+ * "3,333 total · 150 team reserve · 3,183 public" for a collection with a team reserve
+ * (null without one), so a public count like "0 / 3,183" is not read as the whole supply.
+ * With `reserveMinted`, the reserve part also says how much of it is minted.
+ */
+export function supplyText(c: Collection, opts: { reserveMinted?: boolean } = {}): string | null {
+  if (c.reserve === 0n) return null;
+  const res = opts.reserveMinted ? ` (${fmtN(c.reserveMinted)} minted)` : "";
+  return `${fmtN(c.maxSupply)} total · ${fmtN(c.reserve)} team reserve${res} · ${fmtN(publicSupply(c))} public`;
+}
+
 type ColFn =
   | "name"
   | "symbol"
@@ -98,15 +118,16 @@ type ColFn =
   | "reserveMinted";
 
 /**
- * Reads a collection. Checks first that the factory created it (cached), so a crafted
- * link to some other contract shows a warning instead of that contract's own answers.
+ * Reads a collection. Checks that the factory created it (cached), so a crafted link to
+ * some other contract shows a warning instead of that contract's own answers. The check
+ * and the reads go out together (one multicall, one round trip); nothing read is returned
+ * unless the check passed.
  */
 export async function readCollection(r: Reader, address: Address): Promise<Collection> {
-  await assertCollection(r, address);
+  const check = assertCollection(r, address);
   const read = <T>(functionName: ColFn) =>
     r.publicClient.readContract({ address, abi: collectionAbi, functionName } as never) as Promise<T>;
-  const [name, symbol, description, price, maxSupply, totalMinted, maxPerWallet, royaltyBps, creatorAccountId, creator, startTime, endTime, onchainTraits, sealed, official, payout, reserve, reserveMinted] =
-    await Promise.all([
+  const reads = Promise.all([
       read<string>("name"),
       read<string>("symbol"),
       read<string>("description"),
@@ -128,6 +149,11 @@ export async function readCollection(r: Reader, address: Address): Promise<Colle
       read<bigint>("reserve").catch(() => 0n),
       read<bigint>("reserveMinted").catch(() => 0n),
     ]);
+  // A failed read of a non-collection must not hide the "not a collection" verdict.
+  reads.catch(() => {});
+  await check;
+  const [name, symbol, description, price, maxSupply, totalMinted, maxPerWallet, royaltyBps, creatorAccountId, creator, startTime, endTime, onchainTraits, sealed, official, payout, reserve, reserveMinted] =
+    await reads;
   return {
     address,
     name,
@@ -164,7 +190,7 @@ export async function listCollections(r: Reader): Promise<Collection[]> {
     addrs.push(...page);
   }
   markCollections(r, addrs);
-  return pool(addrs, 6, (a) => readCollection(r, a));
+  return pool(addrs, READS_AT_ONCE, (a) => readCollection(r, a));
 }
 
 export function mintState(c: Collection, now = BigInt(Math.floor(Date.now() / 1000))) {
@@ -189,24 +215,28 @@ export interface CategoryDef {
 
 async function readSchema(r: Reader, address: Address): Promise<CategoryDef[]> {
   const n = await r.publicClient.readContract({ address, abi: collectionAbi, functionName: "categoryCount" });
-  return pool(Array.from({ length: Number(n) }, (_, i) => i), 4, async (c) => {
+  // All at once, not through a small pool: reads made together are folded into one multicall,
+  // so the whole schema costs three round trips (count, categories, traits) whatever its size.
+  return Promise.all(Array.from({ length: Number(n) }, async (_, c) => {
     const [name, count, total] = await r.publicClient.readContract({
       address,
       abi: collectionAbi,
       functionName: "category",
       args: [BigInt(c)],
     });
-    const traits = await pool(Array.from({ length: Number(count) }, (_, i) => i), 6, async (t) => {
-      const [tn, w] = await r.publicClient.readContract({
-        address,
-        abi: collectionAbi,
-        functionName: "trait",
-        args: [BigInt(c), BigInt(t)],
-      });
-      return { name: tn, weight: Number(w) };
-    });
+    const traits = await Promise.all(
+      Array.from({ length: Number(count) }, async (_, t) => {
+        const [tn, w] = await r.publicClient.readContract({
+          address,
+          abi: collectionAbi,
+          functionName: "trait",
+          args: [BigInt(c), BigInt(t)],
+        });
+        return { name: tn, weight: Number(w) };
+      }),
+    );
     return { name, totalWeight: Number(total), traits };
-  });
+  }));
 }
 
 /** Trait categories of a collection; cached once sealed (it can never change again). */
@@ -389,8 +419,9 @@ export function ownerOfCached(r: Reader, collection: Address, tokenId: bigint, s
   return owner;
 }
 
-export async function activity(r: Reader): Promise<Activity[]> {
-  const logs = parseEventLogs({ abi: vaultAbi, logs: await vaultLogs(r) });
+/** Vault activity, newest first. Pass `raw` (from vaultLogs) to reuse logs already fetched. */
+export async function activity(r: Reader, raw?: Log[]): Promise<Activity[]> {
+  const logs = parseEventLogs({ abi: vaultAbi, logs: raw ?? (await vaultLogs(r)) });
   const listings = new Map<bigint, { collection: Address; tokenId: bigint; seller: bigint; price: bigint }>();
   const out: Activity[] = [];
   for (const l of logs) {
@@ -459,7 +490,7 @@ export async function activeListings(r: Reader, acts?: Activity[]): Promise<List
     if (!latest.has(k)) latest.set(k, a); // activity is newest first
   }
   const candidates = [...latest.values()];
-  const valid = await pool(candidates, 8, (a) =>
+  const valid = await pool(candidates, READS_AT_ONCE, (a) =>
     r.publicClient.readContract({ address: r.deployment.vault, abi: vaultAbi, functionName: "isListingValid", args: [a.listingId] }),
   );
   return candidates
@@ -547,7 +578,7 @@ function walletCandidates(r: Reader, wallet: Address, cols: readonly Address[]):
 export async function walletItems(r: Reader, wallet: Address, cols: readonly Collection[]): Promise<WalletItem[]> {
   const known = new Map(cols.map((c) => [lc(c.address), c.address]));
   const cands = (await walletCandidates(r, wallet, [...known.values()])).filter((c) => known.has(lc(c.collection)));
-  const owners = await pool(cands, 16, (c) =>
+  const owners = await pool(cands, READS_AT_ONCE, (c) =>
     r.publicClient
       .readContract({ address: c.collection, abi: collectionAbi, functionName: "ownerOf", args: [c.tokenId] })
       .catch(() => null),

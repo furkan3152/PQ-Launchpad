@@ -42,6 +42,24 @@ app (clickjacking). Keep both: older browsers only know `X-Frame-Options`.
 The app reads contract addresses from `/deployments/<chainId>.json`; a cached copy after a
 redeploy would point the app at old contracts.
 
+## Header for path `/assets/*`
+
+| Header | Value |
+| --- | --- |
+| `Cache-Control` | `public, max-age=31536000, immutable` |
+
+Every file under `/assets` has a content hash in its name, so a new build never reuses a
+name: browsers can keep them for good and skip revalidating the 750 KB bundle on each visit.
+
+## Header for paths `/` and `/index.html`
+
+| Header | Value |
+| --- | --- |
+| `Cache-Control` | `no-cache` |
+
+`index.html` names the current hashed bundle, so it is always revalidated: a deploy shows on
+the next load.
+
 ## What the app does without these headers
 
 - The build puts the same CSP (without `frame-ancestors`, which a meta tag cannot carry) in a
