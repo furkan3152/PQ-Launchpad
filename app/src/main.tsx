@@ -9,11 +9,14 @@ import "@fontsource/jetbrains-mono/latin-500.css";
 import "./styles/index.css";
 import { AppProvider } from "./state";
 import { App } from "./App";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <AppProvider>
-      <App />
-    </AppProvider>
+    <ErrorBoundary>
+      <AppProvider>
+        <App />
+      </AppProvider>
+    </ErrorBoundary>
   </StrictMode>,
 );

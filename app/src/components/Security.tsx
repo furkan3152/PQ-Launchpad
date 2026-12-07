@@ -9,7 +9,17 @@ import { vaultAbi } from "../abi.generated";
 import { useApp } from "../state";
 import { OpType } from "../lib/digest";
 import { encryptSecret, fromHex, newSecret, saveKeyFile, downloadKeyFile, toHex, type KeyFile } from "../lib/keystore";
-import { LEAVES, execute, finalizeRecovery, pendingRecovery, readAccount, rotateKey, startRecovery } from "../lib/session";
+import {
+  LEAVES,
+  acceptCosignerIfPending,
+  execute,
+  finalizeRecovery,
+  pendingCosignerOf,
+  pendingRecovery,
+  readAccount,
+  rotateKey,
+  startRecovery,
+} from "../lib/session";
 import { KeyFileHistory, KeyId, SigMeter, keyUsage, useOnchainAccount } from "./KeyPanel";
 import {
   Badge,
@@ -60,13 +70,16 @@ function PanelHead({ icon, title, aside, id }: { icon: IconName; title: string; 
   );
 }
 
-/** Security tab for the unlocked account. */
-export function Security() {
+/**
+ * Security tab for the unlocked account. `listed` is the number of the account's open
+ * listings (a key rotation or cosigner change ends them). The pending-recovery alert is
+ * not here: the vault page shows it above every tab (PendingRecoveryAlert).
+ */
+export function Security({ listed }: { listed?: number }) {
   const { chain, session, setSession } = useApp();
   if (!chain) return null;
   return (
     <div className="vs">
-      {session && <PendingRecoveryAlert />}
       {session && (
         <div className="vs-cols">
           <div className="vs-col">
@@ -74,8 +87,8 @@ export function Security() {
             <RecoveryNotes />
           </div>
           <div className="vs-col">
-            <RotateKey />
-            <ChangeCosigner />
+            <RotateKey listed={listed} />
+            <ChangeCosigner listed={listed} />
           </div>
         </div>
       )}
@@ -85,11 +98,18 @@ export function Security() {
   );
 }
 
-function PendingRecoveryAlert() {
-  const { chain, session, run, version } = useApp();
+/** Pending recovery (takeover) of the unlocked account, read on every reload. */
+export function usePendingRecovery() {
+  const { chain, session, version } = useApp();
+  return useLoad(() => (chain && session ? pendingRecovery(chain, session.accountId) : null), [chain, session?.accountId, version]).data;
+}
+
+/** Alert for a recovery running against the unlocked account, with Cancel. Shown above every vault tab. */
+export function PendingRecoveryAlert() {
+  const { chain, session, run } = useApp();
   const c = chain!;
   const s = session!;
-  const { data: pending } = useLoad(() => pendingRecovery(c, s.accountId), [c, s.accountId, version]);
+  const pending = usePendingRecovery();
   if (!pending || pending.readyAt === 0n) return null;
   return (
     <section className="panel danger vs-alert" role="alert" aria-labelledby="vs-alert-h">
@@ -193,7 +213,7 @@ function RecoveryNotes() {
             Recovery moves the account to a new wallet and a new key after a waiting period of{" "}
             <b>{delay !== undefined ? fmtDuration(delay) : "…"}</b>.
           </li>
-          <li>During that period your current key can cancel it. A pending recovery shows up at the top of this tab.</li>
+          <li>During that period your current key can cancel it. A pending recovery shows up at the top of every vault tab.</li>
           <li>The code is not stored anywhere by Qwaddle. Keep it offline.</li>
         </ul>
       </div>
@@ -201,19 +221,35 @@ function RecoveryNotes() {
   );
 }
 
-function RotateKey() {
-  const { chain, session, setSession, run, busy } = useApp();
+/** "1 listing" / "3 listings". */
+const listingsText = (n: number) => `${n} listing${n === 1 ? "" : "s"}`;
+
+function RotateKey({ listed }: { listed?: number }) {
+  const { chain, session, setSession, run, busy, notify } = useApp();
   const c = chain!;
   const s = session!;
   const acct = useOnchainAccount();
   const usage = acct ? keyUsage(s, acct) : null;
+  const [confirming, setConfirming] = useState(false);
+  const open = listed ?? 0;
+
+  async function rotate() {
+    const ending = open;
+    const ok = await run("Rotate key", async (step) => {
+      const key = await rotateKey(c, s.key, s.master, s.accountId, step);
+      setSession({ ...s, key });
+    });
+    setConfirming(false);
+    if (ok && ending > 0) notify("ok", `Your ${listingsText(ending)} ended`, "List the items again from your vault; new listings use the new key.", { sticky: true });
+  }
+
   return (
     <section className={`panel ${usage?.low ? "vs-warn" : ""}`} aria-labelledby="vs-rot-h">
       <PanelHead icon="refresh" title="Rotate key" id="vs-rot-h" aside={usage?.low ? <Badge tone="soon">Recommended</Badge> : undefined} />
       <div className="panel-b stack">
         <p className="small muted">
           Moves the account to a fresh tree of 1,024 one-time keys derived from the same secret. Do this before the meter in your account
-          reaches the end. Your items, listings and balance stay where they are.
+          reaches the end. Your items and balance stay where they are. Open listings end and need to be listed again with the new key.
         </p>
         <KeyValues
           rows={[
@@ -229,32 +265,52 @@ function RotateKey() {
           icon="refresh"
           loading={busy?.startsWith("Rotate key")}
           disabled={!!busy}
-          onClick={() =>
-            run("Rotate key", async (step) => {
-              const key = await rotateKey(c, s.key, s.master, s.accountId, step);
-              setSession({ ...s, key });
-            })
-          }
+          onClick={() => (open > 0 ? setConfirming(true) : void rotate())}
         >
           Rotate key
         </Button>
       </div>
+      <Modal
+        open={confirming}
+        size="sm"
+        title="Rotate key"
+        dismissible={!busy}
+        onClose={() => setConfirming(false)}
+        footer={
+          <>
+            <Button size="lg" disabled={!!busy} onClick={() => setConfirming(false)}>
+              Keep current key
+            </Button>
+            <Button size="lg" variant="primary" icon="refresh" loading={busy?.startsWith("Rotate key")} disabled={!!busy} onClick={() => void rotate()}>
+              Rotate and end {listingsText(open)}
+            </Button>
+          </>
+        }
+      >
+        <Callout tone="feet" icon="alert">
+          {listingsText(open)} will end. Listings are signed with the current key, so a new key cancels them. You can list the items
+          again right after.
+        </Callout>
+      </Modal>
     </section>
   );
 }
 
-function ChangeCosigner() {
-  const { chain, session, run } = useApp();
+function ChangeCosigner({ listed }: { listed?: number }) {
+  const { chain, session, run, version, busy } = useApp();
   const c = chain!;
   const s = session!;
   const [cosigner, setCosigner] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [checked, setChecked] = useState(false);
   const [pending, setPending] = useState(false);
+  const { data: proposed } = useLoad(() => pendingCosignerOf(c, s.accountId), [c, s.accountId, version]);
   const v = cosigner.trim();
   const valid = isAddress(v) && v.toLowerCase() !== zeroAddress;
   const same = valid && v.toLowerCase() === c.account.toLowerCase();
   const error = v && !isAddress(v) ? "Not a valid address (0x followed by 40 hex characters, checksum must match)." : same ? "This is already the cosigner." : null;
+  const open = listed ?? 0;
+  const proposedIsMe = !!proposed && proposed.toLowerCase() === c.account.toLowerCase();
 
   async function submit() {
     setPending(true);
@@ -271,9 +327,36 @@ function ChangeCosigner() {
 
   return (
     <section className="panel danger" aria-labelledby="vs-cos-h">
-      <PanelHead icon="swap" title="Change cosigner wallet" id="vs-cos-h" />
+      <PanelHead icon="swap" title="Change cosigner wallet" id="vs-cos-h" aside={proposed ? <Badge tone="soon">Change pending</Badge> : undefined} />
       <div className="panel-b stack">
-        <p className="small muted">After this, only the new wallet can send transactions for this account.</p>
+        <p className="small muted">
+          This proposes a new wallet. The new wallet must connect here and accept the role before it can send transactions; until then
+          this wallet stays the cosigner. Open listings end once the change goes through.
+        </p>
+        {proposed && (
+          <Callout tone="gold" icon="wallet">
+            <p>
+              Cosigner change pending: <span className="mono">{proposed}</span>{" "}
+              {proposedIsMe ? "is this wallet." : "has not accepted yet."} Proposing another address replaces this one.
+            </p>
+            {proposedIsMe && (
+              <Button
+                size="sm"
+                variant="secondary"
+                icon="check"
+                loading={!!busy?.startsWith("Accept cosigner role")}
+                disabled={!!busy}
+                onClick={() =>
+                  void run("Accept cosigner role", async (step) => {
+                    if (!(await acceptCosignerIfPending(c, s.accountId, step))) throw new Error("This wallet is no longer the proposed cosigner.");
+                  })
+                }
+              >
+                Accept cosigner role
+              </Button>
+            )}
+          </Callout>
+        )}
         <Field label="New cosigner address" error={error ?? undefined}>
           {(id, d) => (
             <Input id={id} aria-describedby={d} mono icon="wallet" placeholder="0x…" value={cosigner} invalid={!!error} onChange={(e) => setCosigner(e.target.value)} />
@@ -303,13 +386,15 @@ function ChangeCosigner() {
         }
       >
         <Callout tone="danger" icon="alert">
-          The account moves to this wallet. If you cannot connect it, only the recovery code can bring the account back.
+          This proposes the wallet below. The account moves only after that wallet connects here and accepts the role; until then this
+          wallet stays the cosigner. Once it moves, {open > 0 ? `your ${listingsText(open)} end` : "any open listings end"}, and if you
+          cannot connect the new wallet, only the recovery code can bring the account back.
         </Callout>
         <div className="vs-addr mono">{valid ? getAddress(v) : v}</div>
         <Checkbox checked={checked} onChange={setChecked}>
           I control this wallet and can connect it here.
         </Checkbox>
-        <p className="small muted">You approve this with one signature from your vault key and your current wallet.</p>
+        <p className="small muted">You propose this with one signature from your vault key and your current wallet.</p>
       </Modal>
     </section>
   );
@@ -331,18 +416,31 @@ export function RecoverAccount() {
   const hex = code.replace(/[^0-9a-fA-F]/g, "");
   const codeOk = hex.length === 64;
   const id = accountId ? BigInt(accountId) : null;
-  const { data: status } = useLoad(
+  // Finalize is disabled only after a successful read; after a failed check the vault itself
+  // refuses an early finalize, so the button stays usable.
+  const { data: raw } = useLoad(
     () =>
       id
         ? Promise.all([readAccount(c, id), pendingRecovery(c, id), c.publicClient.getBlock()])
-            .then(([a, r, b]) => ({ exists: a.cosigner !== zeroAddress, readyAt: r.readyAt, newCosigner: r.newCosigner, now: b.timestamp }))
-            .catch(() => ({ exists: false, readyAt: 0n, newCosigner: zeroAddress as Address, now: 0n }))
+            .then(([a, r, b]) => ({
+              id: accountId,
+              failed: false as const,
+              exists: a.cosigner.toLowerCase() !== zeroAddress,
+              readyAt: r.readyAt,
+              newCosigner: r.newCosigner,
+              now: b.timestamp,
+            }))
+            // A failed read is "could not check", never "no such account".
+            .catch(() => ({ id: accountId, failed: true as const }))
         : null,
     [c, accountId, version],
   );
-  const known = status && id !== null;
+  // useLoad keeps the previous answer while a new number loads: only trust one for this number.
+  const status = raw && raw.id === accountId && id !== null ? raw : null;
+  const failed = status?.failed === true;
+  const known = status && !status.failed ? status : null;
   // Chain time, not the local clock (they differ on test chains).
-  const ready = !!known && status.readyAt > 0n && status.now >= status.readyAt;
+  const ready = !!known && known.readyAt > 0n && known.now >= known.readyAt;
 
   return (
     <section className="panel vs-recover" aria-labelledby="vs-recover-h">
@@ -350,8 +448,8 @@ export function RecoverAccount() {
       <div className="panel-b stack">
         <p className="small muted">
           Lost your wallet or your PQ key? Connect a <b>new</b> wallet, enter the recovery code you wrote down and choose a password for
-          the new key. After the waiting period{delay !== undefined ? ` (${fmtDuration(delay)})` : ""} anyone can finalize, and the account
-          moves to the new wallet and key. Until then the old key can cancel.
+          the new key. After the waiting period{delay !== undefined ? ` (${fmtDuration(delay)})` : ""}, finalize it from this new wallet
+          and the account moves to the new wallet and key. Until then the old key can cancel. Finalizing ends the account's open listings.
         </p>
         <ol className="vs-rsteps" aria-label="Recovery steps">
           <li className="px-frame">
@@ -367,12 +465,18 @@ export function RecoverAccount() {
         <div className="vs-rgrid">
           <Field
             label="PQ account number"
-            error={known && !status.exists ? "No account with this number." : undefined}
+            error={
+              known && !known.exists
+                ? "No account with this number."
+                : failed
+                  ? `Could not check PQ #${accountId} right now (network). Retrying…`
+                  : undefined
+            }
             hint={
-              known && status.exists && status.readyAt > 0n
+              known && known.exists && known.readyAt > 0n
                 ? ready
                   ? "Recovery is ready to finalize."
-                  : `Recovery pending until ${fmtDate(status.readyAt)}.`
+                  : `Recovery pending until ${fmtDate(known.readyAt)}.`
                 : undefined
             }
           >
@@ -466,7 +570,9 @@ export function RecoverAccount() {
         </Button>
         <Button
           disabled={!accountId || !!busy || (!!known && !ready)}
-          disabledReason={known && status.readyAt > 0n && !ready ? `Ready after ${fmtDate(status.readyAt)}` : undefined}
+          disabledReason={
+            known && known.readyAt > 0n && !ready ? `Ready after ${fmtDate(known.readyAt)}` : known && !ready ? "No recovery is pending for this account" : undefined
+          }
           onClick={() => run("Finalize recovery", () => finalizeRecovery(c, BigInt(accountId)))}
         >
           Finalize recovery

@@ -293,7 +293,7 @@ button.chip:hover { --fr: var(--frame-2); }
 .panel-h { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-4) var(--s-5); border-bottom: 2px solid var(--line); }
 .panel-h h2, .panel-h h3 { font-family: var(--font-brand); font-size: var(--fs-18); font-weight: 600; letter-spacing: 0.01em; }
 .panel-b { padding: var(--s-5); }
-.panel-f { padding: var(--s-4) var(--s-5); border-top: 2px solid var(--line); display: flex; gap: var(--s-2); }
+.panel-f { padding: var(--s-4) var(--s-5); border-top: 2px solid var(--line); display: flex; flex-wrap: wrap; gap: var(--s-2); }
 
 .callout { --fr: var(--ice-edge); display: flex; gap: var(--s-3); padding: var(--s-3) var(--s-4); font-size: var(--fs-13); color: var(--text-2); background: var(--night-1); }
 .callout .i { color: var(--ice); margin-top: 1px; }

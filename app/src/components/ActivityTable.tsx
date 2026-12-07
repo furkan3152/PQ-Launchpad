@@ -10,7 +10,7 @@ const LABEL: Record<Activity["kind"], string> = {
   list: "List",
   sale: "Sale",
   transfer: "Transfer",
-  unvault: "Unvault",
+  unvault: "Withdraw",
   cancel: "Cancelled",
   deposit: "Deposited",
 };

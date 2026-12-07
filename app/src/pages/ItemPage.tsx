@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Address } from "viem";
 import { useApp } from "../state";
-import { explorerAddress, type Reader } from "../lib/chain";
+import { explorerAddress, isContractVerdict, type Reader } from "../lib/chain";
 import {
   activeListings,
   activity,
@@ -92,9 +92,15 @@ interface ItemData {
   ownerCosigner: Address | null;
 }
 
+/** loadItem's error when the token or collection does not exist (anything else is a read failure). */
+const NOT_FOUND = "not minted";
+
 async function loadItem(r: Reader, address: Address, tokenId: bigint): Promise<ItemData> {
-  const col = await readCollection(r, address);
-  if (tokenId < 1n || tokenId > col.totalMinted) throw new Error("not minted");
+  const col = await readCollection(r, address).catch((e) => {
+    // Only the contract's own answer means "no such collection"; network trouble is not.
+    throw isContractVerdict(e) ? new Error(NOT_FOUND) : e;
+  });
+  if (tokenId < 1n || tokenId > col.totalMinted) throw new Error(NOT_FOUND);
   const [schema, traits, state, all, feeBps] = await Promise.all([
     traitSchema(r, col),
     col.onchainTraits
@@ -218,9 +224,9 @@ type ModalState =
 // ------------------------------------------------------------------ page
 
 export function ItemPage({ address, tokenId }: { address: Address; tokenId: bigint }) {
-  const { reader, version } = useApp();
+  const { reader, readerError, retryReader, version } = useApp();
   const [tick, setTick] = useState(0);
-  const { data: loaded, error } = useLoad(() => (reader ? loadItem(reader, address, tokenId) : null), [reader, address, tokenId, version, tick]);
+  const { data: loaded, error, retry } = useLoad(() => (reader ? loadItem(reader, address, tokenId) : null), [reader, address, tokenId, version, tick]);
   const data = loaded && loaded.key === `${lc(address)}:${tokenId}` ? loaded : undefined;
   const { map: all, done } = useAllTraits(data?.col);
   const rarity = useRarity(data, all, done);
@@ -237,6 +243,38 @@ export function ItemPage({ address, tokenId }: { address: Address; tokenId: bigi
     return () => window.clearTimeout(t);
   }, [revealing, revealTries, data]);
 
+  if (!reader && readerError)
+    return (
+      <div className="page">
+        <EmptyState
+          title="Cannot reach the network"
+          pose="idle"
+          action={
+            <Button variant="secondary" icon="refresh" onClick={retryReader}>
+              Retry
+            </Button>
+          }
+        >
+          {readerError}
+        </EmptyState>
+      </div>
+    );
+  if (error && !data && error !== NOT_FOUND)
+    return (
+      <div className="page">
+        <EmptyState
+          title="Cannot reach the network"
+          pose="idle"
+          action={
+            <Button variant="secondary" icon="refresh" onClick={retry}>
+              Retry
+            </Button>
+          }
+        >
+          Could not load this item ({error}). Retrying on its own as well.
+        </EmptyState>
+      </div>
+    );
   if (error && !data)
     return (
       <div className="page">

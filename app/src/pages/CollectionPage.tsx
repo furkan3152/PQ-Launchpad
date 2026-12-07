@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { formatEther, parseEther, parseEventLogs, type Address } from "viem";
 import { collectionAbi, vaultAbi } from "../abi.generated";
 import { useApp } from "../state";
-import type { Reader } from "../lib/chain";
+import { isContractVerdict, type Reader } from "../lib/chain";
+import { hasKeyFile } from "../lib/keystore";
 import {
   activeListings,
   activity,
@@ -112,37 +113,69 @@ interface PageData {
 
 function useCollection(address: Address) {
   const { reader, version } = useApp();
-  const [state, setState] = useState<{ data?: PageData; error?: string }>({});
+  const [state, setState] = useState<{ data?: PageData; error?: string; notFound?: boolean }>({});
+  const [tick, setTick] = useState(0);
+  const tries = useRef(0);
   useEffect(() => {
     if (!reader) return;
     let live = true;
+    let timer: number | undefined;
     (async () => {
       const col = await readCollection(reader, address);
       const [schema, all] = await Promise.all([traitSchema(reader, col), activity(reader)]);
       const acts = all.filter((a) => lc(a.collection) === lc(address));
       const listings = await activeListings(reader, acts);
       if (!live) return;
+      tries.current = 0;
       setState({ data: { col, schema, acts, listings, owners: null } });
       // Holder count can need extra reads; fill it in afterwards.
       const owners = await holders(reader, col, acts).catch(() => null);
       if (live) setState({ data: { col, schema, acts, listings, owners } });
-    })().catch((e) => live && setState((s) => (s.data ? s : { error: e instanceof Error ? e.message : String(e) })));
+    })().catch((e) => {
+      if (!live) return;
+      const notFound = isContractVerdict(e);
+      setState((s) => (s.data ? s : { error: e instanceof Error ? e.message : String(e), notFound }));
+      // Network trouble: try again with backoff (2 s, 4 s, ... 30 s) while the page is open.
+      if (!notFound) timer = window.setTimeout(() => live && setTick((t) => t + 1), Math.min(30_000, 2000 * 2 ** tries.current++));
+    });
     return () => {
       live = false;
+      window.clearTimeout(timer);
     };
-  }, [reader, address, version]);
-  return state;
+  }, [reader, address, version, tick]);
+  const retry = () => {
+    tries.current = 0;
+    setTick((t) => t + 1);
+  };
+  return { ...state, retry };
 }
 
 // ------------------------------------------------------------------ page
 
 export function CollectionPage({ address, tab }: { address: Address; tab: "items" | "activity" }) {
-  const { data, error } = useCollection(address);
-  if (error)
+  const { readerError, retryReader, reader } = useApp();
+  const { data, error, notFound, retry } = useCollection(address);
+  if (!data && ((!reader && readerError) || (error && !notFound)))
+    return (
+      <div className="page">
+        <EmptyState
+          title="Cannot reach the network"
+          pose="idle"
+          action={
+            <Button variant="secondary" icon="refresh" onClick={!reader ? retryReader : retry}>
+              Retry
+            </Button>
+          }
+        >
+          {!reader ? readerError : `Could not load this collection (${error}). Retrying on its own as well.`}
+        </EmptyState>
+      </div>
+    );
+  if (error && !data)
     return (
       <div className="page">
         <EmptyState title="Collection not found" action={<ButtonLink to="/" variant="primary">Back to Explore</ButtonLink>}>
-          This address is not a Qwaddle collection, or the network cannot be reached.
+          This address is not a Qwaddle collection.
         </EmptyState>
       </div>
     );
@@ -476,7 +509,7 @@ function MintBody({ col, state, onDone }: { col: Collection; state: "live" | "so
             </Button>
           ) : !session ? (
             <ButtonLink to="/me" variant="primary" size="lg" className="grow" icon="key">
-              Unlock vault to mint
+              {hasKeyFile(chain.chainId, chain.deployment.vault) ? "Unlock vault to mint" : "Create a vault to mint"}
             </ButtonLink>
           ) : (
             <Button

@@ -1,6 +1,7 @@
 import {
   BaseError,
   ContractFunctionRevertedError,
+  ContractFunctionZeroDataError,
   UserRejectedRequestError,
   createPublicClient,
   createWalletClient,
@@ -13,6 +14,14 @@ import {
   type PublicClient,
   type WalletClient,
 } from "viem";
+
+/**
+ * Whether a read failed because of what the contract answered (a revert, or no contract
+ * code at the address) rather than because the network could not be reached.
+ */
+export function isContractVerdict(e: unknown): boolean {
+  return e instanceof BaseError && !!e.walk((x) => x instanceof ContractFunctionRevertedError || x instanceof ContractFunctionZeroDataError);
+}
 
 declare global {
   interface Window {
@@ -97,8 +106,17 @@ function readClient(chainId: number, rpc: string, fallbackRpc?: string): PublicC
 }
 
 async function loadDeployment(chainId: number): Promise<Deployment> {
-  const res = await fetch(`/deployments/${chainId}.json`, { cache: "no-store" });
-  if (!res.ok) throw new Error(`Qwaddle is not deployed on chain ${chainId}. Switch network in your wallet.`);
+  let res: Response;
+  try {
+    res = await fetch(`/deployments/${chainId}.json`, { cache: "no-store" });
+  } catch {
+    throw new Error("Could not load Qwaddle's network settings. Check your connection and try again.");
+  }
+  // "Switch network" only helps when the wallet is on another chain than the app's own.
+  if (res.status === 404 && chainId !== DEFAULT_CHAIN_ID) {
+    throw new Error(`Qwaddle is not deployed on chain ${chainId}. Switch network in your wallet.`);
+  }
+  if (!res.ok) throw new Error(`Could not load Qwaddle's network settings (HTTP ${res.status}). Check your connection and try again.`);
   const deployment = (await res.json()) as Deployment;
   if (deployment.chainId !== chainId) throw new Error("Deployment file does not match the chain");
   return deployment;

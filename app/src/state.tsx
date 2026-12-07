@@ -35,6 +35,8 @@ interface Ctx {
   /** Connected wallet's chain, or the public RPC reader when no wallet is connected. */
   reader: Reader | null;
   readerError: string | null;
+  /** Tries to load the public reader again now (it also retries on its own). */
+  retryReader: () => void;
   chain: Chain | null;
   session: Session | null;
   busy: string | null;
@@ -49,8 +51,8 @@ interface Ctx {
   run: (label: string, fn: (step: (s: string) => void) => Promise<unknown>) => Promise<boolean>;
   toasts: Toast[];
   dismissToast: (id: number) => void;
-  /** Shows a non-transaction notice. */
-  notify: (kind: "ok" | "err", title: string, detail?: string) => void;
+  /** Shows a non-transaction notice. A sticky notice stays until it is dismissed. */
+  notify: (kind: "ok" | "err", title: string, detail?: string, opts?: { sticky?: boolean }) => void;
   /** Launch gate for the connected wallet (or anonymous); null until loaded. */
   gate: GateState | null;
   gateError: string | null;
@@ -75,9 +77,48 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const nextId = useRef(1);
   const timers = useRef(new Map<number, number>());
 
-  useEffect(() => {
-    publicReader().then(setPub, (e) => setReaderError(explain(e)));
+  // The public reader retries with backoff (and when the browser comes back online or the
+  // tab regains focus) until it loads, so one failed fetch does not break the session.
+  const [readerTick, setReaderTick] = useState(0);
+  const readerTries = useRef(0);
+  const retryReader = useCallback(() => {
+    readerTries.current = 0;
+    setReaderTick((t) => t + 1);
   }, []);
+  useEffect(() => {
+    if (pub) return;
+    let live = true;
+    let timer: number | undefined;
+    publicReader().then(
+      (r) => {
+        if (!live) return;
+        setPub(r);
+        setReaderError(null);
+      },
+      (e) => {
+        if (!live) return;
+        setReaderError(explain(e));
+        timer = window.setTimeout(() => live && setReaderTick((t) => t + 1), Math.min(30_000, 2000 * 2 ** readerTries.current++));
+      },
+    );
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [pub, readerTick]);
+  useEffect(() => {
+    if (pub) return;
+    window.addEventListener("online", retryReader);
+    window.addEventListener("focus", retryReader);
+    return () => {
+      window.removeEventListener("online", retryReader);
+      window.removeEventListener("focus", retryReader);
+    };
+  }, [pub, retryReader]);
+  // A connected wallet reads through its own chain: the public reader's error no longer applies.
+  useEffect(() => {
+    if (chain) setReaderError(null);
+  }, [chain]);
 
   const reader = chain ?? pub;
 
@@ -130,10 +171,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const notify = useCallback<Ctx["notify"]>(
-    (kind, title, detail) => {
+    (kind, title, detail, opts) => {
       const id = nextId.current++;
       setToasts((ts) => [...ts, { id, kind, title, detail: detail ?? null, phase: "confirmed", txs: [], tx: false }]);
-      if (kind === "ok") autoDismiss(id);
+      if (kind === "ok" && !opts?.sticky) autoDismiss(id);
     },
     [autoDismiss],
   );
@@ -212,6 +253,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       value={{
         reader,
         readerError,
+        retryReader,
         chain,
         session,
         busy,

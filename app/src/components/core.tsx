@@ -1,5 +1,5 @@
 /** Formatting helpers, data loading hook, on-chain images and links. */
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { formatEther, type Address } from "viem";
 import { useApp } from "../state";
 import { collectionImage, isNotRevealed, tokenImage, type Collection } from "../lib/market";
@@ -37,25 +37,66 @@ export function mintedPct(part: bigint | number, total: bigint | number) {
 export const rarityReady = (minted: bigint | number, supply: bigint | number) =>
   (Number(supply) > 0 && Number(minted) >= Number(supply)) || (Number(minted) >= 100 && Number(minted) * 10 >= Number(supply));
 
-/** Loads a promise-returning getter and re-runs it when deps change. */
-export function useLoad<T>(fn: () => Promise<T> | null, deps: unknown[]): { data: T | undefined; error: string | null } {
+/** Delay before the n-th automatic retry of a failed load: 2 s, 4 s, 8 s … up to 30 s. */
+export const loadRetryMs = (tries: number) => Math.min(30_000, 2000 * 2 ** tries);
+
+export interface Loaded<T> {
+  data: T | undefined;
+  /** Message of the latest failed load; cleared when a load succeeds or the deps change. */
+  error: string | null;
+  /** The latest load failed and `data` is from an earlier load, so it may be out of date. */
+  stale: boolean;
+  /** Runs the load again now. */
+  retry: () => void;
+}
+
+/**
+ * Loads a promise-returning getter and re-runs it when deps change. A failed load is
+ * retried with backoff while the component stays mounted; `stale` marks data left over
+ * from an earlier load.
+ */
+export function useLoad<T>(fn: () => Promise<T> | null, deps: unknown[]): Loaded<T> {
   const [data, setData] = useState<T>();
   const [error, setError] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+  const tries = useRef(0);
+  const lastDeps = useRef<unknown[] | null>(null);
   useEffect(() => {
+    const depsChanged = !lastDeps.current || lastDeps.current.length !== deps.length || deps.some((d, i) => !Object.is(d, lastDeps.current![i]));
+    lastDeps.current = deps;
+    if (depsChanged) {
+      // New question: forget the old failure (a retry keeps it on screen until it succeeds).
+      tries.current = 0;
+      setError(null);
+    }
     let live = true;
+    let timer: number | undefined;
     const p = fn();
     if (!p) return;
-    setError(null);
     p.then(
-      (v) => live && setData(v),
-      (e) => live && setError(e instanceof Error ? e.message : String(e)),
+      (v) => {
+        if (!live) return;
+        tries.current = 0;
+        setData(v);
+        setError(null);
+      },
+      (e) => {
+        if (!live) return;
+        setError(e instanceof Error ? e.message : String(e));
+        timer = window.setTimeout(() => live && setTick((t) => t + 1), loadRetryMs(tries.current++));
+      },
     );
     return () => {
       live = false;
+      window.clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps);
-  return { data, error };
+  }, [...deps, tick]);
+  const retry = useCallback(() => {
+    tries.current = 0;
+    setTick((t) => t + 1);
+  }, []);
+  return { data, error, stale: error !== null && data !== undefined, retry };
 }
 
 /** Shimmer placeholder shown while art loads or when it cannot be shown. */

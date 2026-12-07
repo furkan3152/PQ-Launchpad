@@ -11,7 +11,7 @@ const TreasuryOnly = lazy(() => import("./pages/Admin").then((m) => ({ default: 
 const TreasuryKeys = lazy(() => import("./pages/TreasuryKeys").then((m) => ({ default: m.TreasuryKeys })));
 import { BottomTabBar, Footer, Header } from "./components/Shell";
 import { ToastRegion } from "./components/Toasts";
-import { Backdrop, ButtonLink, EmptyState, Loading } from "./components/ui";
+import { Backdrop, Button, ButtonLink, EmptyState, Loading } from "./components/ui";
 
 /** Key that changes when the page (not just a tab) changes; drives the page-in transition. */
 function pageKey(r: Route) {
@@ -68,7 +68,7 @@ function ResetNotice() {
 }
 
 export function App() {
-  const { readerError, gateError } = useApp();
+  const { readerError, gateError, retryReader } = useApp();
   const route = useRoute();
   const [query, setQuery] = useState("");
 
@@ -84,6 +84,9 @@ export function App() {
       {readerError && route.page !== "treasury-keys" && (
         <div className="strip" role="status">
           Cannot reach the network: {readerError}
+          <Button size="sm" variant="ghost" icon="refresh" onClick={retryReader}>
+            Retry
+          </Button>
         </div>
       )}
       {!readerError && gateError && route.page !== "treasury-keys" && (

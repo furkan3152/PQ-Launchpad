@@ -79,17 +79,37 @@ export async function acceptTreasuryControl(c: Chain, onStep?: (s: string) => vo
   if (!(await acceptCosignerIfPending(c, 1n, onStep))) throw new Error("This wallet is not the proposed treasury cosigner.");
 }
 
-/** Builds the main key for the account's current epoch and checks it matches on-chain. */
+/** Thrown by unlockMainKey when the key file no longer (or never) controls the account. */
+export class StaleKeyError extends Error {}
+
+/** Whether an on-chain account record is empty (the account number was never opened). */
+export const accountMissing = (a: { cosigner: string }) => a.cosigner.toLowerCase() === ZERO;
+
+/**
+ * Builds the main key for the account's current epoch and checks it matches on-chain.
+ * Sends nothing: a pending cosigner role is accepted separately (acceptCosignerIfPending).
+ */
 export async function unlockMainKey(c: Chain, master: Uint8Array, accountId: bigint, onStep?: (s: string) => void): Promise<PqKey> {
   const a = await readAccount(c, accountId);
+  if (accountMissing(a)) {
+    throw new StaleKeyError(`PQ #${accountId} does not exist on this vault. Check that the key file is for this network.`);
+  }
+  onStep?.("Building LMS tree…");
   const key = await loadKey("main", master, KeyPurpose.Main, c.chainId, c.deployment.vault, a.keyEpoch);
   const onchain = `${a.main.I.slice(2)}${a.main.T.slice(2)}`.toLowerCase();
   if (toHex(key.pub.subarray(8)) !== onchain) {
-    throw new Error(
-      "This key does not control the account. It was rotated or recovered with another key, or a recovery to this key has not been finalized yet.",
+    // A recovery to this very key may be waiting; otherwise the file is out of date for good.
+    const next = await loadKey("main-next", master, KeyPurpose.Main, c.chainId, c.deployment.vault, a.keyEpoch + 1);
+    const rec = await pendingRecovery(c, accountId).catch(() => null);
+    if (rec && rec.readyAt > 0n && `${rec.newMain.I.slice(2)}${rec.newMain.T.slice(2)}`.toLowerCase() === toHex(next.pub.subarray(8))) {
+      throw new Error(
+        `A recovery to this key is pending. Finalize it from wallet ${rec.newCosigner} after ${new Date(Number(rec.readyAt) * 1000).toLocaleString("en-US")}, then unlock.`,
+      );
+    }
+    throw new StaleKeyError(
+      `This key file no longer controls PQ #${accountId}. A key rotation or a recovery replaced it, or the recovery it was made for was cancelled. Use an earlier key file or import your current backup.`,
     );
   }
-  await acceptCosignerIfPending(c, accountId, onStep);
   return key;
 }
 
@@ -230,7 +250,9 @@ export async function execute(c: Chain, key: PqKey, accountId: bigint, opType: O
   await preflight(c, accountId, opType, opData);
   const until = await deadline(c);
   const { leaf, sig } = await withLeafLock(key.keyId, async () => {
-    const leaf = nextSafeLeaf(key.keyId, a.nextLeaf);
+    // Fresh counter right before the pick: another device may have signed meanwhile.
+    const fresh = await readAccount(c, accountId);
+    const leaf = nextSafeLeaf(key.keyId, Math.max(a.nextLeaf, fresh.nextLeaf));
     if (leaf >= LEAVES) throw new Error("All 1,024 one-time keys are used. Use account recovery.");
     onStep(`Signing with one-time key #${leaf}…`);
     const sig = await signOp(key, {
@@ -271,6 +293,13 @@ export async function execute(c: Chain, key: PqKey, accountId: bigint, opType: O
     // A transaction mined after the deadline reverts with Expired; say so plainly.
     const now = await c.publicClient.getBlock({ blockTag: "latest" }).then((b) => b.timestamp, () => 0n);
     if (now > until) throw new Error(errorText("Expired"));
+    // The counter moved past our leaf without our transaction: another device signed first.
+    const after = await readAccount(c, accountId).then((x) => x.nextLeaf, () => 0);
+    if (e instanceof Error && /reverted/i.test(e.message) && after > leaf) {
+      throw new Error(
+        `Another device used this vault key at the same time, so one-time key #${leaf} was used up and nothing changed. Try again.`,
+      );
+    }
     throw e;
   }
   const [failed] = parseEventLogs({ abi: vaultAbi, eventName: "OpFailed", logs: receipt.logs });

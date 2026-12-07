@@ -25,8 +25,8 @@ import {
   type WalletItem,
 } from "../lib/market";
 import { depositETH, execute, holdings } from "../lib/session";
-import { AccountCard, VaultOnboarding, keyUsage, useOnchainAccount } from "../components/KeyPanel";
-import { RecoverAccount, Security } from "../components/Security";
+import { AccountCard, VaultOnboarding, keyUsage, useOnchainAccount, useOnchainAccountState } from "../components/KeyPanel";
+import { PendingRecoveryAlert, RecoverAccount, Security, usePendingRecovery } from "../components/Security";
 import { ActivityTable } from "../components/ActivityTable";
 import { CancelListingModal, DepositNftModal, ListModal, parseEthInput, type MarketContext } from "../components/TradeModals";
 import {
@@ -198,6 +198,7 @@ function Vault({ tab }: { tab: Tab }) {
   return (
     <div className="page vault-page">
       <VaultHeader data={data} listed={mineListed?.length} created={created?.length} />
+      <PendingRecoveryAlert />
       <div className="vt-tabs">
         <Tabs items={items} value={tab} label="Vault sections" />
       </div>
@@ -208,7 +209,7 @@ function Vault({ tab }: { tab: Tab }) {
         {tab === "listings" && <Listings data={data} />}
         {tab === "activity" && <MyActivity data={data} />}
         {tab === "wallet" && <Wallet />}
-        {tab === "security" && <Security />}
+        {tab === "security" && <Security listed={mineListed?.length} />}
       </div>
     </div>
   );
@@ -219,6 +220,7 @@ function VaultHeader({ data, listed, created }: { data: VaultData; listed?: numb
   const s = session!;
   const acct = useOnchainAccount();
   const usage = acct ? keyUsage(s, acct) : null;
+  const recovering = (usePendingRecovery()?.readyAt ?? 0n) > 0n;
   const { held, byAddr } = data;
   // Avatar: an official (Genesis) item this account holds, else Qelvin.
   const avatar = held?.map((h) => ({ col: byAddr.get(lc(h.collection)), id: h.tokenId })).find((h) => h.col?.official);
@@ -240,8 +242,14 @@ function VaultHeader({ data, listed, created }: { data: VaultData; listed?: numb
                 <Icon name="wallet" size="sm" /> Cosigner
               </span>
               <CopyAddress address={acct?.cosigner ?? chain!.account} label="Copy cosigner address" />
-              {usage && !usage.low && <Badge tone="pq" icon="shield">PQ vault active</Badge>}
-              {usage?.low && <Badge tone="soon" icon="alert">Key running low</Badge>}
+              {recovering ? (
+                <Badge tone="danger" icon="alert">Recovery pending</Badge>
+              ) : (
+                <>
+                  {usage && !usage.low && <Badge tone="pq" icon="shield">PQ vault active</Badge>}
+                  {usage?.low && <Badge tone="soon" icon="alert">Key running low</Badge>}
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -580,7 +588,8 @@ function Listings({ data }: { data: VaultData }) {
           </ButtonLink>
         }
       >
-        Pick an item in Collected and set a fixed price. Listings stay up until they sell or you cancel.
+        Pick an item in Collected and set a fixed price. Listings stay up until they sell, you cancel, or you rotate your key or
+        change your cosigner wallet.
       </EmptyState>
     );
   }
@@ -759,19 +768,24 @@ function Wallet() {
   const { chain, session, reader, run, version, busy } = useApp();
   const c = chain!;
   const s = session!;
-  const acct = useOnchainAccount();
+  const { acct, stale: acctStale, retry: retryAcct } = useOnchainAccountState();
   const usage = acct ? keyUsage(s, acct) : null;
   const [deposit, setDeposit] = useState("");
   const [withdraw, setWithdraw] = useState("");
   const [to, setTo] = useState("");
-  const walletBal = useLoad(() => c.publicClient.getBalance({ address: c.account }), [c, version]).data;
-  const flows = useLoad(() => (reader ? balanceFlows(reader, s.accountId) : null), [reader, s.accountId, version]).data;
+  const walletLoad = useLoad(() => c.publicClient.getBalance({ address: c.account }), [c, version]);
+  const flowsLoad = useLoad(() => (reader ? balanceFlows(reader, s.accountId) : null), [reader, s.accountId, version]);
+  // A failed reload leaves older figures: never check amounts against them, and say so.
+  const walletBal = walletLoad.stale ? undefined : walletLoad.data;
+  const flows = flowsLoad.data;
+  const stale = acctStale || walletLoad.stale || flowsLoad.stale;
+  const freshAcct = acctStale ? null : acct;
 
   const dep = parseEthInput(deposit);
   const depErr = deposit && (dep === null || dep === 0n) ? "Enter an amount above 0." : dep && walletBal !== undefined && dep > walletBal ? "More than your wallet holds." : null;
   const wd = parseEthInput(withdraw);
   const wdErr =
-    withdraw && (wd === null || wd === 0n) ? "Enter an amount above 0." : wd && acct && wd > acct.balance ? "More than the vault balance." : null;
+    withdraw && (wd === null || wd === 0n) ? "Enter an amount above 0." : wd && freshAcct && wd > freshAcct.balance ? "More than the vault balance." : null;
   const toTrim = to.trim();
   const toErr = toTrim && !isAddress(toTrim) ? "Not a valid address." : null;
   const dest = (toTrim || c.account) as Address;
@@ -795,6 +809,23 @@ function Wallet() {
               )}
             </div>
             <p className="small muted">Held by the vault for PQ #{s.accountId.toString()}. Sale proceeds, royalties and mint revenue land here.</p>
+            {stale && (
+              <Callout tone="feet" icon="alert">
+                <p>Could not refresh these figures, so they may be out of date. Retrying…</p>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon="refresh"
+                  onClick={() => {
+                    retryAcct();
+                    walletLoad.retry();
+                    flowsLoad.retry();
+                  }}
+                >
+                  Retry now
+                </Button>
+              </Callout>
+            )}
           </div>
           <div className="panel-b vw-totals">
             {flows ? (
@@ -810,7 +841,7 @@ function Wallet() {
                     const t = flows.totals;
                     const net = t.sales + t.royalties + t.mints + t.fees + t.deposited - t.withdrawn;
                     // "Balance" only when the event sum matches the on-chain balance
-                    const k = acct && net === acct.balance ? "Balance" : "Net of these events";
+                    const k = freshAcct && !flowsLoad.stale && net === freshAcct.balance ? "Balance" : "Net of these events";
                     return { k, v: `${eth(net, 6)} ETH`, total: true };
                   })(),
                 ]}
