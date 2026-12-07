@@ -101,6 +101,74 @@ export function useFocusTrap(
   }, [active]);
 }
 
+/**
+ * Open overlays that own a history entry, innermost last. Each open dialog pushes one
+ * entry with the same URL (no hashchange, so the router is unaffected); the phone or
+ * browser back button then pops it and closes the top dialog instead of leaving the page.
+ */
+interface BackEntry {
+  id: string;
+  popped: boolean;
+  close: () => void;
+  dismissible: () => boolean;
+}
+const backStack: BackEntry[] = [];
+/** popstate events caused by our own history.back() after a dialog closed from the UI. */
+let ownPops = 0;
+let listening = false;
+
+function onPopState() {
+  if (ownPops > 0) {
+    ownPops--;
+    return;
+  }
+  const top = backStack[backStack.length - 1];
+  if (!top || (history.state as { qwOverlay?: string } | null)?.qwOverlay === top.id) return;
+  if (top.dismissible()) {
+    top.popped = true;
+    top.close();
+  } else {
+    // Waiting for a signature or confirmation: back does nothing until it settles.
+    history.pushState({ qwOverlay: top.id }, "", location.href);
+  }
+}
+
+/** Closes the dialog on browser back while `active`; non-dismissible dialogs stay open. */
+export function useBackToClose(active: boolean, onClose: () => void, dismissible = true) {
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const dismissRef = useRef(dismissible);
+  dismissRef.current = dismissible;
+  useEffect(() => {
+    if (!active) return;
+    if (!listening) {
+      window.addEventListener("popstate", onPopState);
+      listening = true;
+    }
+    const entry: BackEntry = {
+      id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
+      popped: false,
+      close: () => closeRef.current(),
+      dismissible: () => dismissRef.current,
+    };
+    history.pushState({ qwOverlay: entry.id }, "", location.href);
+    backStack.push(entry);
+    return () => {
+      const i = backStack.lastIndexOf(entry);
+      if (i >= 0) backStack.splice(i, 1);
+      // Closed from the UI (X, scrim, Esc, success): drop the entry it pushed. Checked after
+      // the current event, so a link clicked inside the dialog has navigated by then and
+      // its new entry is left alone (going back would undo that navigation).
+      if (entry.popped) return;
+      window.setTimeout(() => {
+        if ((history.state as { qwOverlay?: string } | null)?.qwOverlay !== entry.id) return;
+        ownPops++;
+        history.back();
+      }, 0);
+    };
+  }, [active]);
+}
+
 export interface ModalProps {
   open: boolean;
   onClose: () => void;
@@ -123,6 +191,7 @@ export function Modal({ open, onClose, title, children, footer, dismissible = tr
   const titleId = useId();
   const descId = useId();
   useFocusTrap(ref, open, dismissible ? onClose : undefined, initialFocus);
+  useBackToClose(open, onClose, dismissible);
   if (!open) return null;
   return createPortal(
     <div className="scrim modal-scrim" onMouseDown={(e) => dismissible && e.target === e.currentTarget && onClose()}>
@@ -170,6 +239,7 @@ export function Sheet({ open, onClose, title, children, footer, variant = "botto
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useFocusTrap(ref, open, onClose, initialFocus);
+  useBackToClose(open, onClose);
   if (!open) return null;
   return createPortal(
     <div className="scrim sheet-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>

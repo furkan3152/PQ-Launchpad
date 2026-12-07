@@ -1,6 +1,8 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useApp } from "./state";
 import { useRoute, type Route } from "./router";
+import { titleFor } from "./lib/title";
+import { PendingRevealStrip } from "./components/PendingReveal";
 import { Home } from "./pages/Home";
 const CollectionPage = lazy(() => import("./pages/CollectionPage").then((m) => ({ default: m.CollectionPage })));
 const ItemPage = lazy(() => import("./pages/ItemPage").then((m) => ({ default: m.ItemPage })));
@@ -22,7 +24,7 @@ function pageKey(r: Route) {
 function NotFound() {
   return (
     <div className="page">
-      <EmptyState title="Nothing here" pose="think" action={<ButtonLink to="/" variant="primary">Back to Explore</ButtonLink>}>
+      <EmptyState as="h1" title="Nothing here" pose="think" action={<ButtonLink to="/" variant="primary">Back to Explore</ButtonLink>}>
         Qelvin looked everywhere. This page does not exist.
       </EmptyState>
     </div>
@@ -71,6 +73,26 @@ export function App() {
   const { readerError, gateError } = useApp();
   const route = useRoute();
   const [query, setQuery] = useState("");
+  const key = pageKey(route);
+
+  // Each page gets its own tab title (a layout effect, so pages that load their name later
+  // can refine it in their own effects). After an in-app navigation the remounted page
+  // takes focus, so keyboard and screen reader users start at the new page, not <body>.
+  const firstPage = useRef(true);
+  useLayoutEffect(() => {
+    document.title = titleFor(route);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  useEffect(() => {
+    if (firstPage.current) {
+      firstPage.current = false;
+      return;
+    }
+    const main = document.getElementById("main");
+    const h1 = main?.querySelector<HTMLElement>("h1");
+    if (h1 && !h1.hasAttribute("tabindex")) h1.tabIndex = -1;
+    (h1 ?? main)?.focus({ preventScroll: true });
+  }, [key]);
 
   return (
     <div className="app">
@@ -91,6 +113,7 @@ export function App() {
           Could not read the launch gate: {gateError}
         </div>
       )}
+      <PendingRevealStrip />
 
       <main id="main" className="main" tabIndex={-1}>
         <Suspense fallback={<div className="page"><Loading label="Loading" /></div>}>

@@ -214,7 +214,8 @@ function UnlockCard({ file, importButton, importNote }: { file: KeyFile; importB
       } finally {
         setStep(null);
       }
-    });
+      // The error shows inline under the password field; a toast Retry would reuse the same password.
+    }, { quietError: true });
   }
 
   const working = step !== null;

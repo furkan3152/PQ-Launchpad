@@ -26,6 +26,7 @@ import {
   type TokenState,
 } from "../lib/market";
 import { finishReveal, readAccount } from "../lib/session";
+import { useDocTitle } from "../lib/title";
 import {
   ActivityTable,
 } from "../components/ActivityTable";
@@ -222,6 +223,7 @@ export function ItemPage({ address, tokenId }: { address: Address; tokenId: bigi
   const [tick, setTick] = useState(0);
   const { data: loaded, error } = useLoad(() => (reader ? loadItem(reader, address, tokenId) : null), [reader, address, tokenId, version, tick]);
   const data = loaded && loaded.key === `${lc(address)}:${tokenId}` ? loaded : undefined;
+  useDocTitle(data ? `${data.col.name} #${tokenId.toString()}` : error ? "Item not found" : null);
   const { map: all, done } = useAllTraits(data?.col);
   const rarity = useRarity(data, all, done);
   const [modal, setModal] = useState<ModalState | null>(null);
@@ -241,6 +243,7 @@ export function ItemPage({ address, tokenId }: { address: Address; tokenId: bigi
     return (
       <div className="page">
         <EmptyState
+          as="h1"
           title="Item not found"
           pose="idle"
           action={
