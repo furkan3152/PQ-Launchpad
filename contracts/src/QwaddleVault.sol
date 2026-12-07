@@ -778,7 +778,13 @@ contract QwaddleVault is ReentrancyGuard {
         a.balance -= amount;
         totalBalances -= amount;
         emit Withdrawn(accountId, to, amount);
-        (bool ok,) = to.call{value: amount}("");
+        // All gas is forwarded as before, but no return data is copied: a recipient that
+        // returns a huge blob cannot make the vault pay for the memory (return bomb). The app
+        // also refuses contract recipients other than the user's own connected wallet.
+        bool ok;
+        assembly ("memory-safe") {
+            ok := call(gas(), to, amount, 0, 0, 0, 0)
+        }
         if (!ok) revert TransferFailed();
     }
 

@@ -38,3 +38,27 @@ contract GasHungryPayout {
         last = h;
     }
 }
+
+/// Return bomb: answers every ETH transfer with `size` bytes of return data (or of revert
+/// data when `fail` is set), paying the memory for them itself. Used by test/ReturnBomb.ts.
+contract ReturnBombReceiver {
+    uint256 public immutable size;
+    bool public immutable fail;
+
+    constructor(uint256 size_, bool fail_) {
+        size = size_;
+        fail = fail_;
+    }
+
+    receive() external payable {
+        uint256 n = size;
+        if (fail) {
+            assembly {
+                revert(0, n)
+            }
+        }
+        assembly {
+            return(0, n)
+        }
+    }
+}

@@ -127,7 +127,7 @@ const rotKeys = Array.from({ length: SAMPLES }, (_, i) => buildKey(`rot/${i}`, K
 const rotRecKeys = Array.from({ length: SAMPLES }, (_, i) => buildKey(`rotrec/${i}`, KeyPurpose.Recovery));
 const recMains = Array.from({ length: SAMPLES }, (_, i) => buildKey(`recmain/${i}`, KeyPurpose.Main));
 
-const [W, U, T, L, S, R, K, RR] = await Promise.all(["w", "u", "t", "l", "s", "r", "k", "rr"].map((n, i) => open(i + 1, `acct-${n}`)));
+const [W, U, T, L, S, R, K, RR, B] = await Promise.all(["w", "u", "t", "l", "s", "r", "k", "rr", "b"].map((n, i) => open(i + 1, `acct-${n}`)));
 console.log("accounts open");
 
 // An on-chain trait collection, so list/unvault/transfer settle reveal batches themselves.
@@ -146,11 +146,32 @@ const col = await env.viem.getContractAt("QwaddleCollection", colAddr!);
   }
   await col.write.seal(as);
 }
-/** Mints two tokens in two blocks (two reveal batches) and mines one more block; returns the first id. */
-async function freshToken(a: Acct): Promise<bigint> {
-  await col.write.mint([1n, a.id], { account: a.w.account });
-  const id = await col.read.totalMinted();
-  await col.write.mint([1n, a.id], { account: a.w.account });
+// The launch pass (Genesis): an official on-chain trait collection made by the factory admin
+// for the house account, set as the vault's launchPass, so OP_BURN_NFT can burn its tokens.
+const admin = wallets[0]!;
+await env.factory.write.createCollection(
+  [{ name: "Genesis", symbol: "GEN", description: "", baseURI: "", maxSupply: 100_000n, price: 0n, maxPerWallet: 100_000n, startTime: 0n, endTime: 0n, royaltyBps: 500, creatorAccountId: 1n }],
+  { account: admin.account },
+);
+const [genAddr] = await env.factory.read.collections([(await env.factory.read.collectionCount()) - 1n, 1n]);
+if (!(await env.factory.read.isOfficial([genAddr!]))) throw new Error("Genesis is not official");
+const gen = await env.viem.getContractAt("QwaddleCollection", genAddr!);
+{
+  const as = { account: admin.account };
+  await gen.write.setPalette(["0x0a0e241c2b5eff9a3c"], as);
+  for (let c = 0; c < 4; c++) {
+    await gen.write.addCategory([`Cat${c}`], as);
+    await gen.write.addTraits([BigInt(c), ["A", "B", "C"], [50, 30, 20], [layer(1), layer(2), layer(3)]], as);
+  }
+  await gen.write.seal(as);
+  await vault.write.setLaunchPass([gen.address], as);
+}
+
+/** Mints two tokens of `c` in two blocks (two reveal batches) and mines one more block; returns the first id. */
+async function freshToken(a: Acct, c = col): Promise<bigint> {
+  await c.write.mint([1n, a.id], { account: a.w.account });
+  const id = await c.read.totalMinted();
+  await c.write.mint([1n, a.id], { account: a.w.account });
   await env.networkHelpers.mine(1);
   return id;
 }
@@ -173,6 +194,16 @@ for (let i = 0; i < SAMPLES; i++) {
   await exec(T, OpType.List, enc.list(col.address, t, 10n ** 15n + BigInt(i)));
   await freshToken(T);
   await exec(T, OpType.TransferNft, enc.transfer(col.address, t, U.id));
+
+  // Burn a listed launch-pass token while two newer reveal batches are pending (the burn's
+  // touch stores them), with the account's unarmed credits at 0 (a fresh storage slot).
+  t = await freshToken(B, gen);
+  await exec(B, OpType.List, enc.list(gen.address, t, 10n ** 15n + BigInt(i)));
+  await freshToken(B, gen);
+  await exec(B, OpType.BurnNft, enc.burn(gen.address, t));
+  // Arm: disarm everything, then arm all credits; each writes a zero slot to non-zero.
+  await exec(B, OpType.ArmLaunch, enc.uint(0n));
+  await exec(B, OpType.ArmLaunch, enc.uint(BigInt(i + 1)));
   if (i % 50 === 49) console.log(`${i + 1} / ${SAMPLES} (simple ops)`);
 }
 
