@@ -21,9 +21,10 @@ export function Badge({ tone = "neutral", icon, children, title }: { tone?: Badg
 export function OfficialBadge({ compact, size }: { compact?: boolean; size?: "sm" | "md" | "lg" }) {
   if (compact) return <Seal kind="official" size={size} />;
   return (
-    <span className="official" aria-label="Official collection">
+    <span className="official">
       <Seal kind="official" size="sm" label="" />
       <span aria-hidden>Official</span>
+      <span className="sr-only">Official collection</span>
     </span>
   );
 }
@@ -32,7 +33,7 @@ export function OfficialBadge({ compact, size }: { compact?: boolean; size?: "sm
 export function RankChip({ rank, top }: { rank: number; top?: boolean }) {
   const isTop = top ?? rank <= 10;
   return (
-    <span className={`rank ${isTop ? "top" : ""}`} aria-label={`Rarity rank ${rank}`}>
+    <span className={`rank ${isTop ? "top" : ""}`}>
       Rank {rank}
     </span>
   );

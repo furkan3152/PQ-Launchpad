@@ -9,17 +9,24 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { useApp, type Session } from "../state";
 import { explain, onTx } from "../lib/chain";
 import {
+  applyKeyFileRecords,
   decryptSecret,
   downloadKeyFile,
   encryptSecret,
   formatRecoveryCode,
+  downloadRawEntry,
   keyFileHistory,
+  keyFileHistoryEntries,
+  leavesLeft,
+  LEAF_WARN_USED,
   loadKeyFile,
   newSecret,
-  nextSafeLeaf,
   parseKeyFile,
   restoreKeyFile,
   saveKeyFile,
+  settleUnfinished,
+  unsettledUnfinished,
+  unusableCurrentKeyFile,
   type KeyFile,
 } from "../lib/keystore";
 import { KeyPurpose, loadKey } from "../lib/pq";
@@ -27,10 +34,14 @@ import { vaultAbi } from "../abi.generated";
 import { toHex as hexOf } from "viem";
 import {
   LEAVES,
+  StaleKeyError,
+  acceptCosignerIfPending,
+  accountMissing,
   accountOpenedWithKey,
   accountsOfWallet,
   openAccount,
   pendingCosignerOf,
+  pendingTxCount,
   readAccount,
   unlockMainKey,
   type OnchainAccount,
@@ -52,21 +63,32 @@ import {
   useLoad,
 } from "./ui";
 
-/** Signatures left below this share of the tree turn the meter orange (spec: 10%). */
-export const LOW_SHARE = 0.1;
+/** Share of the tree used from which the meter turns orange and a rotation is suggested (900 of 1,024). */
+export const LOW_SHARE = 1 - LEAF_WARN_USED / LEAVES;
+
+/**
+ * On-chain account for the unlocked session; reloads after every transaction. `stale` is
+ * true while the latest reload failed and `acct` still holds an older read.
+ */
+export function useOnchainAccountState(): { acct: OnchainAccount | null; stale: boolean; error: string | null; retry: () => void; failures: number } {
+  const { chain, session, version } = useApp();
+  const { data, stale, error, retry, failures } = useLoad(
+    () => (chain && session ? readAccount(chain, session.accountId) : null),
+    [chain, session?.accountId, version],
+  );
+  return { acct: data ?? null, stale, error, retry, failures };
+}
 
 /** On-chain account for the unlocked session; reloads after every transaction. */
 export function useOnchainAccount(): OnchainAccount | null {
-  const { chain, session, version } = useApp();
-  const { data } = useLoad(() => (chain && session ? readAccount(chain, session.accountId) : null), [chain, session?.accountId, version]);
-  return data ?? null;
+  return useOnchainAccountState().acct;
 }
 
 /** One-time signatures used / left for the session key, taking the local watermark into account. */
 export function keyUsage(s: Session, acct: OnchainAccount) {
-  const used = Math.min(LEAVES, nextSafeLeaf(s.key.keyId, acct.nextLeaf));
-  const left = LEAVES - used;
-  return { used, left, low: left < LEAVES * LOW_SHARE };
+  const left = leavesLeft(s.key.keyId, acct.nextLeaf);
+  const used = LEAVES - left;
+  return { used, left, low: used >= LEAF_WARN_USED };
 }
 
 /** Blocks in the signature meter; each one stands for LEAVES / METER_BLOCKS signatures. */
@@ -121,6 +143,7 @@ export function VaultOnboarding({ recover }: { recover?: ReactNode }) {
   const [file, setFile] = useState<KeyFile | null>(() => loadKeyFile(c.chainId, c.deployment.vault));
   const [importError, setImportError] = useState<string | null>(null);
   const [showRecover, setShowRecover] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   async function importFile(ev: React.ChangeEvent<HTMLInputElement>) {
@@ -128,9 +151,15 @@ export function VaultOnboarding({ recover }: { recover?: ReactNode }) {
     ev.target.value = "";
     if (!text) return;
     try {
+      // Checks only: nothing in this browser changes until the file is accepted below.
       const f = parseKeyFile(text);
-      if (f.chainId !== c.chainId || f.vault !== c.deployment.vault.toLowerCase()) {
-        throw new Error("This key file belongs to another network or vault");
+      if (f.chainId !== c.chainId || f.vault.toLowerCase() !== c.deployment.vault.toLowerCase()) {
+        throw new Error("This key file belongs to another network or vault.");
+      }
+      if (f.accountId) {
+        // A file for an account that does not exist would replace the current file for nothing.
+        const a = await readAccount(c, BigInt(f.accountId)).catch(() => null);
+        if (a && accountMissing(a)) throw new Error(`PQ #${f.accountId} does not exist on this vault, so this key file cannot unlock anything.`);
       }
       saveKeyFile(f);
       setFile(f);
@@ -158,43 +187,72 @@ export function VaultOnboarding({ recover }: { recover?: ReactNode }) {
   return (
     <div className="vo">
       {file?.accountId ? (
-        <UnlockCard key={file.ct} file={file} importButton={importButton("Import other key file")} importNote={importNote} />
+        <UnlockCard
+          key={file.ct}
+          file={file}
+          importButton={importButton("Import other key file")}
+          importNote={importNote}
+          onStale={() => setShowHistory(true)}
+        />
       ) : (
         <CreateAccount importButton={importButton("Import key file")} importNote={importNote} onAdopt={setFile} />
       )}
-      <KeyFileHistory onRestore={setFile} />
+      <KeyFileHistory
+        onRestore={(f) => {
+          setShowHistory(false);
+          setFile(f);
+        }}
+        forceOpen={showHistory}
+      />
       {recover && (
         <div className="vo-recover">
-          {showRecover ? (
-            recover
-          ) : (
-            <button type="button" className="vo-recover-link" onClick={() => setShowRecover(true)}>
-              <Icon name="key" size="sm" />
-              Lost your wallet or key? Recover an account
-              <Icon name="down" size="sm" />
-            </button>
-          )}
+          <button
+            type="button"
+            className="vo-recover-link"
+            aria-expanded={showRecover}
+            aria-controls="vo-recover-panel"
+            onClick={() => setShowRecover((v) => !v)}
+          >
+            <Icon name="key" size="sm" />
+            Lost your wallet or key? Recover an account
+            <Icon name={showRecover ? "up" : "down"} size="sm" />
+          </button>
+          {showRecover && <div id="vo-recover-panel">{recover}</div>}
         </div>
       )}
     </div>
   );
 }
 
-function UnlockCard({ file, importButton, importNote }: { file: KeyFile; importButton: ReactNode; importNote: ReactNode }) {
-  const { chain, setSession, run, busy } = useApp();
+function UnlockCard({
+  file,
+  importButton,
+  importNote,
+  onStale,
+}: {
+  file: KeyFile;
+  importButton: ReactNode;
+  importNote: ReactNode;
+  /** The key file no longer controls its account: point the user to earlier files. */
+  onStale?: () => void;
+}) {
+  const { chain, setSession, run, busy, version } = useApp();
   const c = chain!;
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [step, setStep] = useState<string | null>(null);
-  const id = BigInt(file.accountId!);
+  // loadKeyFile and parseKeyFile only pass decimal account numbers, so this cannot throw.
+  const id = /^\d+$/.test(file.accountId ?? "") ? BigInt(file.accountId!) : 0n;
   const { data: acct } = useLoad(() => readAccount(c, id).catch(() => null), [c, file.accountId]);
-  const { data: proposed } = useLoad(() => pendingCosignerOf(c, id).catch(() => null), [c, file.accountId]);
-  // The wallet was proposed as cosigner (e.g. the treasury hand-off): unlocking accepts it.
+  const { data: proposed } = useLoad(() => pendingCosignerOf(c, id).catch(() => null), [c, file.accountId, version]);
+  const missing = !!acct && accountMissing(acct);
+  // This wallet was proposed as the new cosigner (SetCosigner): it takes over only once it accepts.
   const incoming = !!proposed && proposed.toLowerCase() === c.account.toLowerCase();
-  const wrongWallet = acct && !incoming && acct.cosigner.toLowerCase() !== c.account.toLowerCase() ? acct.cosigner : null;
+  const wrongWallet = acct && !missing && !incoming && acct.cosigner.toLowerCase() !== c.account.toLowerCase() ? acct.cosigner : null;
+  const hasHistory = keyFileHistory(c.chainId, c.deployment.vault).length > 0;
 
   async function unlock() {
-    if (!password || busy) return;
+    if (!password || busy || missing) return;
     setError(null);
     await run("Unlock", async (s) => {
       const report = (t: string) => {
@@ -207,15 +265,28 @@ function UnlockCard({ file, importButton, importNote }: { file: KeyFile; importB
         const master = await decryptSecret(file, password);
         report("Building LMS tree…");
         const key = await unlockMainKey(c, master, BigInt(file.accountId));
+        // Leaf records the file carries count only now, and only for this key.
+        applyKeyFileRecords(file, key.keyId);
         setSession({ file, master, key, accountId: BigInt(file.accountId) });
       } catch (e) {
-        setError(/decrypt|operation/i.test(String(e)) ? "Wrong password for this key file." : explain(e));
+        if (e instanceof StaleKeyError) {
+          setError(hasHistory ? `${e.message} Earlier key files from this browser are listed below.` : e.message);
+          if (hasHistory) onStale?.();
+        } else {
+          setError(/decrypt|operation/i.test(String(e)) ? "Wrong password for this key file." : explain(e));
+        }
         throw e;
       } finally {
         setStep(null);
       }
-    });
+      // The error shows inline under the password field; a toast Retry would reuse the same password.
+    }, { quietError: true });
   }
+
+  const accept = () =>
+    void run("Accept cosigner role", async (s) => {
+      if (!(await acceptCosignerIfPending(c, id, s))) throw new Error("This wallet is no longer the proposed cosigner.");
+    });
 
   const working = step !== null;
   return (
@@ -232,9 +303,20 @@ function UnlockCard({ file, importButton, importNote }: { file: KeyFile; importB
         PQ #{file.accountId} · key file stored in this browser (encrypted). Your password decrypts it here; it never leaves
         this device.
       </p>
+      {missing && (
+        <Callout tone="danger" icon="alert">
+          PQ #{file.accountId} does not exist on this vault. Check that this key file is for this network, or import another one.
+        </Callout>
+      )}
       {incoming && (
         <Callout tone="gold" icon="key">
-          This wallet was proposed as the cosigner of PQ #{file.accountId}. Unlocking asks your wallet to accept it first (one transaction).
+          <p>
+            This wallet was proposed as the new cosigner of PQ #{file.accountId}. Accept the role (one wallet transaction) to take over
+            signing. Until then the current cosigner stays in charge. Unlocking does not send anything.
+          </p>
+          <Button size="sm" variant="secondary" icon="check" loading={!!busy?.startsWith("Accept cosigner role")} disabled={!!busy} onClick={accept}>
+            Accept cosigner role
+          </Button>
         </Callout>
       )}
       {wrongWallet && (
@@ -269,7 +351,16 @@ function UnlockCard({ file, importButton, importNote }: { file: KeyFile; importB
             />
           )}
         </Field>
-        <Button type="submit" variant="primary" size="lg" block icon="unlock" loading={working} disabled={!password || (!!busy && !working)}>
+        <Button
+          type="submit"
+          variant="primary"
+          size="lg"
+          block
+          icon="unlock"
+          loading={working}
+          disabled={!password || missing || (!!busy && !working)}
+          disabledReason={missing ? "This account does not exist on this vault" : undefined}
+        >
           Unlock
         </Button>
         <p className="vo-step" aria-live="polite">
@@ -295,11 +386,73 @@ function createStepIndex(s: string): number {
   return -1;
 }
 
+/** Whether a main key backs an account, and which one (opened by any wallet). */
+async function accountOfKey(c: Chain, master: Uint8Array) {
+  const probe = await loadKey("probe", master, KeyPurpose.Main, c.chainId, c.deployment.vault, 0);
+  const used = await c.publicClient.readContract({ address: c.deployment.vault, abi: vaultAbi, functionName: "isKeyUsed", args: [hexOf(probe.pub)] });
+  return { used, id: used ? await accountOpenedWithKey(c, probe.pub, true) : null };
+}
+
+/** How long a check waits for the wallet's pending transactions to be mined. */
+const PENDING_WAIT_MS = 3 * 60_000;
+
 /**
- * A key file left without an account id by an earlier setup in this browser may belong to
- * an account that did open (the transaction landed but the page never saw it). Checks the
- * current and earlier unfinished files that `password` decrypts against the chain.
+ * Waits until the connected wallet has no transaction sent but not mined (an open that is
+ * still on its way would otherwise be missed). Throws if one is still pending after the wait.
  */
+async function waitForPendingTxs(c: Chain, report: (s: string) => void) {
+  const until = Date.now() + PENDING_WAIT_MS;
+  for (;;) {
+    const n = await pendingTxCount(c);
+    if (n === 0) return;
+    if (Date.now() > until) {
+      throw new Error(
+        `${n} transaction${n === 1 ? " is" : "s are"} from this wallet still pending. Wait until ${n === 1 ? "it confirms" : "they confirm"} (or cancel ${n === 1 ? "it" : "them"} in the wallet), then check again. No new recovery code was made.`,
+      );
+    }
+    report(`Waiting for ${n} pending transaction${n === 1 ? "" : "s"} from this wallet to confirm…`);
+    await new Promise((r) => setTimeout(r, 4000));
+  }
+}
+
+type UnfinishedCheck =
+  | { kind: "found"; file: KeyFile; master: Uint8Array; accountId: bigint }
+  | { kind: "checked"; locked: number };
+
+/**
+ * Checks unfinished setups (key files without an account number) that `password`
+ * decrypts: whether their key opened an account (from any wallet), after waiting for this
+ * wallet's pending transactions. A file with no account and nothing pending is settled.
+ * Files the password does not decrypt stay unsettled (`locked`).
+ */
+async function checkUnfinished(c: Chain, files: KeyFile[], password: string, report: (s: string) => void): Promise<UnfinishedCheck> {
+  let locked = 0;
+  let waited = false;
+  for (const f of files) {
+    let master: Uint8Array;
+    try {
+      master = await decryptSecret(f, password);
+    } catch {
+      locked++;
+      continue; // another password: it stays unsettled and in storage
+    }
+    report("Checking whether the earlier setup opened an account…");
+    let r = await accountOfKey(c, master);
+    if (!r.used && !waited) {
+      // The open may still be on its way: wait for this wallet's pending transactions once.
+      await waitForPendingTxs(c, report);
+      waited = true;
+      r = await accountOfKey(c, master);
+    }
+    if (r.id !== null) return { kind: "found", file: { ...f, accountId: r.id.toString() }, master, accountId: r.id };
+    master.fill(0);
+    if (r.used) throw new Error("The earlier setup's key backs an account, but it could not be found. Nothing was changed; try again later.");
+    settleUnfinished(c.chainId, c.deployment.vault, f.ct);
+  }
+  return { kind: "checked", locked };
+}
+
+/** Fallback inside create(): an unfinished file this password decrypts that did open an account. */
 async function findUnfinishedAccount(c: Chain, password: string, report: (s: string) => void) {
   const all = [loadKeyFile(c.chainId, c.deployment.vault), ...keyFileHistory(c.chainId, c.deployment.vault)];
   const candidates = all.filter((f): f is KeyFile => !!f && !f.accountId).slice(0, 5);
@@ -308,22 +461,25 @@ async function findUnfinishedAccount(c: Chain, password: string, report: (s: str
     try {
       master = await decryptSecret(f, password);
     } catch {
-      continue; // another password: cannot check it here, it stays in the history
+      continue;
     }
     report("Checking whether an earlier setup opened an account…");
-    const probe = await loadKey("probe", master, KeyPurpose.Main, c.chainId, c.deployment.vault, 0);
-    const used = await c.publicClient.readContract({ address: c.deployment.vault, abi: vaultAbi, functionName: "isKeyUsed", args: [hexOf(probe.pub)] });
-    const id = used ? await accountOpenedWithKey(c, probe.pub) : null;
-    if (id !== null) return { file: { ...f, accountId: id.toString() }, master, accountId: id };
+    const { id } = await accountOfKey(c, master);
+    if (id !== null) return { kind: "found" as const, file: { ...f, accountId: id.toString() }, master, accountId: id };
     master.fill(0);
   }
   return null;
 }
 
 function CreateAccount({ importButton, importNote, onAdopt }: { importButton: ReactNode; importNote: ReactNode; onAdopt: (f: KeyFile) => void }) {
-  const { chain, setSession, run, busy } = useApp();
+  const { chain, setSession, run, busy, notify } = useApp();
   const c = chain!;
-  const unfinished = loadKeyFile(c.chainId, c.deployment.vault);
+  // Unfinished setups block a new recovery code until each is checked or discarded.
+  const [undecided, setUndecided] = useState(() => unsettledUnfinished(c.chainId, c.deployment.vault));
+  const refreshUndecided = () => setUndecided(unsettledUnfinished(c.chainId, c.deployment.vault));
+  const [earlierPw, setEarlierPw] = useState("");
+  const [earlierErr, setEarlierErr] = useState<string | null>(null);
+  const [discardOk, setDiscardOk] = useState(false);
   // One master per recovery code: a retry after a failed or unconfirmed open reuses it, so
   // an account that did open is found again instead of being orphaned by a new key.
   const attempt = useRef<{ recovery: Uint8Array; master: Uint8Array; password: string; file: KeyFile } | null>(null);
@@ -334,7 +490,79 @@ function CreateAccount({ importButton, importNote, onAdopt }: { importButton: Re
   const [savedCode, setSavedCode] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { data: existing } = useLoad(() => accountsOfWallet(c).catch(() => [] as bigint[]), [c]);
+  // A failed read is not "no accounts": keep the error so the page can say it could not check.
+  const { data: existing, error: existingErr, retry: retryExisting } = useLoad(() => accountsOfWallet(c), [c]);
+  const [newAnyway, setNewAnyway] = useState(false);
+  const existingUnknown = existing === undefined;
+  const [checkingEarlier, setCheckingEarlier] = useState(false);
+
+  /**
+   * Takes over an account an earlier, unfinished setup in this browser opened: saves and
+   * downloads its key file and says plainly which recovery code is the valid one.
+   */
+  async function adopt(found: { file: KeyFile; master: Uint8Array; accountId: bigint }, report: (s: string) => void) {
+    restoreKeyFile(found.file);
+    downloadKeyFile(found.file);
+    const key = await unlockMainKey(c, found.master, found.accountId, report);
+    recRef.current?.fill(0);
+    setRecovery(null);
+    onAdopt(found.file);
+    setSession({ file: found.file, master: found.master, key, accountId: found.accountId });
+    notify(
+      "ok",
+      `Your earlier setup opened PQ #${found.accountId}`,
+      "No new recovery code was made. The valid recovery code is the one shown before the page reloaded; a code shown after that does not work for this account. Your key backup file was downloaded: keep it safe.",
+      { sticky: true },
+    );
+  }
+
+  /**
+   * Checks the unfinished setups with `pw`: adopts an account one of them opened, settles
+   * those that opened nothing. Nothing new is made here.
+   */
+  async function checkEarlier(pw: string) {
+    if (busy || !pw) return;
+    setEarlierErr(null);
+    setCheckingEarlier(true);
+    await run("Check earlier setup", async (step) => {
+      try {
+        const r = await checkUnfinished(c, undecided, pw, step);
+        if (r.kind === "found") {
+          await adopt(r, step);
+          return;
+        }
+        refreshUndecided();
+        if (r.locked > 0) {
+          setEarlierErr(
+            `This password does not unlock ${r.locked === 1 ? "the earlier setup" : `${r.locked} earlier setups`}. Enter the password you used for it, or discard it below.`,
+          );
+        } else {
+          notify("ok", "Earlier setup checked", "It did not open an account and nothing is pending. Its key file stays under Earlier key files.");
+        }
+      } catch (e) {
+        setEarlierErr(explain(e));
+        throw e;
+      }
+    });
+    setCheckingEarlier(false);
+  }
+
+  /** The user chose to leave the earlier setups behind. Their key files stay stored. */
+  function discardEarlier() {
+    for (const f of undecided) settleUnfinished(c.chainId, c.deployment.vault, f.ct);
+    setDiscardOk(false);
+    setEarlierErr(null);
+    refreshUndecided();
+  }
+
+  /** Stage 0: a new recovery code only once no unfinished setup is left undecided. */
+  function next() {
+    if (!ready || busy) return;
+    refreshUndecided();
+    if (unsettledUnfinished(c.chainId, c.deployment.vault).length > 0) return;
+    setSavedCode(false);
+    setRecovery(newSecret());
+  }
 
   // Zero the recovery code if the user leaves the page before opening the account.
   // Not while the account is being opened: the flow still needs it and keeps running.
@@ -364,7 +592,7 @@ function CreateAccount({ importButton, importNote, onAdopt }: { importButton: Re
     setProgress(0);
     creating.current = true;
     const off = onTx((e) => e.phase === "submitted" && setProgress(4));
-    const ok = await run("Create PQ account", async (step) => {
+    const ok = await run("Create vault", async (step) => {
       const report = (s: string) => {
         const i = createStepIndex(s);
         if (i >= 0) setProgress((p) => Math.max(p ?? 0, i));
@@ -374,14 +602,10 @@ function CreateAccount({ importButton, importNote, onAdopt }: { importButton: Re
         let a = attempt.current;
         if (!a || a.recovery !== recovery) {
           // Before making a new key, look for an account an earlier unfinished setup opened.
+          // (Normally done before the code was shown; this covers a key file saved since.)
           const found = await findUnfinishedAccount(c, password, report);
           if (found) {
-            restoreKeyFile(found.file);
-            const key = await unlockMainKey(c, found.master, found.accountId, report);
-            recovery!.fill(0);
-            setRecovery(null);
-            onAdopt(found.file);
-            setSession({ file: found.file, master: found.master, key, accountId: found.accountId });
+            await adopt(found, report);
             return;
           }
           const master = newSecret();
@@ -434,7 +658,7 @@ function CreateAccount({ importButton, importNote, onAdopt }: { importButton: Re
         <div className="vo-head">
           <Kicker tone="aurora">Set up your vault</Kicker>
           <h1 className="h-lg" id="vo-create-h">
-            Create your PQ account
+            Create your vault
           </h1>
           <p className="muted">
             Qwaddle gives you a post-quantum key (LMS, NIST SP 800-208) that lives only in this browser, encrypted with your password.
@@ -443,7 +667,7 @@ function CreateAccount({ importButton, importNote, onAdopt }: { importButton: Re
         </div>
 
         <ol className="vo-steps" aria-label="Setup steps">
-          {["Set a password", "Save recovery code", "Open the account"].map((label, i) => {
+          {["Set a password", "Save recovery code", "Open the vault"].map((label, i) => {
             const state = i < stage ? "done" : i === stage ? "now" : "";
             return (
               <li key={label} className={`px-frame ${state}`} aria-current={state === "now" ? "step" : undefined}>
@@ -456,16 +680,68 @@ function CreateAccount({ importButton, importNote, onAdopt }: { importButton: Re
           })}
         </ol>
 
-        {unfinished && !unfinished.accountId && stage === 0 && (
-          <Callout tone="ice" icon="info">
-            An earlier setup in this browser did not finish. If you use the same password, Qwaddle first checks whether that account
-            opened and unlocks it instead of making a new key. Its key file is also kept under Earlier key files below.
+        {undecided.length > 0 && stage === 0 && (
+          <Callout tone="gold" icon="alert">
+            <p>
+              <b>An earlier setup in this browser did not finish.</b> Its account may have opened (or its transaction may still be on
+              its way), and its recovery code would then be the valid one. Check it with the password you used for it before a new
+              recovery code is made. If you used another wallet for it, connect that wallet first.
+            </p>
+            <form
+              className="row"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void checkEarlier(earlierPw || password);
+              }}
+            >
+              <Field label="Password of the earlier setup" error={earlierErr ?? undefined}>
+                {(id, d) => (
+                  <Input
+                    id={id}
+                    aria-describedby={d}
+                    type="password"
+                    icon="lock"
+                    autoComplete="current-password"
+                    value={earlierPw}
+                    invalid={!!earlierErr}
+                    onChange={(e) => {
+                      setEarlierPw(e.target.value);
+                      setEarlierErr(null);
+                    }}
+                  />
+                )}
+              </Field>
+              <Button type="submit" size="sm" variant="secondary" icon="search" loading={checkingEarlier} disabled={!!busy || !(earlierPw || password)}>
+                Check earlier setup
+              </Button>
+            </form>
+            <Checkbox checked={discardOk} onChange={setDiscardOk}>
+              Discard the earlier setup. I understand that if it opened an account, this new setup will not control it, and only the
+              earlier recovery code or key file can. (The earlier key file stays under Earlier key files.)
+            </Checkbox>
+            <Button size="sm" variant="danger-ghost" icon="x" disabled={!discardOk || !!busy} onClick={discardEarlier}>
+              Discard the earlier setup
+            </Button>
           </Callout>
         )}
         {existing && existing.length > 0 && stage === 0 && (
           <Callout tone="feet" icon="vault">
             This wallet already controls PQ {existing.map((id) => `#${id}`).join(", ")}. If that is yours, import its key file
-            to unlock it, or recover it with the recovery code. Opening a new account starts an empty vault.
+            to unlock it, or recover it with the recovery code. Opening a new vault starts an empty one.
+          </Callout>
+        )}
+        {existingUnknown && existingErr && stage === 0 && (
+          <Callout tone="feet" icon="alert">
+            <p>
+              Could not check whether this wallet already controls a vault ({existingErr}). If you opened one before, import its key
+              file or recover it instead of creating a new one.
+            </p>
+            <Button size="sm" variant="secondary" icon="refresh" onClick={retryExisting}>
+              Check again
+            </Button>
+            <Checkbox checked={newAnyway} onChange={setNewAnyway}>
+              I understand this opens a new, empty vault
+            </Checkbox>
           </Callout>
         )}
 
@@ -475,9 +751,8 @@ function CreateAccount({ importButton, importNote, onAdopt }: { importButton: Re
             className="vo-body"
             onSubmit={(e) => {
               e.preventDefault();
-              if (!ready) return;
-              setSavedCode(false);
-              setRecovery(newSecret());
+              if (!ready || (existingUnknown && !newAnyway) || undecided.length > 0) return;
+              next();
             }}
           >
             <div className="vo-fields">
@@ -516,7 +791,22 @@ function CreateAccount({ importButton, importNote, onAdopt }: { importButton: Re
               </Field>
             </div>
             <div className="vo-actions">
-              <Button type="submit" variant="primary" size="lg" iconRight="right" disabled={!ready}>
+              <Button
+                type="submit"
+                variant="primary"
+                size="lg"
+                iconRight="right"
+                disabled={!ready || !!busy || (existingUnknown && !newAnyway) || undecided.length > 0}
+                disabledReason={
+                  ready && undecided.length > 0
+                    ? "Check or discard the earlier setup above first"
+                    : ready && existingUnknown && !newAnyway
+                    ? existingErr
+                      ? "Could not check this wallet's vaults. Check again, or tick the box above."
+                      : "Checking whether this wallet already has a vault…"
+                    : undefined
+                }
+              >
                 Next: recovery code
               </Button>
               {importButton}
@@ -676,7 +966,8 @@ export function AccountCard() {
           />
           {usage.low && (
             <p className="hint warn">
-              Running low. <a className="link" href="#/me/security">Rotate key</a>
+              {fmtInt(usage.used)} of {fmtInt(LEAVES)} one-time signatures used. Consider a key rotation soon: it takes one signature and
+              gives the account a fresh set of 1,024. <a className="link" href="#/me/security">Rotate key</a>
             </p>
           )}
         </>
@@ -704,12 +995,23 @@ export function KeyId({ id }: { id: string }) {
   return <CopyAddress address={`0x${id}`} chars={6} label="Copy key ID" />;
 }
 
-/** Earlier key files kept in this browser (see saveKeyFile), with restore and download. */
-export function KeyFileHistory({ onRestore }: { onRestore?: (f: KeyFile) => void }) {
+/**
+ * Earlier key files kept in this browser (see saveKeyFile), with restore and download.
+ * Entries the app cannot use (damaged or edited metadata) are listed too, download only:
+ * they may still hold the only copy of a secret.
+ */
+export function KeyFileHistory({ onRestore, forceOpen }: { onRestore?: (f: KeyFile) => void; forceOpen?: boolean }) {
   const { chain } = useApp();
   const c = chain!;
-  const [hist, setHist] = useState(() => keyFileHistory(c.chainId, c.deployment.vault));
+  const load = () => {
+    const cur = unusableCurrentKeyFile(c.chainId, c.deployment.vault);
+    return [...(cur ? [{ ...cur, current: true }] : []), ...keyFileHistoryEntries(c.chainId, c.deployment.vault).map((e) => ({ ...e, current: false }))];
+  };
+  const [hist, setHist] = useState(load);
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (forceOpen) setOpen(true);
+  }, [forceOpen]);
   if (!hist.length) return null;
   const when = (t: number) => new Date(t).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" });
   return (
@@ -724,32 +1026,50 @@ export function KeyFileHistory({ onRestore }: { onRestore?: (f: KeyFile) => void
           <>
             <p className="small muted">
               When a new key file is saved here (a new account or a recovery), the one it replaces is kept in this list. Restore a file to
-              unlock it again; the file it replaces moves into this list, so nothing is lost.
+              unlock it again; the file it replaces moves into this list, so nothing is lost. Entries marked unreadable metadata cannot be
+              used here, but they are kept: download them and keep them safe.
             </p>
             <ul className="vo-hist-list">
-              {hist.map((f) => (
-                <li key={f.ct} className="row">
-                  <span className="grow">
-                    <b>{f.accountId ? `PQ #${f.accountId}` : "No account (unfinished setup)"}</b>
-                    <span className="small muted"> · saved {when(f.createdAt)}</span>
-                  </span>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    icon="refresh"
-                    onClick={() => {
-                      restoreKeyFile(f);
-                      setHist(keyFileHistory(c.chainId, c.deployment.vault));
-                      onRestore?.(f);
-                    }}
-                  >
-                    Restore
-                  </Button>
-                  <Button size="sm" variant="ghost" icon="download" onClick={() => downloadKeyFile(f)}>
-                    Download
-                  </Button>
-                </li>
-              ))}
+              {hist.map((e, i) =>
+                e.file ? (
+                  <li key={`${i}:${e.file.ct}`} className="row">
+                    <span className="grow">
+                      <b>{e.file.accountId ? `PQ #${e.file.accountId}` : "No account (unfinished setup)"}</b>
+                      <span className="small muted"> · saved {when(e.file.createdAt)}</span>
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon="refresh"
+                      onClick={() => {
+                        restoreKeyFile(e.file!);
+                        setHist(load());
+                        onRestore?.(e.file!);
+                      }}
+                    >
+                      Restore
+                    </Button>
+                    <Button size="sm" variant="ghost" icon="download" onClick={() => downloadKeyFile(e.file!)}>
+                      Download
+                    </Button>
+                  </li>
+                ) : (
+                  <li key={`${i}:raw`} className="row">
+                    <span className="grow">
+                      <b>{e.current ? "Current key file: unreadable metadata" : "Unreadable metadata"}</b>
+                      <span className="small muted"> · {e.problem ?? "Not a Qwaddle key file."} Kept as stored.</span>
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      icon="download"
+                      onClick={() => downloadRawEntry(e.raw, `qwaddle-key-${c.chainId}-unreadable-${i + 1}.json`)}
+                    >
+                      Download
+                    </Button>
+                  </li>
+                ),
+              )}
             </ul>
           </>
         )}

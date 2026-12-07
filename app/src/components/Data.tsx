@@ -8,7 +8,8 @@ import { useTicker } from "./motion";
 export function Ticker({ value, format = (n) => Math.round(n).toLocaleString("en-US") }: { value: number; format?: (n: number) => string }) {
   const shown = useTicker(value);
   return (
-    <span className="num" aria-label={format(value)}>
+    <span className="num">
+      <span className="sr-only">{format(value)}</span>
       <span aria-hidden>{format(shown)}</span>
     </span>
   );
@@ -120,7 +121,12 @@ export function Tabs<T extends string>({
         {items.map((it) => (
           <a key={it.id} className="tab" href={`#${it.href}`} aria-current={it.id === value ? "page" : undefined}>
             {it.label}
-            {it.count !== undefined && <span className="c">{it.count}</span>}
+            {it.count !== undefined && (
+              <>
+                <span className="sr-only">, </span>
+                <span className="c">{it.count}</span>
+              </>
+            )}
           </a>
         ))}
       </nav>
@@ -153,7 +159,12 @@ export function Tabs<T extends string>({
           onClick={() => onChange?.(it.id)}
         >
           {it.label}
-          {it.count !== undefined && <span className="c">{it.count}</span>}
+          {it.count !== undefined && (
+            <>
+              <span className="sr-only">, </span>
+              <span className="c">{it.count}</span>
+            </>
+          )}
         </button>
       ))}
     </div>
@@ -262,7 +273,6 @@ export function CopyAddress({ address, chars = 4, label, full }: { address: stri
       type="button"
       className={`copy-addr ${copied ? "copied" : ""}`}
       title={address}
-      aria-label={`${label ?? "Copy address"} ${address}`}
       onClick={() => {
         void navigator.clipboard?.writeText(address).then(() => {
           setCopied(true);
@@ -270,7 +280,9 @@ export function CopyAddress({ address, chars = 4, label, full }: { address: stri
         });
       }}
     >
+      {/* The name starts with the visible text (voice control), then says what the button does. */}
       <span>{text}</span>
+      <span className="sr-only">{`, ${label ?? "Copy address"} ${address}`}</span>
       <Icon name={copied ? "check" : "copy"} />
       <span className="sr-only" aria-live="polite">
         {copied ? "Copied" : ""}

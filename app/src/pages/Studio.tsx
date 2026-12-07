@@ -12,6 +12,7 @@ import { useApp, useGate } from "../state";
 import { readLaunchInfo, readLaunchPass, type GateState } from "../lib/gate";
 import { execute } from "../lib/session";
 import { OpType } from "../lib/digest";
+import { MILESTONE_TITLES, launchMilestones, type MilestoneState } from "../lib/milestones";
 import { listCollections, mintState, type Collection } from "../lib/market";
 import {
   LIMITS,
@@ -128,7 +129,6 @@ async function switchWallet() {
   await window.ethereum?.request({ method: "wallet_requestPermissions", params: [{ eth_accounts: {} }] } as never).catch(() => undefined);
 }
 
-type MilestoneState = "done" | "now" | "along" | "next" | "later";
 
 function StudioGate({ gate }: { gate: GateState }) {
   const { chain, connectWallet, busy } = useApp();
@@ -139,24 +139,23 @@ function StudioGate({ gate }: { gate: GateState }) {
   const genesisLive = !!genesis && mintState(genesis) === "live";
   const creators = gate.allowlist.length;
 
-  const steps: { title: string; desc: string; state: MilestoneState }[] = [
-    {
-      title: "Genesis mint",
-      desc: soldOut ? "Minted out" : open ? "Still minting alongside new drops" : "Official collection is minting",
-      state: soldOut || open ? "done" : "now",
-    },
-    {
-      title: "Allowlisted creators",
-      desc: open
-        ? "Allowlisted creators launched before the doors opened"
-        : creators > 0
-          ? `Running alongside: ${fmtInt(creators)} allowlisted ${creators === 1 ? "creator" : "creators"} can launch`
-          : "Allowlisted creators launch next",
-      // only one step is "now": while Genesis mints, the allowlist runs alongside it
-      state: open ? "done" : creators > 0 ? (soldOut ? "now" : "along") : "next",
-    },
-    { title: "Open to everyone", desc: "Any wallet can create a collection", state: open ? "now" : "later" },
+  const genesisState = genesis ? mintState(genesis) : undefined;
+  const states = launchMilestones({
+    genesisDone: soldOut || genesisState === "ended",
+    genesisLive,
+    allowlistCount: creators,
+    launchesOpen: open,
+  });
+  const descs = [
+    soldOut ? "Minted out" : open ? "Still minting alongside new drops" : "Official collection is minting",
+    open
+      ? "Allowlisted creators launched before the doors opened"
+      : creators > 0
+        ? `Running alongside: ${fmtInt(creators)} allowlisted ${creators === 1 ? "creator" : "creators"} can launch`
+        : "Allowlisted creators launch next",
+    "Any wallet can create a collection",
   ];
+  const steps: { title: string; desc: string; state: MilestoneState }[] = MILESTONE_TITLES.map((title, i) => ({ title, desc: descs[i], state: states[i] }));
 
   return (
     <div className="page studio-gated">

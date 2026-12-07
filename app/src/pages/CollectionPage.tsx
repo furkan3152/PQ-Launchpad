@@ -1,19 +1,20 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { formatEther, parseEther, parseEventLogs, type Address } from "viem";
-import { collectionAbi, vaultAbi } from "../abi.generated";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { formatEther, parseEventLogs, type Address } from "viem";
+import { collectionAbi, factoryAbi, vaultAbi } from "../abi.generated";
 import { useApp } from "../state";
-import type { Reader } from "../lib/chain";
+import { explain, type Reader } from "../lib/chain";
+import { hasKeyFile } from "../lib/keystore";
 import {
   activeListings,
   activity,
   chance,
   fmtPct,
   mintState,
+  ownerOfCached,
   pool,
   publicLeft,
   readCollection,
   statsFor,
-  tokenTraits,
   traitSchema,
   type Activity,
   type CategoryDef,
@@ -21,6 +22,10 @@ import {
   type Listing,
 } from "../lib/market";
 import { finishReveal, mint } from "../lib/session";
+import { isNotCollection } from "../lib/gate";
+import { addPendingReveal, clearPendingReveal } from "../lib/pendingReveal";
+import { useDocTitle } from "../lib/title";
+import { parseEthInput, priceRangeCheck } from "../lib/ethText";
 import {
   WalletCapNote,
   AccountRef,
@@ -35,6 +40,7 @@ import {
   Icon,
   IconButton,
   Input,
+  NotCollectionWarning,
   Loading,
   NftCard,
   NftCardSkeleton,
@@ -57,16 +63,21 @@ import {
   TokenImg,
   colLink,
   eth,
+  ethExact,
+  ethN,
   fmtInt,
   mintedPct,
   rarityReady,
   itemLink,
   Link,
+  useAutoRetry,
   useInView,
   useReducedMotion,
+  useRefreshOnVisible,
 } from "../components/ui";
 import { ActivityTable } from "../components/ActivityTable";
 import { BuyModal } from "../components/TradeModals";
+import { useTraitReads } from "../components/traitReads";
 
 const PAGE = 40;
 const lc = (a: string) => a.toLowerCase();
@@ -80,7 +91,8 @@ const lc = (a: string) => a.toLowerCase();
  */
 async function holders(r: Reader, col: Collection, acts: Activity[]): Promise<Map<bigint, string>> {
   const own = new Map<bigint, string>();
-  const outside = new Set<bigint>();
+  /** Tokens whose last vault event is an unvault, with that event as the cache key. */
+  const outside = new Map<bigint, string>();
   for (let i = acts.length - 1; i >= 0; i--) {
     const a = acts[i]!; // oldest to newest
     if (a.kind === "mint") {
@@ -93,11 +105,13 @@ async function holders(r: Reader, col: Collection, acts: Activity[]): Promise<Ma
       outside.delete(a.tokenId);
     } else if (a.kind === "unvault") {
       own.set(a.tokenId, `w:${lc(a.to)}`);
-      outside.add(a.tokenId);
+      outside.set(a.tokenId, `${a.block}:${a.tx}`);
     }
   }
-  await pool([...outside], 6, async (id) => {
-    const owner = await r.publicClient.readContract({ address: col.address, abi: collectionAbi, functionName: "ownerOf", args: [id] });
+  // ownerOf answers are reused for a few minutes (ownerOfCached), so the minute refresh
+  // does not re-read every withdrawn token.
+  await pool([...outside], 6, async ([id, sig]) => {
+    const owner = await ownerOfCached(r, col.address, id, sig);
     if (lc(owner) === lc(r.deployment.vault)) {
       const acct = await r.publicClient.readContract({ address: r.deployment.vault, abi: vaultAbi, functionName: "ownerAccount", args: [col.address, id] });
       own.set(id, `a:${acct}`);
@@ -105,6 +119,11 @@ async function holders(r: Reader, col: Collection, acts: Activity[]): Promise<Ma
   });
   return own;
 }
+
+/** Changes whenever the collection's vault activity changes (activity is newest first). */
+const actsSig = (acts: Activity[]) => `${acts.length}:${acts[0]?.tx ?? ""}:${acts[0]?.block ?? ""}`;
+/** With no new activity, listings and holders are re-read at most this often. */
+const QUIET_REFRESH_MS = 180_000;
 
 interface PageData {
   col: Collection;
@@ -114,48 +133,106 @@ interface PageData {
   owners: Map<bigint, string> | null;
 }
 
+type CollectionState = { data?: PageData; error?: string; notFound?: boolean; slow?: boolean; failures?: number };
+
+/** Shown under the skeleton once a first load takes longer than this. */
+const SLOW_MS = 8000;
+
 function useCollection(address: Address) {
   const { reader, version } = useApp();
-  const [state, setState] = useState<{ data?: PageData; error?: string }>({});
+  const [state, setState] = useState<CollectionState>({});
+  const [nonce, setNonce] = useState(0);
+  // Other people's listings, sales and mints: re-read when the tab comes back or every minute.
+  const fresh = useRefreshOnVisible();
+  const retry = useCallback(() => setNonce((n) => n + 1), []);
+  /** Listings and holders of the last pass, reused while nothing new happened (see QUIET_REFRESH_MS). */
+  const last = useRef<{ address: string; sig: string; at: number; listings: Listing[]; owners: Map<bigint, string> | null } | null>(null);
+  const lastVersion = useRef(version);
   useEffect(() => {
     if (!reader) return;
     let live = true;
+    // A transaction of this user (version bump) must show at once: no reuse then.
+    const forced = lastVersion.current !== version;
+    lastVersion.current = version;
+    const slow = window.setTimeout(() => live && setState((s) => (s.data ? s : { ...s, slow: true })), SLOW_MS);
     (async () => {
       const col = await readCollection(reader, address);
       const [schema, all] = await Promise.all([traitSchema(reader, col), activity(reader)]);
       const acts = all.filter((a) => lc(a.collection) === lc(address));
-      const listings = await activeListings(reader, acts);
+      const sig = actsSig(acts);
+      const prev = last.current;
+      const quiet = !forced && !!prev && prev.address === lc(address) && prev.sig === sig && Date.now() - prev.at < QUIET_REFRESH_MS;
+      const listings = quiet ? prev.listings : await activeListings(reader, acts);
       if (!live) return;
-      setState({ data: { col, schema, acts, listings, owners: null } });
+      // Keep the holder count already on screen while it is read again.
+      setState((s) => ({
+        failures: s.failures,
+        data: { col, schema, acts, listings, owners: s.data && lc(s.data.col.address) === lc(address) ? s.data.owners : null },
+      }));
+      if (quiet && prev.owners) return;
       // Holder count can need extra reads; fill it in afterwards.
       const owners = await holders(reader, col, acts).catch(() => null);
-      if (live) setState({ data: { col, schema, acts, listings, owners } });
-    })().catch((e) => live && setState((s) => (s.data ? s : { error: e instanceof Error ? e.message : String(e) })));
+      if (!live) return;
+      last.current = { address: lc(address), sig, at: Date.now(), listings, owners };
+      setState((s) => ({ failures: s.failures, data: { col, schema, acts, listings, owners: owners ?? s.data?.owners ?? null } }));
+    })()
+      .catch(async (e) => {
+        if (!live) return;
+        // "Not found" only when the factory itself says so; any other failure is the network.
+        const known = await reader.publicClient
+          .readContract({ address: reader.deployment.factory, abi: factoryAbi, functionName: "isCollection", args: [address] })
+          .catch(() => null);
+        if (!live) return;
+        // Every failed pass bumps `failures`, which arms the next automatic retry.
+        setState((s) => {
+          const failures = (s.failures ?? 0) + 1;
+          if (s.data) return { ...s, failures };
+          return known === false ? { notFound: true, failures } : { error: explain(e), slow: s.slow, failures };
+        });
+      })
+      .finally(() => window.clearTimeout(slow));
     return () => {
       live = false;
+      window.clearTimeout(slow);
     };
-  }, [reader, address, version]);
-  return state;
+  }, [reader, address, version, nonce, fresh]);
+  useAutoRetry(!!state.error && !state.data, !!state.data, retry, state.failures ?? 0);
+  return { ...state, retry };
 }
 
 // ------------------------------------------------------------------ page
 
 export function CollectionPage({ address, tab }: { address: Address; tab: "items" | "activity" }) {
-  const { data, error } = useCollection(address);
-  if (error)
+  const { readerError, retryReader, reader } = useApp();
+  const { data, error, notFound, slow, retry } = useCollection(address);
+  if (notFound || isNotCollection(error)) return <NotCollectionWarning address={address} />;
+  if (!data && ((!reader && readerError) || error))
     return (
       <div className="page">
-        <EmptyState title="Collection not found" action={<ButtonLink to="/" variant="primary">Back to Explore</ButtonLink>}>
-          This address is not a Qwaddle collection, or the network cannot be reached.
+        <EmptyState
+          as="h1"
+          title="Could not reach the network"
+          pose="think"
+          action={
+            <>
+              <Button variant="primary" icon="refresh" onClick={!reader ? retryReader : retry}>
+                Retry
+              </Button>
+              <ButtonLink to="/">Back to Explore</ButtonLink>
+            </>
+          }
+        >
+          {!reader ? readerError : error} We'll keep trying in the background.
         </EmptyState>
       </div>
     );
-  if (!data) return <CollectionSkeleton />;
+  if (!data) return <CollectionSkeleton slow={slow} />;
   return <CollectionView data={data} tab={tab} />;
 }
 
 function CollectionView({ data, tab }: { data: PageData; tab: "items" | "activity" }) {
   const { col, schema, acts, listings, owners } = data;
+  useDocTitle(col.name);
   const state = mintState(col);
   const showMint = state === "live" || state === "soon";
   const stats = statsFor(col.address, acts, listings);
@@ -233,7 +310,7 @@ function ReserveNote({ col }: { col: Collection }) {
   );
 }
 
-const trimEth = (n: number) => (n === 0 ? "0" : n.toLocaleString("en-US", { maximumFractionDigits: 4 }));
+const trimEth = (n: number) => ethN(n);
 
 // ------------------------------------------------------------------ banner + identity
 
@@ -404,11 +481,14 @@ function MintBody({ col, state, onDone }: { col: Collection; state: "live" | "so
       // Store the trait draw right away: if nothing in the collection does it within 256 L2
       // blocks, the items get the fallback traits. The mint stands even if this is declined.
       if (col.onchainTraits) {
+        // Remembered until stored, so a reload mid-flow can still offer the reveal.
+        addPendingReveal({ chainId: chain.chainId, collection: col.address, name: col.name, block: receipt.blockNumber.toString() });
         try {
           revealed = await finishReveal(chain, col.address, step);
         } catch {
           revealed = false;
         }
+        if (revealed) clearPendingReveal(chain.chainId, col.address);
       }
     });
     setPending(false);
@@ -503,7 +583,7 @@ function MintBody({ col, state, onDone }: { col: Collection; state: "live" | "so
             </Button>
           ) : !session ? (
             <ButtonLink to="/me" variant="primary" size="lg" className="grow" icon="key">
-              Unlock vault to mint
+              {hasKeyFile(chain.chainId, chain.deployment.vault) ? "Unlock vault to mint" : "Create a vault to mint"}
             </ButtonLink>
           ) : (
             <Button
@@ -672,49 +752,19 @@ function ActivityPanel({ col, acts }: { col: Collection; acts: Activity[] }) {
 type Sort = "id" | "price-asc" | "price-desc" | "recent" | "rarity";
 type Density = "grid" | "dense" | "list";
 
-function parseEth(s: string): bigint | null {
-  if (!s.trim()) return null;
-  try {
-    return parseEther(s.trim() as `${number}`);
-  } catch {
-    return null;
-  }
-}
-
-/** Reads every token's trait indices (cached for good by the lib), in batches. */
-function useTraits(col: Collection, ids: bigint[]) {
-  const { reader } = useApp();
-  const [traits, setTraits] = useState<Map<bigint, number[]>>(new Map());
-  useEffect(() => {
-    if (!reader || !col.onchainTraits || !ids.length) return;
-    let live = true;
-    const acc = new Map<bigint, number[]>();
-    let done = 0;
-    void pool(ids, 12, async (id) => {
-      try {
-        acc.set(id, await tokenTraits(reader, col.address, id));
-      } catch {
-        /* skip unreadable token */
-      }
-      done++;
-      if (live && (done % 48 === 0 || done === ids.length)) setTraits(new Map(acc));
-    });
-    return () => {
-      live = false;
-    };
-  }, [reader, col.address, col.onchainTraits, ids]);
-  return traits;
-}
+/** A price filter bound: a plain non-negative number ("0,0008" is read as 0.0008); null when empty or invalid. */
+const parseEth = (s: string): bigint | null => parseEthInput(s);
 
 function Items({ data }: { data: PageData }) {
   const { col, schema, acts, listings, owners } = data;
-  const { session, chain } = useApp();
+  const { session, chain, reader } = useApp();
   // Burned items (launch credits) no longer exist: leave them out of the grid.
   const ids = useMemo(() => {
     const burned = new Set(acts.filter((a) => a.kind === "burn").map((a) => a.tokenId));
     return Array.from({ length: Number(col.totalMinted) }, (_, i) => BigInt(i + 1)).filter((id) => !burned.has(id));
   }, [col.totalMinted, acts]);
-  const traits = useTraits(col, ids);
+  const reads = useTraitReads(reader, col.address, col.onchainTraits, ids);
+  const traits = reads.traits;
   const traitsDone = schema.length > 0 && traits.size >= ids.length;
 
   const [filter, setFilter] = useState<Record<number, Set<number>>>({});
@@ -744,14 +794,15 @@ function Items({ data }: { data: PageData }) {
   }, [schema, traits]);
 
   // Rarity: sum of -log(chance) over the creator's trait weights; rank 1 = rarest.
+  // Sorting uses the tokens read so far (unread ones go last); shown ranks wait for all of them.
   const rank = useMemo(() => {
-    if (!traitsDone) return null;
+    if (!schema.length || !traits.size) return null;
     const score = (t: number[]) => t.reduce((s, v, ci) => (schema[ci] ? s - Math.log(Math.max(1e-9, chance(schema[ci]!, v) / 100)) : s), 0);
     const sorted = [...traits.entries()].map(([id, t]) => [id, score(t)] as const).sort((a, b) => b[1] - a[1] || Number(a[0] - b[0]));
     return new Map(sorted.map(([id], i) => [id, i + 1]));
-  }, [traitsDone, traits, schema]);
-  // ranks stay hidden until enough of the supply exists (sorting by rarity still works)
-  const rankShown = rarityReady(data.col.totalMinted, data.col.maxSupply) ? rank : null;
+  }, [traits, schema]);
+  // ranks stay hidden until every token is read and enough of the supply exists (sorting by rarity still works)
+  const rankShown = traitsDone && rarityReady(data.col.totalMinted, data.col.maxSupply) ? rank : null;
 
   const active = Object.entries(filter).filter(([, s]) => s.size) as [string, Set<number>][];
   const priceOn = range.min !== null || range.max !== null;
@@ -807,7 +858,8 @@ function Items({ data }: { data: PageData }) {
     setRange({ min: parseEth(minIn), max: parseEth(maxIn) });
     setLimit(PAGE);
   };
-  const priceErr = (minIn.trim() && parseEth(minIn) === null) || (maxIn.trim() && parseEth(maxIn) === null) ? "Enter a number in ETH." : null;
+  const priceCheck = priceRangeCheck(minIn, maxIn);
+  const priceErr = priceCheck.error;
   const nFilters = active.reduce((n, [, s]) => n + s.size, 0) + (buyNow ? 1 : 0) + (priceOn ? 1 : 0);
 
   // Infinite scroll: grow the page when the sentinel nears the viewport.
@@ -826,16 +878,18 @@ function Items({ data }: { data: PageData }) {
     { value: "price-asc", label: "Price: low to high" },
     { value: "price-desc", label: "Price: high to low" },
     { value: "recent", label: "Recently listed" },
-    ...(schema.length ? [{ value: "rarity" as Sort, label: traitsDone ? "Rarity: rarest to common" : "Rarity (reading traits…)" }] : []),
+    ...(schema.length ? [{ value: "rarity" as Sort, label: traitsDone ? "Rarity: rarest to common" : `Rarity (${fmtInt(traits.size)} of ${fmtInt(ids.length)} read)` }] : []),
   ];
 
   const filters = (
     <FilterPanel
       schema={schema}
       counts={counts}
-      minted={ids.length}
       traitsRead={traits.size}
       traitsTotal={col.onchainTraits ? ids.length : 0}
+      reading={reads.reading}
+      failed={reads.failed}
+      unrevealed={reads.unrevealed}
       filter={filter}
       toggle={toggle}
       buyNow={buyNow}
@@ -849,6 +903,8 @@ function Items({ data }: { data: PageData }) {
       setMaxIn={setMaxIn}
       applyPrice={applyPrice}
       priceErr={priceErr}
+      minBad={priceCheck.minBad}
+      maxBad={priceCheck.maxBad}
     />
   );
 
@@ -929,10 +985,10 @@ function Items({ data }: { data: PageData }) {
                     label="Price"
                     value={
                       range.min !== null && range.max !== null
-                        ? `${eth(range.min)}–${eth(range.max)} ETH`
+                        ? `${ethExact(range.min)}–${ethExact(range.max)} ETH`
                         : range.min !== null
-                          ? `≥ ${eth(range.min)} ETH`
-                          : `≤ ${eth(range.max)} ETH`
+                          ? `≥ ${ethExact(range.min)} ETH`
+                          : `≤ ${ethExact(range.max)} ETH`
                     }
                     onRemove={() => {
                       setRange({ min: null, max: null });
@@ -1121,9 +1177,14 @@ function ItemList({
 function FilterPanel(p: {
   schema: CategoryDef[];
   counts: number[][];
-  minted: number;
   traitsRead: number;
   traitsTotal: number;
+  /** A read pass is running. */
+  reading: boolean;
+  /** Tokens whose read failed and will be retried. */
+  failed: number;
+  /** Every failed token is still revealing. */
+  unrevealed: boolean;
   filter: Record<number, Set<number>>;
   toggle: (ci: number, ti: number) => void;
   buyNow: boolean;
@@ -1134,6 +1195,8 @@ function FilterPanel(p: {
   setMaxIn: (v: string) => void;
   applyPrice: () => void;
   priceErr: string | null;
+  minBad: boolean;
+  maxBad: boolean;
 }) {
   return (
     <div className="cp-filters">
@@ -1163,9 +1226,9 @@ function FilterPanel(p: {
           }}
         >
           <div className="row tight">
-            <Input size="sm" placeholder="Min" aria-label="Minimum price in ETH" inputMode="decimal" value={p.minIn} onChange={(e) => p.setMinIn(e.target.value)} invalid={!!p.priceErr && !!p.minIn.trim()} />
+            <Input size="sm" placeholder="Min" aria-label="Minimum price in ETH" inputMode="decimal" value={p.minIn} onChange={(e) => p.setMinIn(e.target.value)} invalid={p.minBad} />
             <span className="faint">to</span>
-            <Input size="sm" placeholder="Max" aria-label="Maximum price in ETH" inputMode="decimal" value={p.maxIn} onChange={(e) => p.setMaxIn(e.target.value)} invalid={!!p.priceErr && !!p.maxIn.trim()} />
+            <Input size="sm" placeholder="Max" aria-label="Maximum price in ETH" inputMode="decimal" value={p.maxIn} onChange={(e) => p.setMaxIn(e.target.value)} invalid={p.maxBad} />
           </div>
           <div className="row between">
             <span className={`hint ${p.priceErr ? "err" : ""}`} role={p.priceErr ? "alert" : undefined}>
@@ -1182,16 +1245,23 @@ function FilterPanel(p: {
         <div className="fsec traits">
           <div className="fsec-h">
             Traits
-            {p.traitsRead < p.traitsTotal && (
+            {p.traitsRead < p.traitsTotal && p.reading && (
               <span className="hint cp-reading">
                 <Qelvin pose="walk" size={40} />
                 Reading {fmtInt(p.traitsRead)} / {fmtInt(p.traitsTotal)}
               </span>
             )}
           </div>
-          {p.traitsRead < p.traitsTotal && <Progress value={p.traitsRead} max={p.traitsTotal} variant="ice" label="Reading traits" />}
+          {p.traitsRead < p.traitsTotal && p.reading && <Progress value={p.traitsRead} max={p.traitsTotal} variant="ice" label="Reading traits" />}
+          {p.traitsRead < p.traitsTotal && !p.reading && p.failed > 0 && (
+            <p className="hint" role="status">
+              {p.unrevealed
+                ? `${fmtInt(p.failed)} ${p.failed === 1 ? "token is" : "tokens are"} not revealed yet. Counts leave ${p.failed === 1 ? "it" : "them"} out for now; retrying.`
+                : `Could not read ${fmtInt(p.failed)} ${p.failed === 1 ? "token" : "tokens"}. Counts leave ${p.failed === 1 ? "it" : "them"} out for now; retrying.`}
+            </p>
+          )}
           {p.schema.map((cat, ci) => (
-            <TraitCategory key={cat.name + ci} cat={cat} ci={ci} counts={p.counts[ci] ?? []} minted={p.minted} selected={p.filter[ci]} toggle={p.toggle} />
+            <TraitCategory key={cat.name + ci} cat={cat} ci={ci} counts={p.counts[ci] ?? []} sample={p.traitsRead} selected={p.filter[ci]} toggle={p.toggle} />
           ))}
         </div>
       )}
@@ -1203,14 +1273,15 @@ function TraitCategory({
   cat,
   ci,
   counts,
-  minted,
+  sample,
   selected,
   toggle,
 }: {
   cat: CategoryDef;
   ci: number;
   counts: number[];
-  minted: number;
+  /** Tokens whose traits were read: the denominator of each share. */
+  sample: number;
   selected?: Set<number>;
   toggle: (ci: number, ti: number) => void;
 }) {
@@ -1238,7 +1309,7 @@ function TraitCategory({
             <input type="checkbox" checked={!!selected?.has(ti)} onChange={() => toggle(ci, ti)} />
             <span className="n">{t.name}</span>
             <span className="c">{fmtInt(n)}</span>
-            <span className="p">{minted ? fmtPct((n / minted) * 100) : "—"}</span>
+            <span className="p">{sample ? fmtPct((n / sample) * 100) : "—"}</span>
           </label>
         ))}
         {!rows.length && <div className="hint">No match.</div>}
@@ -1249,14 +1320,14 @@ function TraitCategory({
 
 // ------------------------------------------------------------------ skeleton
 
-function CollectionSkeleton() {
+function CollectionSkeleton({ slow }: { slow?: boolean }) {
   return (
     <div className="cp" aria-busy="true" aria-label="Loading collection">
       <div className="cp-banner">
         <Skeleton h="100%" radius={0} />
         <div className="cp-banner-shade" />
         <div className="cp-banner-load">
-          <Loading label="Loading collection" />
+          <Loading label={slow ? "The network is slow, still loading…" : "Loading collection"} />
         </div>
       </div>
       <div className="page">

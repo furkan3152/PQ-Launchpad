@@ -63,8 +63,11 @@ export function EmptyState({
   action,
   pose = "sleep",
   compact,
+  as: Heading = "h3",
 }: {
   title?: ReactNode;
+  /** Heading level of the title: "h1" when the empty state is the whole page. */
+  as?: "h1" | "h3";
   /** One line of help. */
   children?: ReactNode;
   action?: ReactNode;
@@ -74,7 +77,7 @@ export function EmptyState({
   return (
     <div className={`empty ${compact ? "compact" : ""}`}>
       <Qelvin pose={pose === "idle" ? "sleep" : pose} size={compact ? 80 : 120} />
-      {title && <h3>{title}</h3>}
+      {title && <Heading className="empty-t">{title}</Heading>}
       {children && <p>{children}</p>}
       {action && <div className="actions">{action}</div>}
     </div>

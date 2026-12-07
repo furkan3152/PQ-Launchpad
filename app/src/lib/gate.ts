@@ -8,15 +8,19 @@ import {
   BaseError,
   ContractFunctionRevertedError,
   ContractFunctionZeroDataError,
+  getAbiItem,
   isAddress,
   parseEventLogs,
+  toEventSelector,
   zeroAddress,
+  type AbiEvent,
   type Address,
   type Hex,
   type Log,
 } from "viem";
 import { factoryAbi, vaultAbi } from "../abi.generated";
-import { scanLogs, type Chain, type Reader } from "./chain";
+import type { Chain, Reader } from "./chain";
+import { scanLogs, type EventStore } from "./logscan";
 
 const lc = (a: string) => a.toLowerCase();
 
@@ -46,10 +50,6 @@ export interface GateState {
 
 // --------------------------------------------------------------- factory events
 
-interface EventStore {
-  to: bigint;
-  logs: Log[];
-}
 const stores = new Map<string, EventStore>();
 const locks = new Map<string, Promise<Log[]>>();
 
@@ -61,10 +61,14 @@ export function factoryLogs(r: Reader): Promise<Log[]> {
   return next;
 }
 
-async function fetchLogs(r: Reader, key: string): Promise<Log[]> {
-  const store = stores.get(key) ?? { to: BigInt(r.deployment.deployBlock) - 1n, logs: [] };
-  stores.set(key, store);
-  return scanLogs(r, r.deployment.factory, store);
+const COLLECTION_CREATED = toEventSelector(getAbiItem({ abi: factoryAbi, name: "CollectionCreated" }) as AbiEvent);
+
+function fetchLogs(r: Reader, key: string): Promise<Log[]> {
+  const factory = r.deployment.factory;
+  // collectionCount() goes up once per CollectionCreated: a shortfall means a node hid history.
+  return scanLogs(r, key, factory, stores, [
+    { topic: COLLECTION_CREATED, read: (c, blockNumber) => c.readContract({ address: factory, abi: factoryAbi, functionName: "collectionCount", blockNumber }) },
+  ]);
 }
 
 // --------------------------------------------------------------- reads
@@ -136,6 +140,43 @@ export function isOfficial(r: Reader, collection: Address): Promise<boolean> {
     p.catch(() => official.delete(key));
   }
   return p;
+}
+
+/** Message of the error thrown when an address is not a collection made by the factory. */
+export const NOT_COLLECTION = "This address is not a Qwaddle collection.";
+
+/** True when `msg` (an error message) comes from `assertCollection`. */
+export function isNotCollection(msg: string | null | undefined): boolean {
+  return msg === NOT_COLLECTION;
+}
+
+const knownCollections = new Map<string, Promise<boolean>>();
+
+/**
+ * True when the factory created `collection` (factory.isCollection). Addresses from a
+ * link or the URL must pass this before any of their own reads are shown or any
+ * transaction is sent to them: any contract can answer the same view calls.
+ * A true answer is cached for good (it never changes); a false one is asked again next time.
+ */
+export function isCollection(r: Reader, collection: Address): Promise<boolean> {
+  const key = `${r.chainId}:${r.deployment.factory.toLowerCase()}:${lc(collection)}`;
+  let p = knownCollections.get(key);
+  if (!p) {
+    p = r.publicClient.readContract({ address: r.deployment.factory, abi: factoryAbi, functionName: "isCollection", args: [collection] });
+    knownCollections.set(key, p);
+    p.then((ok) => { if (!ok) knownCollections.delete(key); }, () => knownCollections.delete(key));
+  }
+  return p;
+}
+
+/** Records addresses the factory itself listed, so they need no extra read. */
+export function markCollections(r: Reader, collections: readonly Address[]) {
+  for (const a of collections) knownCollections.set(`${r.chainId}:${r.deployment.factory.toLowerCase()}:${lc(a)}`, Promise.resolve(true));
+}
+
+/** Throws NOT_COLLECTION unless the factory created `collection`. */
+export async function assertCollection(r: Reader, collection: Address): Promise<void> {
+  if (!(await isCollection(r, collection))) throw new Error(NOT_COLLECTION);
 }
 
 // --------------------------------------------------------------- admin txs

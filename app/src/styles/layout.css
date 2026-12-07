@@ -13,6 +13,8 @@
   padding-bottom: var(--s-16); /* desktop toasts sit at the top; the phone layout below reserves --toast-space */
 }
 .main:focus-visible { box-shadow: none; }
+/* the page heading takes focus after navigation (App.tsx); it is not a control, so no ring */
+.main h1[tabindex="-1"]:focus { outline: none; box-shadow: none; }
 .page { width: 100%; max-width: var(--page-max); margin: 0 auto; padding: 0 var(--gutter); }
 .page.narrow { max-width: 760px; }
 .page.medium { max-width: 1080px; }
@@ -151,6 +153,8 @@
   background: #1a1010;
   border-bottom: 2px solid var(--qelvin-edge);
   text-align: center;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
 }
 .strip.danger { color: var(--danger); background: #1a0a12; border-color: var(--danger-edge); }
 

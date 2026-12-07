@@ -150,9 +150,10 @@
 .vo-step { min-height: 1.5em; font-family: var(--font-pixel); font-size: var(--fs-11); letter-spacing: 0.04em; color: var(--text-3); text-align: center; }
 .vo-unlock-f { width: 100%; padding-top: var(--s-4); border-top: 2px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: var(--s-2); }
 
-.vo-recover { width: 100%; max-width: 1080px; margin: 0 auto; display: flex; justify-content: center; }
+.vo-recover { width: 100%; max-width: 1080px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; gap: var(--s-3); }
 .vo-unlock ~ .vo-recover { max-width: 720px; }
-.vo-recover > .panel { width: 100%; animation: page-in var(--dur-4) var(--ease-step-4) both; }
+#vo-recover-panel { width: 100%; }
+#vo-recover-panel > .panel { width: 100%; animation: page-in var(--dur-4) var(--ease-step-4) both; }
 .vo-recover-link {
   display: inline-flex;
   align-items: center;
@@ -342,6 +343,7 @@
 .vs-alert-b { display: flex; align-items: center; gap: var(--s-4); flex-wrap: wrap; background: repeating-linear-gradient(90deg, var(--danger-wash) 0 4px, transparent 4px 8px) 0 0 / 100% 4px no-repeat; }
 .vs-alert-q { flex: none; }
 .vs-alert .mono { word-break: break-all; color: var(--text); }
+.vault-page > .vs-alert { margin-top: var(--s-6); }
 .vs-warn { --fr: var(--qelvin-edge); }
 .vs-warn .panel-h .vs-ic { color: var(--qelvin); }
 .vs-rec-b { display: flex; gap: var(--s-4); align-items: flex-start; }
@@ -351,7 +353,6 @@
 .vs-notes li::before { content: ""; position: absolute; left: 0; top: 0.55em; width: 6px; height: 6px; background: var(--aurora); box-shadow: 0 2px 0 #1b7a5c; }
 .vs-notes b { color: var(--text); }
 .vs-addr { margin: var(--s-4) 2px; padding: var(--s-3) var(--s-4); background: var(--night-1); box-shadow: 0 -2px 0 var(--ink), 0 2px 0 var(--frame-2), -2px 0 0 var(--ink), 2px 0 0 var(--frame-2); font-size: var(--fs-13); word-break: break-all; }
-.vs-recover .panel-f { flex-wrap: wrap; }
 .vs-rgrid { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: var(--s-4); }
 .vs-rsteps { list-style: none; margin: 0; padding: 2px 2px 4px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-3); font-size: var(--fs-13); color: var(--text-2); }
 .vs-rsteps li { --fr: var(--frame-1); display: flex; align-items: center; gap: var(--s-2); padding: 8px 10px; background: var(--night-1); }
@@ -402,7 +403,7 @@
   .vo-fields, .vs-rgrid, .vs-rsteps { grid-template-columns: minmax(0, 1fr); }
   .vo-code { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: var(--s-3); }
   .vo-actions .btn { flex: 1 1 auto; }
-  .vo-recover { justify-content: flex-start; }
+  .vo-recover { align-items: flex-start; }
   .vo-recover-link { text-align: left; }
   .vh-main { padding: var(--s-4) var(--s-4) calc(var(--s-4) + 10px); gap: var(--s-4); }
   .vh-id { gap: var(--s-4); align-items: flex-start; }
@@ -444,7 +445,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .vo-body, .vo-recover > .panel, .vt-panel, .vo-aside-say { animation: none; }
+  .vo-body, #vo-recover-panel > .panel, .vt-panel, .vo-aside-say { animation: none; }
   .vo-steps li, .vt-tabs .tab { transition: none; }
   .vo-steps li.now, .vt-tabs .tab:hover { transform: none; }
   .sigm-bar > i.on, .sigm-bar > i.on:has(+ i:not(.on)), .sigm-bar > i.on:last-child { animation: none; }

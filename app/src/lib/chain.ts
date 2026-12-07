@@ -1,6 +1,7 @@
 import {
   BaseError,
   ContractFunctionRevertedError,
+  ContractFunctionZeroDataError,
   UserRejectedRequestError,
   createPublicClient,
   createWalletClient,
@@ -14,6 +15,15 @@ import {
   type PublicClient,
   type WalletClient,
 } from "viem";
+import { networkFault } from "./resilience";
+
+/**
+ * Whether a read failed because of what the contract answered (a revert, or no contract
+ * code at the address) rather than because the network could not be reached.
+ */
+export function isContractVerdict(e: unknown): boolean {
+  return e instanceof BaseError && !!e.walk((x) => x instanceof ContractFunctionRevertedError || x instanceof ContractFunctionZeroDataError);
+}
 
 declare global {
   interface Window {
@@ -97,9 +107,47 @@ function readClient(chainId: number, rpc: string, fallbackRpc?: string): PublicC
   }) as PublicClient;
 }
 
+/** Display name of the app's chain, for prompts and error text. */
+function appChainName(): string {
+  return String(import.meta.env.VITE_CHAIN_NAME || KNOWN_NAMES[DEFAULT_CHAIN_ID] || `chain ${DEFAULT_CHAIN_ID}`);
+}
+
+/** The one message for every way a network switch can be refused or skipped. */
+const switchText = () => `Switch your wallet to ${appChainName()} to continue.`;
+
+/**
+ * A reader client for a second opinion on log history: the fallback RPC alone (or the
+ * chain's public endpoint) when one differs from the main read RPC. Used when a contract
+ * counter says the main transport returned [] for part of the history. Falls back to the
+ * reader's own client (behind a load balancer a second scan often lands on another node).
+ */
+const historyClients = new Map<number, PublicClient>();
+export function historyClient(r: Reader): PublicClient {
+  if (r.chainId !== DEFAULT_CHAIN_ID) return r.publicClient;
+  const cached = historyClients.get(r.chainId);
+  if (cached) return cached;
+  const alt = [FALLBACK_RPC, PUBLIC_RPC[r.chainId]].find((u): u is string => !!u && u !== DEFAULT_RPC);
+  if (!alt) return r.publicClient;
+  const client = createPublicClient({
+    chain: chainDef(r.chainId, [alt]),
+    transport: http(alt, { batch: { batchSize: 50, wait: 8 }, retryCount: 2, timeout: 15_000 }),
+  }) as PublicClient;
+  historyClients.set(r.chainId, client);
+  return client;
+}
+
 async function loadDeployment(chainId: number): Promise<Deployment> {
-  const res = await fetch(`/deployments/${chainId}.json`, { cache: "no-store" });
-  if (!res.ok) throw new Error(`Qwaddle is not deployed on chain ${chainId}. Switch network in your wallet.`);
+  let res: Response;
+  try {
+    res = await fetch(`/deployments/${chainId}.json`, { cache: "no-store" });
+  } catch {
+    throw new Error("Could not load Qwaddle's network settings. Check your connection and try again.");
+  }
+  // "Switch network" only helps when the wallet is on another chain than the app's own.
+  if (res.status === 404 && chainId !== DEFAULT_CHAIN_ID) {
+    throw new Error(`Qwaddle runs on ${appChainName()}. Switch your wallet to it to continue.`);
+  }
+  if (!res.ok) throw new Error(`Could not load Qwaddle's network settings (HTTP ${res.status}). Check your connection and try again.`);
   const deployment = (await res.json()) as Deployment;
   if (deployment.chainId !== chainId) throw new Error("Deployment file does not match the chain");
   return deployment;
@@ -126,20 +174,26 @@ async function ensureNetwork(eth: EIP1193Provider) {
     await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId }] });
   } catch (err) {
     const code = (err as { code?: number; data?: { originalError?: { code?: number } } }).code ?? (err as { data?: { originalError?: { code?: number } } }).data?.originalError?.code;
-    if (code !== 4902) throw new Error(`Switch your wallet to ${import.meta.env.VITE_CHAIN_NAME || KNOWN_NAMES[want] || `chain ${want}`} to continue.`);
+    if (code !== 4902) throw new Error(switchText());
     const explorer = import.meta.env.VITE_EXPLORER_URL as string | undefined;
-    await eth.request({
-      method: "wallet_addEthereumChain",
-      params: [
-        {
-          chainId,
-          chainName: String(import.meta.env.VITE_CHAIN_NAME || KNOWN_NAMES[want] || `Chain ${want}`),
-          nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-          rpcUrls: [rpc],
-          ...(explorer ? { blockExplorerUrls: [explorer] } : {}),
-        },
-      ],
-    } as never);
+    try {
+      await eth.request({
+        method: "wallet_addEthereumChain",
+        params: [
+          {
+            chainId,
+            chainName: String(import.meta.env.VITE_CHAIN_NAME || KNOWN_NAMES[want] || `Chain ${want}`),
+            nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+            rpcUrls: [rpc],
+            ...(explorer ? { blockExplorerUrls: [explorer] } : {}),
+          },
+        ],
+      } as never);
+    } catch {
+      throw new Error(switchText());
+    }
+    // Some wallets resolve the add even when the user then declines the switch.
+    if (Number(await eth.request({ method: "eth_chainId" })) !== want) throw new Error(switchText());
   }
 }
 
@@ -165,55 +219,48 @@ export async function logsUpToHead<T>(query: () => Promise<T>): Promise<T> {
 const TOO_MANY = /too many|more than \d+|response size|too large|exceed(s|ed)? (the )?(max|limit)|limit exceeded|block range/i;
 
 /**
- * getLogs for one contract over [from, to]. When the provider refuses the answer as too large,
- * the range is halved and each half is fetched on its own, down to single blocks.
+ * getLogs for one contract over [from, to] through `client`. When the provider refuses the
+ * answer as too large, the range is halved and each half is fetched on its own, down to
+ * single blocks.
  */
-export async function getLogsSplit(r: Reader, address: Address, from: bigint, to: bigint): Promise<Log[]> {
+export async function getLogsSplit(client: PublicClient, address: Address, from: bigint, to: bigint): Promise<Log[]> {
   try {
-    return await logsUpToHead(() => r.publicClient.getLogs({ address, fromBlock: from, toBlock: to }));
+    return await logsUpToHead(() => client.getLogs({ address, fromBlock: from, toBlock: to }));
   } catch (e) {
     const text = `${(e as { details?: string }).details ?? ""} ${(e as Error).message ?? ""}`;
     if (to <= from || /rate/i.test(text) || !TOO_MANY.test(text)) throw e;
     const mid = from + (to - from) / 2n;
-    return [...(await getLogsSplit(r, address, from, mid)), ...(await getLogsSplit(r, address, mid + 1n, to))];
+    return [...(await getLogsSplit(client, address, from, mid)), ...(await getLogsSplit(client, address, mid + 1n, to))];
   }
 }
-
-export interface LogStore {
-  /** Last block kept in `logs`; never closer to head than LOG_CONFIRMATIONS. */
-  to: bigint;
-  logs: Log[];
-}
-const LOG_CHUNK = 20_000n;
-/** Blocks near head are fetched fresh on every scan and not cached, so a reorg there is picked up. */
-export const LOG_CONFIRMATIONS = 12n;
 
 /**
- * Every log of `address` from the store's block to head. Ranges up to head minus
- * LOG_CONFIRMATIONS are appended to the store (scanned once per session); the last few
- * blocks are read again on every call and returned without being cached.
+ * Connects the browser wallet. With `silent` (page load) it only reuses an account the
+ * wallet already authorised for this site (eth_accounts): no prompt, no network switch,
+ * and null when there is no such account or the wallet is on another chain.
  */
-export async function scanLogs(r: Reader, address: Address, store: LogStore): Promise<Log[]> {
-  const head = await r.publicClient.getBlockNumber({ cacheTime: 0 });
-  const safe = head > LOG_CONFIRMATIONS ? head - LOG_CONFIRMATIONS : 0n;
-  for (let from = store.to + 1n; from <= safe; from += LOG_CHUNK) {
-    const to = from + LOG_CHUNK - 1n > safe ? safe : from + LOG_CHUNK - 1n;
-    store.logs.push(...(await getLogsSplit(r, address, from, to)));
-    store.to = to;
-  }
-  if (store.to >= head) return store.logs;
-  const tail = await getLogsSplit(r, address, store.to + 1n, head);
-  return tail.length ? [...store.logs, ...tail] : store.logs;
-}
-
-export async function connect(): Promise<Chain> {
+export async function connect(opts: { silent: true }): Promise<Chain | null>;
+export async function connect(opts?: { silent?: false }): Promise<Chain>;
+export async function connect({ silent = false }: { silent?: boolean } = {}): Promise<Chain | null> {
   const eth = window.ethereum;
-  if (!eth) throw new Error("No browser wallet found. Install an EVM wallet to continue.");
-  const accounts = (await eth.request({ method: "eth_requestAccounts" })) as Address[];
-  if (!accounts[0]) throw new Error("Wallet returned no account");
-  await ensureNetwork(eth);
+  if (!eth) {
+    if (silent) return null;
+    throw new Error("No browser wallet found. Install an EVM wallet to continue.");
+  }
+  const accounts = (await eth.request({ method: silent ? "eth_accounts" : "eth_requestAccounts" })) as Address[];
+  if (!accounts[0]) {
+    if (silent) return null;
+    throw new Error("Wallet returned no account");
+  }
+  if (!silent) await ensureNetwork(eth);
   const chainId = Number(await eth.request({ method: "eth_chainId" }));
-  const deployment = await loadDeployment(chainId);
+  let deployment: Deployment;
+  try {
+    deployment = await loadDeployment(chainId);
+  } catch (e) {
+    if (silent) return null;
+    throw e;
+  }
   const chain = chainDef(chainId);
   const transport = custom(eth);
   const walletClient = createWalletClient({ chain, transport, account: accounts[0] });
@@ -262,18 +309,22 @@ export function explorerAddress(address: string): string | null {
   return base ? `${base.replace(/\/$/, "")}/address/${address}` : null;
 }
 
+const DECLINED = "You declined the request in your wallet. Nothing was sent.";
+
 /** Readable message for a failed call, using the contract's custom error names. */
 export function explain(err: unknown): string {
+  // Raw EIP-1193 rejections (eth_requestAccounts, wallet_addEthereumChain) are plain objects.
+  if (!(err instanceof BaseError) && (err as { code?: unknown } | null)?.code === 4001) return DECLINED;
   if (err instanceof BaseError) {
     const revert = err.walk((e) => e instanceof ContractFunctionRevertedError);
     if (revert instanceof ContractFunctionRevertedError) {
       const name = revert.data?.errorName;
       if (name) return errorText(name);
     }
-    if (err.walk((e) => e instanceof UserRejectedRequestError)) return "You declined the request in your wallet. Nothing was sent.";
-    return err.shortMessage;
+    if (err.walk((e) => e instanceof UserRejectedRequestError)) return DECLINED;
+    return networkFault(err) ?? err.shortMessage;
   }
-  return err instanceof Error ? err.message : String(err);
+  return networkFault(err) ?? (err instanceof Error ? err.message : String(err));
 }
 
 /** Plain-English text for a contract custom error name (the name itself when unknown). */

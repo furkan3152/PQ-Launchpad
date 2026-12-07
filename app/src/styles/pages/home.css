@@ -347,6 +347,8 @@ a.hm-drop:hover .hm-drop-art { --fr: var(--frame-3); }
   padding: 14px var(--s-4);
   background: var(--night-1);
 }
+/* narrow phones: a long floor value wraps its unit under the number instead of running into the next stat */
+.hm-pre-stats .stat .v { flex-wrap: wrap; row-gap: 0; }
 
 /* ---------------------------------------------------------------- market table */
 .hm-table { padding: var(--s-3) var(--s-2) 6px; }

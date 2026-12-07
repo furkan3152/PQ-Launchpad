@@ -10,6 +10,8 @@ import { collectionAbi, vaultAbi } from "../abi.generated";
 import { fmtPct, mintState, publicLeft, type Collection } from "../lib/market";
 import { dailyVolume, loadHome, mintedBy, recentMints, windowVolume, type HomeData, type MarketRow } from "../lib/home";
 import { mint } from "../lib/session";
+import { hasKeyFile } from "../lib/keystore";
+import { MILESTONE_TITLES, launchMilestones } from "../lib/milestones";
 import { go } from "../router";
 import {
   Badge,
@@ -52,6 +54,7 @@ import {
   short,
   useInView,
   useLoad,
+  useRefreshOnVisible,
   useReducedMotion,
 } from "../components/ui";
 
@@ -112,9 +115,13 @@ function useMintPulse(col: Collection | undefined) {
 // ---------------------------------------------------------------- page
 
 export function Home({ query }: { query: string }) {
-  const { reader, readerError, version } = useApp();
+  const { reader, readerError, retryReader, version } = useApp();
   const [pulse, setPulse] = useState(0);
-  const { data, error } = useLoad(() => (reader ? loadHome(reader) : null), [reader, version, pulse]);
+  // Other people's mints, listings and sales: re-read when the tab comes back or every minute.
+  const fresh = useRefreshOnVisible();
+  // A failed load retries by itself (useLoad, with backoff) and from the Retry button. It
+  // scans the vault's log history, so only a couple of quick retries; the minute refresh keeps trying.
+  const { data, error, retry } = useLoad(() => (reader ? loadHome(reader) : null), [reader, version, pulse, fresh], { maxRetries: 2 });
   const genesis = useMemo(() => data?.cols.find((c) => c.official && c.sealed) ?? data?.cols.find((c) => c.official), [data]);
   const livePulse = useMintPulse(genesis);
   useEffect(() => {
@@ -124,7 +131,15 @@ export function Home({ query }: { query: string }) {
   if (readerError && !reader) {
     return (
       <div className="page">
-        <EmptyState title="Cannot reach the network" pose="idle">
+        <EmptyState
+          title="Cannot reach the network"
+          pose="idle"
+          action={
+            <Button variant="secondary" icon="refresh" onClick={retryReader}>
+              Retry
+            </Button>
+          }
+        >
           {readerError}
         </EmptyState>
       </div>
@@ -137,7 +152,10 @@ export function Home({ query }: { query: string }) {
       {error && !data && (
         <div className="hm-error">
           <Callout tone="danger" icon="alert">
-            Could not load the market: {error}
+            <span>Could not load the market. {error} Retrying on its own.</span>{" "}
+            <Button size="sm" variant="ghost" icon="refresh" onClick={retry}>
+              Retry now
+            </Button>
           </Callout>
         </div>
       )}
@@ -367,7 +385,7 @@ function MintControls({
   } else if (!session) {
     action = (
       <ButtonLink to="/me" variant="primary" size="lg" className="grow" icon="key">
-        Unlock your vault to mint
+        {hasKeyFile(chain.chainId, chain.deployment.vault) ? "Unlock your vault to mint" : "Create your vault to mint"}
       </ButtonLink>
     );
   } else if (cap <= 0 && left <= 0n) {
@@ -674,13 +692,15 @@ function PreLaunchRail({ data, genesis }: { data: HomeData; genesis?: Collection
   const row = genesis ? data.rows.find((r) => r.col.address === genesis.address) : undefined;
   const gs = genesis ? mintState(genesis, BigInt(data.now)) : "setup";
   const genesisDone = gs === "soldout" || gs === "ended";
-  const listOpen = (gate?.allowlist.length ?? 0) > 0;
-  const steps: { label: string; sub: string; state: "done" | "now" | "next" | "later" }[] = [
-    { label: "Genesis mint", sub: "The house collection mints here before partner launches.", state: genesisDone ? "done" : gs === "live" ? "now" : "next" },
-    { label: "Creator list", sub: "Allowlisted partners launch their drops.", state: listOpen ? "now" : genesisDone ? "next" : "later" },
-    { label: "Open to everyone", sub: "Any wallet can launch a collection.", state: gate?.launchesOpen ? "done" : "later" },
-  ];
-  const tag = { done: "Done", now: "Now", next: "Next", later: "Later" } as const;
+  const states = launchMilestones({
+    genesisDone,
+    genesisLive: gs === "live",
+    allowlistCount: gate?.allowlist.length ?? 0,
+    launchesOpen: !!gate?.launchesOpen,
+  });
+  const subs = ["The house collection mints here before partner launches.", "Allowlisted partners launch their drops.", "Any wallet can launch a collection."];
+  const steps = MILESTONE_TITLES.map((label, i) => ({ label, sub: subs[i], state: states[i] }));
+  const tag = { done: "Done", now: "Now", along: "Allowlist", next: "Next", later: "Later" } as const;
   return (
     <aside className="hm-rail panel hm-prelaunch rise" style={riseStyle(2)} aria-labelledby="hm-rail-title">
       <div className="panel-h">
@@ -995,7 +1015,7 @@ function VaultBand() {
   const steps = [
     { icon: "sparkle" as const, title: "Mint or buy", text: "New items go straight into your vault account, not a plain wallet." },
     { icon: "key" as const, title: "Sign with your vault key", text: "Listing, transfers and withdrawals need a one-time LMS signature plus your connected wallet." },
-    { icon: "send" as const, title: "Withdraw any time", text: "Move an item out to any wallet address whenever you choose." },
+    { icon: "send" as const, title: "Withdraw any time", text: "Move an item out to your connected wallet whenever you choose." },
   ];
   return (
     <section className="section hm-band panel" aria-labelledby="hm-band">

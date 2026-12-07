@@ -1,6 +1,8 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useApp } from "./state";
 import { useRoute, type Route } from "./router";
+import { titleFor } from "./lib/title";
+import { PendingRevealStrip } from "./components/PendingReveal";
 import { Home } from "./pages/Home";
 const CollectionPage = lazy(() => import("./pages/CollectionPage").then((m) => ({ default: m.CollectionPage })));
 const ItemPage = lazy(() => import("./pages/ItemPage").then((m) => ({ default: m.ItemPage })));
@@ -13,7 +15,7 @@ const Docs = lazy(() => import("./pages/Docs").then((m) => ({ default: m.Docs })
 const TreasuryKeys = lazy(() => import("./pages/TreasuryKeys").then((m) => ({ default: m.TreasuryKeys })));
 import { BottomTabBar, Footer, Header } from "./components/Shell";
 import { ToastRegion } from "./components/Toasts";
-import { Backdrop, ButtonLink, EmptyState, Loading } from "./components/ui";
+import { Backdrop, Button, ButtonLink, EmptyState, Loading } from "./components/ui";
 
 /** Key that changes when the page (not just a tab) changes; drives the page-in transition. */
 function pageKey(r: Route) {
@@ -24,7 +26,7 @@ function pageKey(r: Route) {
 function NotFound() {
   return (
     <div className="page">
-      <EmptyState title="Nothing here" pose="think" action={<ButtonLink to="/" variant="primary">Back to Explore</ButtonLink>}>
+      <EmptyState as="h1" title="Nothing here" pose="think" action={<ButtonLink to="/" variant="primary">Back to Explore</ButtonLink>}>
         Qelvin looked everywhere. This page does not exist.
       </EmptyState>
     </div>
@@ -70,9 +72,29 @@ function ResetNotice() {
 }
 
 export function App() {
-  const { readerError, gateError } = useApp();
+  const { readerError, gateError, refreshGate, retryReader } = useApp();
   const route = useRoute();
   const [query, setQuery] = useState("");
+  const key = pageKey(route);
+
+  // Each page gets its own tab title (a layout effect, so pages that load their name later
+  // can refine it in their own effects). After an in-app navigation the remounted page
+  // takes focus, so keyboard and screen reader users start at the new page, not <body>.
+  const firstPage = useRef(true);
+  useLayoutEffect(() => {
+    document.title = titleFor(route);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  useEffect(() => {
+    if (firstPage.current) {
+      firstPage.current = false;
+      return;
+    }
+    const main = document.getElementById("main");
+    const h1 = main?.querySelector<HTMLElement>("h1");
+    if (h1 && !h1.hasAttribute("tabindex")) h1.tabIndex = -1;
+    (h1 ?? main)?.focus({ preventScroll: true });
+  }, [key]);
 
   return (
     <div className="app">
@@ -86,13 +108,20 @@ export function App() {
       {readerError && route.page !== "treasury-keys" && (
         <div className="strip" role="status">
           Cannot reach the network: {readerError}
+          <Button size="sm" variant="ghost" icon="refresh" onClick={retryReader}>
+            Retry
+          </Button>
         </div>
       )}
       {!readerError && gateError && route.page !== "treasury-keys" && (
         <div className="strip" role="status">
-          Could not read the launch gate: {gateError}
+          <span>Could not read the launch gate: {gateError} Trying again shortly.</span>
+          <Button size="sm" variant="ghost" icon="refresh" onClick={refreshGate}>
+            Retry
+          </Button>
         </div>
       )}
+      <PendingRevealStrip />
 
       <main id="main" className="main" tabIndex={-1}>
         <Suspense fallback={<div className="page"><Loading label="Loading" /></div>}>
@@ -107,6 +136,7 @@ export function App() {
           {route.page === "treasury-keys" && <TreasuryKeys />}
           {route.page === "treasury" && <Treasury />}
           {route.page === "docs" && <Docs section={route.section} />}
+          {route.page === "notfound" && <NotFound />}
         </div>
         </Suspense>
       </main>

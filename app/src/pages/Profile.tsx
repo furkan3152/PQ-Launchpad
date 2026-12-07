@@ -24,9 +24,10 @@ import {
   type Listing,
   type WalletItem,
 } from "../lib/market";
-import { depositETH, execute, holdings } from "../lib/session";
-import { AccountCard, VaultOnboarding, keyUsage, useOnchainAccount } from "../components/KeyPanel";
-import { RecoverAccount, Security } from "../components/Security";
+import { depositETH, depositRoom, execute, holdings } from "../lib/session";
+import { DEPOSIT_LIMIT_UNCHECKED, depositError, ethInputError } from "../lib/ethText";
+import { AccountCard, VaultOnboarding, keyUsage, useOnchainAccount, useOnchainAccountState } from "../components/KeyPanel";
+import { PendingCosignerNote, PendingRecoveryAlert, RecoverAccount, Security, usePendingCosigner, usePendingRecovery } from "../components/Security";
 import { ActivityTable } from "../components/ActivityTable";
 import { CancelListingModal, DepositNftModal, ListModal, parseEthInput, type MarketContext } from "../components/TradeModals";
 import {
@@ -65,10 +66,14 @@ import {
   colLink,
   Link,
   eth,
+  ethExact,
+  ethN,
   fmtInt,
   itemLink,
+  short,
   riseStyle,
   useLoad,
+  useRefreshOnVisible,
 } from "../components/ui";
 import { loadDraft } from "../lib/studio";
 import { readLaunchInfo } from "../lib/gate";
@@ -88,21 +93,31 @@ interface Market {
 /** Collections, vault events, active listings and this account's holdings; reload after every tx. */
 function useVaultData() {
   const { reader, chain, session, version } = useApp();
-  const cols = useLoad(() => (reader ? listCollections(reader) : null), [reader, version]).data;
-  const market = useLoad(
+  // Sales, offers taken and transfers by others change this page too: re-read when the
+  // tab comes back or every minute. Collections change rarely, so they follow `version` only.
+  const fresh = useRefreshOnVisible();
+  const colsLoad = useLoad(() => (reader ? listCollections(reader) : null), [reader, version]);
+  const cols = colsLoad.data;
+  const marketLoad = useLoad(
     () => (reader ? activity(reader).then(async (acts): Promise<Market> => ({ acts, listings: await activeListings(reader, acts) })) : null),
-    [reader, version],
-  ).data;
-  const held = useLoad(() => (chain && session ? holdings(chain, session.accountId) : null), [chain, session?.accountId, version]).data;
+    [reader, version, fresh],
+    // A full log scan: only a couple of quick retries (the minute refresh keeps trying).
+    { maxRetries: 2 },
+  );
+  const market = marketLoad.data;
+  const heldLoad = useLoad(() => (chain && session ? holdings(chain, session.accountId) : null), [chain, session?.accountId, version, fresh]);
+  const held = heldLoad.data;
+  // Failed loads retry by themselves (useLoad).
   const byAddr = useMemo(() => new Map((cols ?? []).map((c) => [lc(c.address), c])), [cols]);
-  const inWallet = useWalletItems(cols);
+  const inWallet = useWalletItems(cols, fresh);
   return { cols, byAddr, market, held, inWallet };
 }
 
 /** Qwaddle items the connected wallet itself holds, outside the vault (needs no PQ key). */
-function useWalletItems(cols: Collection[] | undefined) {
+function useWalletItems(cols: Collection[] | undefined, fresh = 0) {
   const { chain, version } = useApp();
-  return useLoad(() => (chain && cols ? walletItems(chain, chain.account, cols) : null), [chain, cols, version]).data;
+  const load = useLoad(() => (chain && cols ? walletItems(chain, chain.account, cols) : null), [chain, cols, version, fresh], { maxRetries: 2 });
+  return load.data;
 }
 type VaultData = ReturnType<typeof useVaultData>;
 
@@ -200,6 +215,7 @@ function Vault({ tab }: { tab: Tab }) {
   return (
     <div className="page vault-page">
       <VaultHeader data={data} listed={mineListed?.length} created={created?.length} />
+      <PendingRecoveryAlert />
       <div className="vt-tabs">
         <Tabs items={items} value={tab} label="Vault sections" />
       </div>
@@ -210,7 +226,7 @@ function Vault({ tab }: { tab: Tab }) {
         {tab === "listings" && <Listings data={data} />}
         {tab === "activity" && <MyActivity data={data} />}
         {tab === "wallet" && <Wallet />}
-        {tab === "security" && <Security />}
+        {tab === "security" && <Security listed={mineListed?.length} />}
       </div>
     </div>
   );
@@ -226,6 +242,8 @@ function VaultHeader({ data, listed, created }: { data: VaultData; listed?: numb
   );
   const acct = useOnchainAccount();
   const usage = acct ? keyUsage(s, acct) : null;
+  const recovering = (usePendingRecovery()?.readyAt ?? 0n) > 0n;
+  const cosignerPending = !!usePendingCosigner();
   const { held, byAddr } = data;
   // Avatar: an official (Genesis) item this account holds, else Qelvin.
   const avatar = held?.map((h) => ({ col: byAddr.get(lc(h.collection)), id: h.tokenId })).find((h) => h.col?.official);
@@ -247,15 +265,23 @@ function VaultHeader({ data, listed, created }: { data: VaultData; listed?: numb
                 <Icon name="wallet" size="sm" /> Cosigner
               </span>
               <CopyAddress address={acct?.cosigner ?? chain!.account} label="Copy cosigner address" />
-              {usage && !usage.low && <Badge tone="pq" icon="shield">PQ vault active</Badge>}
-              {usage?.low && <Badge tone="soon" icon="alert">Key running low</Badge>}
+              {recovering ? (
+                <Badge tone="danger" icon="alert">Recovery pending</Badge>
+              ) : (
+                <>
+                  {usage && !usage.low && <Badge tone="pq" icon="shield">PQ vault active</Badge>}
+                  {usage?.low && <Badge tone="soon" icon="alert">Key running low</Badge>}
+                </>
+              )}
+              {cosignerPending && <Badge tone="soon" icon="swap">Cosigner change pending</Badge>}
             </div>
+            <PendingCosignerNote />
           </div>
         </div>
         <div className="vh-stats">
           <Stat
             label="Vault balance"
-            value={acct ? <Ticker value={ethNum(acct.balance)} format={(n) => n.toLocaleString("en-US", { maximumFractionDigits: 4 })} /> : <Skeleton w={64} h={22} />}
+            value={acct ? <Ticker value={ethNum(acct.balance)} format={(n) => ethN(n)} /> : <Skeleton w={64} h={22} />}
             unit={acct ? "ETH" : undefined}
           />
           <Stat label="Items" value={num(held?.length)} />
@@ -605,7 +631,8 @@ function Listings({ data }: { data: VaultData }) {
           </ButtonLink>
         }
       >
-        Pick an item in Collected and set a fixed price. Listings stay up until they sell or you cancel.
+        Pick an item in Collected and set a fixed price. Listings stay up until they sell, you cancel, or you rotate your key or
+        change your cosigner wallet.
       </EmptyState>
     );
   }
@@ -785,23 +812,51 @@ async function balanceFlows(r: NonNullable<ReturnType<typeof useApp>["reader"]>,
   return { flows: flows.reverse(), totals };
 }
 
+/** Small inline "could not load" line with a Retry button, in place of a skeleton. */
+function LoadFailed({ what, onRetry }: { what: string; onRetry: () => void }) {
+  return (
+    <div className="row tight" role="status">
+      <span className="small muted">Could not load {what}.</span>
+      <Button size="sm" variant="ghost" icon="refresh" onClick={onRetry}>
+        Retry
+      </Button>
+    </div>
+  );
+}
+
 function Wallet() {
   const { chain, session, reader, run, version, busy } = useApp();
   const c = chain!;
   const s = session!;
-  const acct = useOnchainAccount();
+  const { acct, stale: acctStale, error: acctErr, retry: acctRetry } = useOnchainAccountState();
   const usage = acct ? keyUsage(s, acct) : null;
   const [deposit, setDeposit] = useState("");
   const [withdraw, setWithdraw] = useState("");
   const [to, setTo] = useState("");
-  const walletBal = useLoad(() => c.publicClient.getBalance({ address: c.account }), [c, version]).data;
-  const flows = useLoad(() => (reader ? balanceFlows(reader, s.accountId) : null), [reader, s.accountId, version]).data;
+  const walletLoad = useLoad(() => c.publicClient.getBalance({ address: c.account }), [c, version]);
+  const flowsLoad = useLoad(() => (reader ? balanceFlows(reader, s.accountId) : null), [reader, s.accountId, version], { maxRetries: 2 });
+  // Failed reads retry by themselves (useLoad); the panels below also offer a Retry button.
+  // A failed reload leaves older figures: never check amounts against them, and say so.
+  const walletBal = walletLoad.stale ? undefined : walletLoad.data;
+  const flows = flowsLoad.data;
+  const stale = acctStale || walletLoad.stale || flowsLoad.stale;
+  const freshAcct = acctStale ? null : acct;
+  // How much more this account can take before a beta deposit cap; undefined while loading
+  // or when it could not be read (the deposit is still simulated before the wallet opens).
+  const roomLoad = useLoad(() => (reader ? depositRoom(reader, s.accountId) : null), [reader, s.accountId, version]);
+  const roomUnchecked = !!roomLoad.error;
+  const room = roomUnchecked ? undefined : roomLoad.data;
 
   const dep = parseEthInput(deposit);
-  const depErr = deposit && (dep === null || dep === 0n) ? "Enter an amount above 0." : dep && walletBal !== undefined && dep > walletBal ? "More than your wallet holds." : null;
+  const depErr = depositError(deposit, walletBal, room);
+  const depHint = [
+    walletBal !== undefined ? `Wallet balance: ${eth(walletBal)} ETH.` : walletLoad.error ? "Could not read your wallet balance. Retrying." : null,
+    roomUnchecked ? DEPOSIT_LIMIT_UNCHECKED : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
   const wd = parseEthInput(withdraw);
-  const wdErr =
-    withdraw && (wd === null || wd === 0n) ? "Enter an amount above 0." : wd && acct && wd > acct.balance ? "More than the vault balance." : null;
+  const wdErr = withdraw.trim() ? (ethInputError(withdraw) ?? (wd && freshAcct && wd > freshAcct.balance ? "More than the vault balance." : null)) : null;
   const toTrim = to.trim();
   const toErr = toTrim && !isAddress(toTrim) ? "Not a valid address." : null;
   const dest = (toTrim || c.account) as Address;
@@ -817,9 +872,11 @@ function Wallet() {
             <div className="price-xl vw-bal-v">
               {acct ? (
                 <>
-                  <Ticker value={ethNum(acct.balance)} format={(n) => n.toLocaleString("en-US", { maximumFractionDigits: 6 })} />
+                  <Ticker value={ethNum(acct.balance)} format={(n) => ethN(n, 6)} />
                   <small>ETH</small>
                 </>
+              ) : acctErr ? (
+                <LoadFailed what="the vault balance" onRetry={acctRetry} />
               ) : (
                 <Skeleton w={160} h={34} />
               )}
@@ -828,6 +885,23 @@ function Wallet() {
               Held by the vault for PQ #{s.accountId.toString()}: your deposits and marketplace sale proceeds. Mint revenue and royalties of
               collections you launch are not kept here; they are sent straight to the collection's payout wallet.
             </p>
+            {stale && (
+              <Callout tone="feet" icon="alert">
+                <p>Could not refresh these figures, so they may be out of date. Retrying…</p>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon="refresh"
+                  onClick={() => {
+                    acctRetry();
+                    walletLoad.retry();
+                    flowsLoad.retry();
+                  }}
+                >
+                  Retry now
+                </Button>
+              </Callout>
+            )}
           </div>
           <div className="panel-b vw-totals">
             {flows ? (
@@ -843,11 +917,13 @@ function Wallet() {
                     const t = flows.totals;
                     const net = t.sales + t.royalties + t.mints + t.fees + t.deposited - t.withdrawn;
                     // "Balance" only when the event sum matches the on-chain balance
-                    const k = acct && net === acct.balance ? "Balance" : "Net of these events";
+                    const k = freshAcct && !flowsLoad.stale && net === freshAcct.balance ? "Balance" : "Net of these events";
                     return { k, v: `${eth(net, 6)} ETH`, total: true };
                   })(),
                 ]}
               />
+            ) : flowsLoad.error ? (
+              <LoadFailed what="the totals" onRetry={flowsLoad.retry} />
             ) : (
               <SkeletonRows rows={3} />
             )}
@@ -859,9 +935,7 @@ function Wallet() {
             <h2 id="vw-hist-h">Balance history</h2>
           </div>
           {!flows ? (
-            <div className="panel-b">
-              <SkeletonRows rows={3} />
-            </div>
+            <div className="panel-b">{flowsLoad.error ? <LoadFailed what="the balance history" onRetry={flowsLoad.retry} /> : <SkeletonRows rows={3} />}</div>
           ) : !flows.flows.length ? (
             <EmptyState compact title="No movements yet" pose="sleep">
               Deposits, withdrawals and earnings show up here.
@@ -885,13 +959,13 @@ function Wallet() {
               if (dep && !depErr) void run("Deposit", () => depositETH(c, s.accountId, dep)).then((ok) => ok && setDeposit(""));
             }}
           >
-            <Field label="Amount" error={depErr ?? undefined} hint={walletBal !== undefined ? `Wallet balance: ${eth(walletBal)} ETH` : undefined}>
+            <Field label="Amount" error={depErr ?? undefined} hint={depHint || undefined}>
               {(id, d) => (
-                <PriceInput id={id} aria-describedby={d} value={deposit} invalid={!!depErr} onChange={(e) => setDeposit(e.target.value.replace(/[^\d.]/g, ""))} />
+                <PriceInput id={id} aria-describedby={d} value={deposit} invalid={!!depErr} onChange={(e) => setDeposit(e.target.value)} />
               )}
             </Field>
             <Button type="submit" variant="primary" block icon="download" loading={busy === "Deposit"} disabled={!dep || !!depErr || !!busy}>
-              Deposit ETH
+              {dep && !depErr ? `Deposit ${ethExact(dep)} ETH` : "Deposit ETH"}
             </Button>
             <p className="small faint">Paid from your connected wallet. No vault signature needed.</p>
           </form>
@@ -905,7 +979,7 @@ function Wallet() {
           <div className="panel-b stack">
             <Field label="Amount (ETH)" error={wdErr ?? undefined}>
               {(id, d) => (
-                <PriceInput id={id} aria-describedby={d} value={withdraw} invalid={!!wdErr} onChange={(e) => setWithdraw(e.target.value.replace(/[^\d.]/g, ""))} />
+                <PriceInput id={id} aria-describedby={d} value={withdraw} invalid={!!wdErr} onChange={(e) => setWithdraw(e.target.value)} />
               )}
             </Field>
             {acct && acct.balance > 0n && (
@@ -930,6 +1004,12 @@ function Wallet() {
                 )}
               </span>
             </div>
+            {wd && !wdErr && !toErr && isAddress(dest) && (
+              <p className="small muted">
+                Withdraw <b>{ethExact(wd)} ETH</b> to <span className="mono">{short(dest)}</span>
+                {dest.toLowerCase() === c.account.toLowerCase() ? " (this wallet)" : ""}.
+              </p>
+            )}
             <Button
               variant="secondary"
               block
