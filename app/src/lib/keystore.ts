@@ -26,6 +26,11 @@ export interface KeyFile {
 }
 
 const ITERATIONS = 600_000;
+/** PBKDF2 rounds a key file may ask for. Outside this range Unlock could hang for minutes. */
+const MIN_ITERATIONS = 100_000;
+const MAX_ITERATIONS = 5_000_000;
+/** One-time keys per LMS tree (H10). Same as LEAVES in session.ts. */
+const KEY_LEAVES = 1024;
 const AAD = new TextEncoder().encode("qwaddle-key-v1");
 
 export const toHex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
@@ -76,6 +81,7 @@ export async function encryptSecret(
 }
 
 export async function decryptSecret(file: KeyFile, password: string): Promise<Uint8Array> {
+  if (!itersOk(file.iter)) throw new Error("This key file has unsupported key-derivation settings.");
   const key = await deriveKey(password, fromHex(file.salt), file.iter);
   try {
     const pt = await crypto.subtle.decrypt(
@@ -91,29 +97,160 @@ export async function decryptSecret(file: KeyFile, password: string): Promise<Ui
 
 const slot = (chainId: number, vault: string) => `qwaddle:key:${chainId}:${vault.toLowerCase()}`;
 
+const itersOk = (n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n >= MIN_ITERATIONS && n <= MAX_ITERATIONS;
+const hexBytes = (v: unknown, min: number, max: number) =>
+  typeof v === "string" && /^([0-9a-fA-F]{2})+$/.test(v) && v.length / 2 >= min && v.length / 2 <= max;
+
+/**
+ * Why `f` is not a usable key file, or null when it is. Checks every field the app reads,
+ * so a damaged or edited file is refused before it is saved or decrypted.
+ */
+export function keyFileProblem(f: unknown): string | null {
+  if (!f || typeof f !== "object" || Array.isArray(f)) return "Not a Qwaddle key file.";
+  const k = f as Record<string, unknown>;
+  if (k.v !== 1 || k.kdf !== "PBKDF2-SHA256") return "Not a Qwaddle key file.";
+  if (!itersOk(k.iter)) return "This key file has unsupported key-derivation settings.";
+  if (!hexBytes(k.salt, 16, 64) || !hexBytes(k.iv, 12, 12) || !hexBytes(k.ct, 17, 4096)) {
+    return "Not a Qwaddle key file (the encrypted key is damaged).";
+  }
+  if (typeof k.chainId !== "number" || !Number.isSafeInteger(k.chainId) || k.chainId <= 0) return "Not a Qwaddle key file (no network).";
+  if (typeof k.vault !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(k.vault)) return "Not a Qwaddle key file (no vault address).";
+  if (k.accountId !== undefined && !(typeof k.accountId === "string" && /^[1-9][0-9]{0,30}$/.test(k.accountId))) {
+    return "Not a Qwaddle key file (the account number is not valid).";
+  }
+  for (const rec of [k.leaves, k.pops]) {
+    if (rec !== undefined && (rec === null || typeof rec !== "object" || Array.isArray(rec))) return "Not a Qwaddle key file.";
+  }
+  return null;
+}
+
+function parseStored(raw: string | null): KeyFile | null {
+  if (!raw) return null;
+  try {
+    const f = JSON.parse(raw) as unknown;
+    return keyFileProblem(f) === null ? (f as KeyFile) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether `f` looks like an encrypted key file at all (v, salt, iv and ct present), even if
+ * its other fields fail keyFileProblem. Such an entry may still hold the only copy of a
+ * secret, so it is never dropped from storage; it is only refused for use.
+ */
+export function looksLikeKeyFile(f: unknown): f is { v: unknown; salt: string; iv: string; ct: string } {
+  if (!f || typeof f !== "object" || Array.isArray(f)) return false;
+  const k = f as Record<string, unknown>;
+  return k.v !== undefined && typeof k.salt === "string" && typeof k.iv === "string" && typeof k.ct === "string";
+}
+
+/** The current key file for this chain and vault. A damaged or invalid stored file counts as none (it stays stored). */
 export function loadKeyFile(chainId: number, vault: string): KeyFile | null {
+  return parseStored(localStorage.getItem(slot(chainId, vault)));
+}
+
+/**
+ * The current slot's content when it holds something that is not a usable key file, so
+ * the UI can offer it for download instead of hiding it. Null when empty or valid.
+ */
+export function unusableCurrentKeyFile(chainId: number, vault: string): HistoryEntry | null {
   const raw = localStorage.getItem(slot(chainId, vault));
-  return raw ? (JSON.parse(raw) as KeyFile) : null;
+  if (raw === null || parseStored(raw)) return null;
+  return entryOf(parseJson(raw) ?? { unparsed: raw });
+}
+
+/** Whether this browser holds a key file with an opened account for this chain and vault. */
+export function hasKeyFile(chainId: number, vault: string): boolean {
+  return !!loadKeyFile(chainId, vault)?.accountId;
 }
 
 const historySlot = (chainId: number, vault: string) => `qwaddle:key-history:${chainId}:${vault.toLowerCase()}`;
-const HISTORY_MAX = 20;
+
+function parseJson(raw: string): unknown {
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+/** One stored history entry: `file` when it is usable, else the raw entry and why it is not. */
+export interface HistoryEntry {
+  file: KeyFile | null;
+  raw: unknown;
+  problem: string | null;
+}
+
+function entryOf(raw: unknown): HistoryEntry {
+  const problem = keyFileProblem(raw);
+  return { file: problem === null ? (raw as KeyFile) : null, raw, problem };
+}
 
 /**
- * Saves the key file for its chain and vault. A different file already in that slot is
- * kept in a history list first, so a later save (a new account, a recovery) never
- * destroys the only copy of an older secret.
+ * Every entry of the history list exactly as stored, newest first. Nothing is filtered
+ * out: an entry that fails validation may still hold a secret.
+ */
+function readHistoryRaw(chainId: number, vault: string): unknown[] {
+  const raw = localStorage.getItem(historySlot(chainId, vault));
+  if (raw === null) return [];
+  const list = parseJson(raw);
+  return Array.isArray(list) ? list : [];
+}
+
+/**
+ * Writes the history list. If the slot holds something that is not a list (damaged), it is
+ * copied to a side slot first, so writing never destroys anything.
+ */
+function writeHistoryRaw(chainId: number, vault: string, list: unknown[]) {
+  const k = historySlot(chainId, vault);
+  const old = localStorage.getItem(k);
+  if (old !== null && !Array.isArray(parseJson(old))) localStorage.setItem(`${k}:damaged:${Date.now()}`, old);
+  localStorage.setItem(k, JSON.stringify(list));
+}
+
+const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Pure: the history after `prev` (the slot's old content, parsed, or `{ unparsed }` text)
+ * is archived. Nothing already in `hist` is removed; `prev` is skipped only when it is the
+ * very file being saved (same ciphertext) or an identical entry is already there.
+ */
+export function archiveInto(hist: unknown[], prev: unknown, savingCt: string): unknown[] {
+  if (prev === undefined || prev === null) return hist;
+  if (looksLikeKeyFile(prev) && prev.ct === savingCt) return hist;
+  if (hist.some((h) => sameJson(h, prev))) return hist;
+  return [prev, ...hist];
+}
+
+/**
+ * Pure: the history after `file` was restored from it. Only entries for the same secret
+ * (same ciphertext) whose metadata `file` fully covers are dropped: the restored file
+ * itself, or the unfinished copy of it without an account number.
+ */
+export function withoutRestored(hist: unknown[], file: KeyFile): unknown[] {
+  return hist.filter((h) => {
+    if (!looksLikeKeyFile(h) || h.ct !== file.ct || keyFileProblem(h) !== null) return true;
+    const acc = (h as KeyFile).accountId;
+    return !(acc === undefined || acc === file.accountId);
+  });
+}
+
+/**
+ * Saves the key file for its chain and vault. Whatever was in that slot before (even a
+ * file that fails validation, or text that is not JSON) is kept in the history list
+ * first, so a later save (a new account, a recovery) never destroys an older secret.
+ * The history is never trimmed.
  */
 export function saveKeyFile(file: KeyFile) {
   const key = slot(file.chainId, file.vault);
-  const old = localStorage.getItem(key);
-  if (old) {
-    const prev = JSON.parse(old) as KeyFile;
-    if (prev.ct !== file.ct) {
-      const hist = keyFileHistory(file.chainId, file.vault).filter((f) => f.ct !== prev.ct);
-      hist.unshift(prev);
-      localStorage.setItem(historySlot(file.chainId, file.vault), JSON.stringify(hist.slice(0, HISTORY_MAX)));
-    }
+  const prevRaw = localStorage.getItem(key);
+  if (prevRaw !== null) {
+    const parsed = parseJson(prevRaw);
+    const prev = parsed === undefined ? { unparsed: prevRaw } : parsed;
+    const hist = readHistoryRaw(file.chainId, file.vault);
+    const next = archiveInto(hist, prev, file.ct);
+    if (next !== hist) writeHistoryRaw(file.chainId, file.vault, next);
   }
   localStorage.setItem(key, JSON.stringify(file));
   // Ask the browser not to evict this origin's storage under pressure.
@@ -126,32 +263,105 @@ export function saveKeyFile(file: KeyFile) {
  */
 export function restoreKeyFile(file: KeyFile) {
   saveKeyFile(file);
-  const hist = keyFileHistory(file.chainId, file.vault).filter((f) => f.ct !== file.ct);
-  localStorage.setItem(historySlot(file.chainId, file.vault), JSON.stringify(hist));
+  const hist = readHistoryRaw(file.chainId, file.vault);
+  const next = withoutRestored(hist, file);
+  if (next.length !== hist.length) writeHistoryRaw(file.chainId, file.vault, next);
 }
 
-/** Key files replaced in this browser, newest first. */
+/** Usable key files replaced in this browser, newest first (for unlocking and checks). */
 export function keyFileHistory(chainId: number, vault: string): KeyFile[] {
-  const raw = localStorage.getItem(historySlot(chainId, vault));
-  return raw ? (JSON.parse(raw) as KeyFile[]) : [];
+  return keyFileHistoryEntries(chainId, vault)
+    .map((e) => e.file)
+    .filter((f): f is KeyFile => !!f);
+}
+
+/** Every history entry, usable or not, newest first (for the Earlier key files list). */
+export function keyFileHistoryEntries(chainId: number, vault: string): HistoryEntry[] {
+  return readHistoryRaw(chainId, vault).map(entryOf);
+}
+
+/** Downloads a stored entry exactly as stored (for entries the app cannot use itself). */
+export function downloadRawEntry(raw: unknown, name: string) {
+  const text = raw && typeof raw === "object" && "unparsed" in raw && typeof raw.unparsed === "string" ? raw.unparsed : JSON.stringify(raw, null, 2);
+  const blob = new Blob([text], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// ------------------------------------------------------- unfinished setups
+//
+// A key file without an account number is left by a setup that did not finish. Before a
+// new recovery code is shown, each one must be settled: checked (its key opened nothing and
+// no transaction of the wallet is pending) or discarded by the user. Settling only records
+// the file's ciphertext here; the file itself stays stored.
+
+const settledSlot = (chainId: number, vault: string) => `qwaddle:key-settled:${chainId}:${vault.toLowerCase()}`;
+
+function settledSet(chainId: number, vault: string): Set<string> {
+  const list = parseJson(localStorage.getItem(settledSlot(chainId, vault)) ?? "[]");
+  return new Set(Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : []);
+}
+
+/** Marks an unfinished key file as checked or discarded, so it no longer blocks a new setup. */
+export function settleUnfinished(chainId: number, vault: string, ct: string) {
+  const s = settledSet(chainId, vault);
+  s.add(ct);
+  localStorage.setItem(settledSlot(chainId, vault), JSON.stringify([...s]));
+}
+
+/** Pure: unfinished files (no account number) that are not settled yet, without duplicates. */
+export function pendingUnfinished(files: (KeyFile | null)[], settled: Set<string>): KeyFile[] {
+  const seen = new Set<string>();
+  const out: KeyFile[] = [];
+  for (const f of files) {
+    if (!f || f.accountId || settled.has(f.ct) || seen.has(f.ct)) continue;
+    seen.add(f.ct);
+    out.push(f);
+  }
+  return out;
+}
+
+/** Unfinished setups in this browser that still need a decision before a new code is shown. */
+export function unsettledUnfinished(chainId: number, vault: string): KeyFile[] {
+  return pendingUnfinished([loadKeyFile(chainId, vault), ...keyFileHistory(chainId, vault)], settledSet(chainId, vault));
 }
 
 /**
- * Parses an imported key file. Its leaf records are merged into this browser's records
- * with a margin (another device may have signed after the file was saved).
+ * Parses and checks an imported key file. It changes nothing in this browser: the leaf
+ * records the file carries are applied only once it is unlocked (applyKeyFileRecords).
  */
 export function parseKeyFile(text: string): KeyFile {
-  const f = JSON.parse(text) as KeyFile;
-  if (f.v !== 1 || f.kdf !== "PBKDF2-SHA256" || !f.ct || !f.salt || !f.iv) throw new Error("Not a Qwaddle key file");
-  for (const [id, used] of Object.entries(f.leaves ?? {})) {
-    if (/^[0-9a-f]{32}$/.test(id) && Number.isInteger(used)) markLeafUsed(id, used + NEW_DEVICE_GAP);
+  let f: unknown;
+  try {
+    f = JSON.parse(text);
+  } catch {
+    throw new Error("This is not a Qwaddle key file (it is damaged or not JSON).");
   }
-  for (const [id, digest] of Object.entries(f.pops ?? {})) {
-    if (/^[0-9a-f]{32}$/.test(id) && /^[0-9a-f]{64}$/.test(digest) && localStorage.getItem(popSlot(id)) === null) {
-      localStorage.setItem(popSlot(id), digest);
-    }
+  const problem = keyFileProblem(f);
+  if (problem) throw new Error(problem);
+  return f as KeyFile;
+}
+
+/**
+ * Merges the leaf record and proof digest a key file carries for one key into this
+ * browser's records, with a margin (another device may have signed after the file was
+ * saved). Call it after the password decrypted the file and its key matched the chain,
+ * with that key's id only, so records for unrelated keys never land here.
+ */
+export function applyKeyFileRecords(file: KeyFile, keyIdHex: string) {
+  const id = keyIdHex.toLowerCase();
+  const used = file.leaves?.[id];
+  if (typeof used === "number" && Number.isInteger(used) && used >= 0 && used < KEY_LEAVES) {
+    // The margin never reaches the last leaf: a record below 1023 must not make the key look exhausted.
+    markLeafUsed(id, Math.max(used, Math.min(used + NEW_DEVICE_GAP, KEY_LEAVES - 2)));
   }
-  return f;
+  const digest = file.pops?.[id];
+  if (typeof digest === "string" && /^[0-9a-f]{64}$/.test(digest) && localStorage.getItem(popSlot(id)) === null) {
+    localStorage.setItem(popSlot(id), digest);
+  }
 }
 
 /**
@@ -181,37 +391,110 @@ export function downloadKeyFile(file: KeyFile, opts: { records?: boolean; name?:
 // ------------------------------------------------------------ leaf watermark
 //
 // A one-time leaf must never sign two different messages. Before any signature leaves
-// the signer, the leaf is recorded here; the next signature uses
-// max(on-chain nextLeaf, highest recorded + 1). A failed or dropped transaction therefore
-// burns its leaf instead of risking reuse. The record is keyed by the LMS identifier I.
+// the signer, the leaf is recorded here (claimLeaf), so a failed or dropped transaction
+// burns its leaf instead of risking reuse. Records are keyed by the LMS identifier I.
 //
-// The record lives in this browser and in downloaded key files. A key this browser has
-// no record for was used elsewhere (another device, cleared storage), where signatures
-// may exist that have not reached the chain yet, so the first leaf used here skips
-// NEW_DEVICE_GAP leaves past the on-chain counter. Pick, record and sign run under a
-// Web Lock per key so two tabs cannot pick the same leaf.
+// Within one browser, pick, record and sign run under a Web Lock per key (an in-page
+// queue where Web Locks are missing), and every claim is announced on a BroadcastChannel so
+// other tabs see it at once.
+//
+// Nothing coordinates two devices. So a device takes the next leaf in order (the on-chain
+// counter) ONLY when the counter is exactly its own last signed leaf + 1: its own latest
+// signature landed and nobody signed after it, so any other device sees a counter that is
+// not its own last + 1. In every other case (another device signed since, this device never
+// signed this key, an own signature has not landed or was rejected in the wallet) the leaf
+// is drawn with crypto randomness from the window
+//   [floor + LEAF_GAP, floor + LEAF_GAP + LEAF_WINDOW - 1],  floor = max(on-chain, record + 1),
+// clipped below LEAVES - LEAF_RESERVE. A device in order takes `floor` and a device drawing
+// takes at least floor + 64, so those two never meet. Two devices that both draw at the same
+// floor at the same moment pick the same leaf with probability 1 / LEAF_WINDOW (1 in 256;
+// it was 1 in 8 with the stripes used before). That needs both of them to sign within the
+// same few seconds while neither was the last signer, so in practice it is far rarer.
+// The window is not the whole remaining range on purpose: each draw skips on average
+// LEAF_GAP + LEAF_WINDOW / 2 = 192 leaves; drawing from the whole range would skip half of
+// what is left each time and empty the tree after a few device switches.
+// The top LEAF_RESERVE leaves are only drawn from once the window no longer fits, so a key
+// rotation stays possible; leaves run out only when the counter itself passes 1023.
 
 export const NEW_DEVICE_GAP = 16;
+export const LEAF_GAP = 64;
+export const LEAF_WINDOW = 256;
+export const LEAF_RESERVE = 16;
 const leafSlot = (keyIdHex: string) => `qwaddle:leaf:${keyIdHex.toLowerCase()}`;
+/** Last leaf this browser itself signed (records imported from key files do not count). */
+const ownSlot = (keyIdHex: string) => `qwaddle:leaf-own:${keyIdHex.toLowerCase()}`;
 const popSlot = (keyIdHex: string) => `qwaddle:pop:${keyIdHex.toLowerCase()}`;
 
-export function nextSafeLeaf(keyIdHex: string, onchainNext: number): number {
-  const raw = localStorage.getItem(leafSlot(keyIdHex));
-  if (raw === null) return onchainNext + NEW_DEVICE_GAP;
-  return Math.max(onchainNext, Number(raw) + 1);
+/** Uniform integer in [0, n) from crypto.getRandomValues (rejection sampling, no modulo bias). */
+export function randomBelow(n: number): number {
+  if (!(n >= 1)) return 0;
+  const lim = Math.floor(0x1_0000_0000 / n) * n;
+  const buf = new Uint32Array(1);
+  for (;;) {
+    crypto.getRandomValues(buf);
+    if (buf[0] < lim) return buf[0] % n;
+  }
 }
 
+/** Lowest leaf that is still unused as far as this browser knows. */
+export function leafFloor(local: number | null, onchainNext: number): number {
+  return Math.max(onchainNext, local === null ? 0 : local + 1);
+}
+
+/**
+ * Leaf choice without storage. `local` is the highest leaf recorded as used here (any
+ * source), `own` the last leaf this browser signed itself; null when none. Returns LEAVES
+ * (1024) only when every leaf is used. `rand(n)` returns an integer in [0, n).
+ */
+export function pickLeaf(local: number | null, own: number | null, onchainNext: number, rand: (n: number) => number = randomBelow): number {
+  const top = KEY_LEAVES - 1;
+  const floor = leafFloor(local, onchainNext);
+  if (floor > top) return KEY_LEAVES;
+  // This browser signed last and that signature landed: nobody else has signed since.
+  if (own !== null && onchainNext === own + 1 && floor === onchainNext) return floor;
+  let lo = floor + LEAF_GAP;
+  let hi = Math.min(lo + LEAF_WINDOW - 1, top - LEAF_RESERVE);
+  if (lo > hi) {
+    // Near the end of the tree: anything above the counter, never the counter itself
+    // (a device that signed last takes exactly that one).
+    lo = Math.min(floor + 1, top);
+    hi = top;
+  }
+  return lo + rand(hi - lo + 1);
+}
+
+/** Leaves left as far as this browser knows (for meters; does not pick anything). */
+export function leavesLeft(keyIdHex: string, onchainNext: number): number {
+  return Math.max(0, KEY_LEAVES - leafFloor(readLeaf(leafSlot(keyIdHex)), onchainNext));
+}
+
+function readLeaf(k: string): number | null {
+  const raw = localStorage.getItem(k);
+  return raw !== null && /^\d+$/.test(raw) ? Number(raw) : null;
+}
+
+/** Picks the leaf for the next signature. Call it under withLeafLock, right before signing. */
+export function nextSafeLeaf(keyIdHex: string, onchainNext: number): number {
+  const id = keyIdHex.toLowerCase();
+  const local = maxOf(readLeaf(leafSlot(id)), heard.get(id) ?? null);
+  return pickLeaf(local, readLeaf(ownSlot(id)), onchainNext);
+}
+
+const maxOf = (a: number | null, b: number | null) => (a === null ? b : b === null ? a : Math.max(a, b));
+
 export function markLeafUsed(keyIdHex: string, leaf: number) {
-  const raw = localStorage.getItem(leafSlot(keyIdHex));
-  const used = raw === null ? -1 : Number(raw);
+  const used = readLeaf(leafSlot(keyIdHex)) ?? -1;
   if (leaf > used) localStorage.setItem(leafSlot(keyIdHex), String(leaf));
 }
 
-/** Records `leaf` (> 0) as used; throws if it or a later leaf was already recorded. */
+/** Records `leaf` (> 0) as used by this browser; throws if it or a later leaf was already recorded. */
 export function claimLeaf(keyIdHex: string, leaf: number) {
-  const raw = localStorage.getItem(leafSlot(keyIdHex));
-  if (raw !== null && leaf <= Number(raw)) throw new Error(`one-time key #${leaf} was already used`);
-  localStorage.setItem(leafSlot(keyIdHex), String(leaf));
+  const id = keyIdHex.toLowerCase();
+  const used = maxOf(readLeaf(leafSlot(id)), heard.get(id) ?? null);
+  if (used !== null && leaf <= used) throw new Error(`one-time key #${leaf} was already used`);
+  localStorage.setItem(leafSlot(id), String(leaf));
+  localStorage.setItem(ownSlot(id), String(leaf));
+  announce(id, leaf);
 }
 
 /** Leaf 0 signs one proof only. Throws if it already signed a different digest. */
@@ -222,13 +505,44 @@ export function checkPopDigest(keyIdHex: string, digestHex: string) {
   }
   localStorage.setItem(popSlot(keyIdHex), digestHex.toLowerCase());
   markLeafUsed(keyIdHex, 0);
+  if (readLeaf(ownSlot(keyIdHex)) === null) localStorage.setItem(ownSlot(keyIdHex), "0");
+  announce(keyIdHex.toLowerCase(), 0);
 }
 
-/** Runs `fn` while holding a lock on the key's leaf record, across tabs when the browser supports it. */
+// Claims announced by other tabs of this browser (also written to localStorage, which they share).
+const heard = new Map<string, number>();
+let channel: BroadcastChannel | null | undefined;
+function leafChannel(): BroadcastChannel | null {
+  if (channel !== undefined) return channel;
+  channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("qwaddle-leaf") : null;
+  channel?.addEventListener("message", (ev: MessageEvent) => {
+    const m = ev.data as { id?: unknown; leaf?: unknown };
+    if (typeof m?.id === "string" && typeof m.leaf === "number" && Number.isInteger(m.leaf)) {
+      heard.set(m.id, Math.max(heard.get(m.id) ?? -1, m.leaf));
+    }
+  });
+  return channel;
+}
+function announce(id: string, leaf: number) {
+  try {
+    leafChannel()?.postMessage({ id, leaf });
+  } catch {
+    /* no channel: localStorage alone carries the record */
+  }
+}
+
+const pageQueue = new Map<string, Promise<unknown>>();
+
+/** Runs `fn` while holding a lock on the key's leaf record: a Web Lock across tabs, else an in-page queue. */
 export async function withLeafLock<T>(keyIdHex: string, fn: () => Promise<T>): Promise<T> {
+  leafChannel(); // start listening before the first pick
+  const name = `qwaddle-leaf-${keyIdHex.toLowerCase()}`;
   const locks = (navigator as Navigator & { locks?: LockManager }).locks;
-  if (!locks) return fn();
-  return locks.request(`qwaddle-leaf-${keyIdHex.toLowerCase()}`, fn) as Promise<T>;
+  if (locks) return locks.request(name, fn) as Promise<T>;
+  const prev = pageQueue.get(name) ?? Promise.resolve();
+  const run = prev.catch(() => undefined).then(fn);
+  pageQueue.set(name, run);
+  return run;
 }
 
 /** Recovery secret shown to the user: 64 hex chars in groups of 4. */

@@ -49,7 +49,8 @@ export async function accountsOfWallet(c: Chain): Promise<bigint[]> {
 
 /**
  * If the connected wallet was proposed as this account's cosigner (SetCosigner), accepts
- * the role first. The vault only moves the cosigner once the new wallet sends this.
+ * the role. The vault only moves the cosigner once the new wallet sends this. Only called
+ * from an explicit "Accept cosigner role" action, never as a side effect of another one.
  */
 export async function acceptCosignerIfPending(c: Chain, accountId: bigint, onStep?: (s: string) => void) {
   const pendingCos = await c.publicClient.readContract({
@@ -85,17 +86,37 @@ export async function acceptTreasuryControl(c: Chain, onStep?: (s: string) => vo
   if (!(await acceptCosignerIfPending(c, 1n, onStep))) throw new Error("This wallet is not the proposed treasury cosigner.");
 }
 
-/** Builds the main key for the account's current epoch and checks it matches on-chain. */
+/** Thrown by unlockMainKey when the key file no longer (or never) controls the account. */
+export class StaleKeyError extends Error {}
+
+/** Whether an on-chain account record is empty (the account number was never opened). */
+export const accountMissing = (a: { cosigner: string }) => a.cosigner.toLowerCase() === ZERO;
+
+/**
+ * Builds the main key for the account's current epoch and checks it matches on-chain.
+ * Sends nothing: a pending cosigner role is accepted separately (acceptCosignerIfPending).
+ */
 export async function unlockMainKey(c: Chain, master: Uint8Array, accountId: bigint, onStep?: (s: string) => void): Promise<PqKey> {
   const a = await readAccount(c, accountId);
+  if (accountMissing(a)) {
+    throw new StaleKeyError(`PQ #${accountId} does not exist on this vault. Check that the key file is for this network.`);
+  }
+  onStep?.("Building LMS tree…");
   const key = await loadKey("main", master, KeyPurpose.Main, c.chainId, c.deployment.vault, a.keyEpoch);
   const onchain = `${a.main.I.slice(2)}${a.main.T.slice(2)}`.toLowerCase();
   if (toHex(key.pub.subarray(8)) !== onchain) {
-    throw new Error(
-      "This key does not control the account. It was rotated or recovered with another key, or a recovery to this key has not been finalized yet.",
+    // A recovery to this very key may be waiting; otherwise the file is out of date for good.
+    const next = await loadKey("main-next", master, KeyPurpose.Main, c.chainId, c.deployment.vault, a.keyEpoch + 1);
+    const rec = await pendingRecovery(c, accountId).catch(() => null);
+    if (rec && rec.readyAt > 0n && `${rec.newMain.I.slice(2)}${rec.newMain.T.slice(2)}`.toLowerCase() === toHex(next.pub.subarray(8))) {
+      throw new Error(
+        `A recovery to this key is pending. Finalize it from wallet ${rec.newCosigner} after ${new Date(Number(rec.readyAt) * 1000).toLocaleString("en-US")}, then unlock.`,
+      );
+    }
+    throw new StaleKeyError(
+      `This key file no longer controls PQ #${accountId}. A key rotation or a recovery replaced it, or the recovery it was made for was cancelled. Use an earlier key file or import your current backup.`,
     );
   }
-  await acceptCosignerIfPending(c, accountId, onStep);
   return key;
 }
 
@@ -115,10 +136,10 @@ async function isKeyUsed(c: Reader, pub: Uint8Array) {
 }
 
 /**
- * The account a main key opened, found through AccountOpened events of this wallet
- * (mainKeyId is the key's identifier I). Null when the key opened nothing from this wallet.
+ * The account a main key opened, found through AccountOpened events of this wallet, or of
+ * any wallet with `anyWallet` (mainKeyId is the key's identifier I). Null when none.
  */
-export async function accountOpenedWithKey(c: Chain, mainPub: Uint8Array): Promise<bigint | null> {
+export async function accountOpenedWithKey(c: Reader & { account?: Address }, mainPub: Uint8Array, anyWallet = false): Promise<bigint | null> {
   const want = hex(mainPub.subarray(8, 24)).toLowerCase();
   const head = await c.publicClient.getBlockNumber({ cacheTime: 0 });
   const STEP = 20_000n;
@@ -129,7 +150,7 @@ export async function accountOpenedWithKey(c: Chain, mainPub: Uint8Array): Promi
         address: c.deployment.vault,
         abi: vaultAbi,
         eventName: "AccountOpened",
-        args: { cosigner: c.account },
+        args: anyWallet || !c.account ? undefined : { cosigner: c.account },
         fromBlock: from,
         toBlock: to,
       }),
@@ -177,6 +198,23 @@ export async function openAccount(c: Chain, master: Uint8Array, recoverySecret: 
   if (!opened) throw new Error("Account not found after opening");
   const id = opened.args.accountId;
   return { accountId: id, main, receipt, alreadyOpen: false };
+}
+
+/**
+ * Transactions of the connected wallet that are sent but not mined yet: pending nonce minus
+ * mined nonce, asked of the public RPC and of the wallet's own RPC (which sees its own
+ * queue first). The larger answer wins; a source that fails counts as 0.
+ */
+export async function pendingTxCount(c: Chain): Promise<number> {
+  const mined = await c.publicClient.getTransactionCount({ address: c.account, blockTag: "latest" });
+  const fromPublic = await c.publicClient.getTransactionCount({ address: c.account, blockTag: "pending" }).catch(() => mined);
+  const fromWallet = await (c.walletClient.request as (a: { method: string; params: unknown[] }) => Promise<unknown>)({
+    method: "eth_getTransactionCount",
+    params: [c.account, "pending"],
+  })
+    .then((x) => (typeof x === "string" ? Number(BigInt(x)) : mined))
+    .catch(() => mined);
+  return Math.max(0, Math.max(fromPublic, fromWallet) - mined);
 }
 
 /** Readable reason from an OpFailed event's revert data. */
@@ -246,14 +284,24 @@ async function preflight(c: Chain, accountId: bigint, opType: OpType, opData: He
  * OpFailedError. A transaction that lands after the signed deadline reverts with Expired.
  */
 export async function execute(c: Chain, key: PqKey, accountId: bigint, opType: OpType, opData: Hex, onStep: (s: string) => void) {
-  await acceptCosignerIfPending(c, accountId, onStep);
   const a = await readAccount(c, accountId);
-  if (a.cosigner.toLowerCase() !== c.account.toLowerCase()) throw new Error("Connected wallet is not this account's cosigner");
+  if (a.cosigner.toLowerCase() !== c.account.toLowerCase()) {
+    // A proposed cosigner takes over only through the explicit "Accept cosigner role" action.
+    const proposed = await pendingCosignerOf(c, accountId).catch(() => null);
+    if (proposed && proposed.toLowerCase() === c.account.toLowerCase()) {
+      throw new Error(
+        `This wallet was proposed as the cosigner of PQ #${accountId} but has not accepted the role yet. Use "Accept cosigner role" first; nothing was signed.`,
+      );
+    }
+    throw new Error("Connected wallet is not this account's cosigner");
+  }
   onStep("Checking the operation…");
   await preflight(c, accountId, opType, opData);
   const until = await deadline(c);
   const { leaf, sig } = await withLeafLock(key.keyId, async () => {
-    const leaf = nextSafeLeaf(key.keyId, a.nextLeaf);
+    // Fresh counter right before the pick: another device may have signed meanwhile.
+    const fresh = await readAccount(c, accountId);
+    const leaf = nextSafeLeaf(key.keyId, Math.max(a.nextLeaf, fresh.nextLeaf));
     if (leaf >= LEAVES) throw new Error("All 1,024 one-time keys are used. Use account recovery.");
     onStep(`Signing with one-time key #${leaf}…`);
     const sig = await signOp(key, {
@@ -271,6 +319,14 @@ export async function execute(c: Chain, key: PqKey, accountId: bigint, opType: O
   const args = [accountId, opType, opData, until, hex(sig)] as const;
   // execute() reverts as a whole when the operation runs out of gas; leave headroom so it
   // does not happen to an honest call.
+  //
+  // The estimate needs the real signature: execute() verifies it before running the
+  // operation, so any dummy signature reverts with BadSignature and gives no estimate. The
+  // signature therefore reaches the RPC before the wallet prompt, and stays public even if
+  // the user rejects there. Residual risk: that leaf is recorded as used here and is never
+  // signed again by this browser, so a second signature for it can only come from another
+  // device picking the same leaf (see pickLeaf in keystore.ts), and both signatures would
+  // have to be used before the vault's counter passes the leaf by the cosigner wallet itself.
   const gas = await c.publicClient.estimateContractGas({
     address: c.deployment.vault,
     abi: vaultAbi,
@@ -295,6 +351,13 @@ export async function execute(c: Chain, key: PqKey, accountId: bigint, opType: O
     // A transaction mined after the deadline reverts with Expired; say so plainly.
     const now = await c.publicClient.getBlock({ blockTag: "latest" }).then((b) => b.timestamp, () => 0n);
     if (now > until) throw new Error(errorText("Expired"));
+    // The counter moved past our leaf without our transaction: another device signed first.
+    const after = await readAccount(c, accountId).then((x) => x.nextLeaf, () => 0);
+    if (e instanceof Error && /reverted/i.test(e.message) && after > leaf) {
+      throw new Error(
+        `Another device used this vault key at the same time, so one-time key #${leaf} was used up and nothing changed. Try again.`,
+      );
+    }
     throw e;
   }
   const [failed] = parseEventLogs({ abi: vaultAbi, eventName: "OpFailed", logs: receipt.logs });

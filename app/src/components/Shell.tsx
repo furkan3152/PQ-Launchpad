@@ -1,6 +1,7 @@
 /** App frame: sticky header (logo, search, nav, account), mobile tab bar, footer. */
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { explorerAddress } from "../lib/chain";
+import { explorerAddress, type Chain } from "../lib/chain";
+import { hasKeyFile } from "../lib/keystore";
 import { listCollections, type Collection } from "../lib/market";
 import type { Route } from "../router";
 import { go } from "../router";
@@ -217,7 +218,9 @@ export function SearchBox({ query, setQuery, autoFocus, onNavigate, shortcut }: 
 
 function useBalance() {
   const { chain, version } = useApp();
-  return useLoad(() => (chain ? chain.publicClient.getBalance({ address: chain.account }) : null), [chain, version]).data;
+  const { data, stale } = useLoad(() => (chain ? chain.publicClient.getBalance({ address: chain.account }) : null), [chain, version]);
+  // A failed reload keeps the old figure: show "…" until a fresh read lands (it retries).
+  return stale ? undefined : data;
 }
 
 async function switchWallet() {
@@ -235,6 +238,9 @@ function accountItems(isAdmin: boolean, disconnect: () => void): (MenuItem | "se
   ];
 }
 
+/** Status line for a connected wallet without an unlocked vault. */
+const lockedLabel = (c: Chain) => (hasKeyFile(c.chainId, c.deployment.vault) ? "PQ key locked" : "No PQ vault yet");
+
 function AccountSummary() {
   const { chain, session } = useApp();
   if (!chain) return null;
@@ -242,7 +248,7 @@ function AccountSummary() {
     <div className="stack tight">
       <div className="row tight">
         <span className={`pq-dot ${session ? "" : "setup"}`} aria-hidden />
-        <span className="small">{session ? `PQ #${session.accountId}` : "PQ key locked"}</span>
+        <span className="small">{session ? `PQ #${session.accountId}` : lockedLabel(chain)}</span>
       </div>
       <CopyAddress address={chain.account} />
     </div>
@@ -267,8 +273,8 @@ export function AccountPill() {
       items={accountItems(!!(gate?.isAdmin || gate?.isPendingAdmin), disconnect)}
       trigger={({ ref, ...p }) => (
         <button ref={ref} type="button" className="acct" aria-label={`Account ${short(chain.account)}`} {...p}>
-          <span className={`pq-dot ${session ? "" : "setup"}`} title={session ? "PQ vault unlocked" : "PQ key locked"} aria-hidden />
-          <span className="bal">{balance === undefined ? "…" : `${eth(balance)} ETH`}</span>
+          <span className={`pq-dot ${session ? "" : "setup"}`} title={session ? "PQ vault unlocked" : lockedLabel(chain)} aria-hidden />
+          <span className="bal">{balance === undefined ? "…" : `${eth(balance, 3)} ETH`}</span>
           <span className="av">
             <img src="/qelvin-32.png" alt="" width={28} height={28} />
           </span>

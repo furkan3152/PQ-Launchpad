@@ -3,9 +3,10 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import type { Address } from "viem";
 import { useApp } from "../state";
 import { explain } from "../lib/chain";
-import { retryDelayMs, shouldAutoRetry } from "../lib/resilience";
+import { MAX_AUTO_RETRIES, retryDelayMs, shouldAutoRetry } from "../lib/resilience";
 import { ethFull, ethNumText, ethShort } from "../lib/ethText";
 import { collectionImage, isNotRevealed, tokenImage, type Collection } from "../lib/market";
+import { isContractVerdict } from "../lib/chain";
 import { Qelvin } from "./Qelvin";
 
 /**
@@ -50,31 +51,68 @@ export function mintedPct(part: bigint | number, total: bigint | number) {
 export const rarityReady = (minted: bigint | number, supply: bigint | number) =>
   (Number(supply) > 0 && Number(minted) >= Number(supply)) || (Number(minted) >= 100 && Number(minted) * 10 >= Number(supply));
 
+/** Automatic retries of a failed load by default (see MAX_AUTO_RETRIES); expensive loads ask for fewer. */
+export interface LoadOptions {
+  /** Automatic retries after a failure in a row (default MAX_AUTO_RETRIES). Use 2 for expensive loads such as log scans. */
+  maxRetries?: number;
+  /** Errors that are a final answer and are not retried; contract verdicts always are. */
+  isFinal?: (e: unknown) => boolean;
+}
+
+export interface Loaded<T> {
+  data: T | undefined;
+  /** Short readable message of the latest failed load; cleared when a load succeeds or the deps change. */
+  error: string | null;
+  /** The latest load failed and `data` is from an earlier load, so it may be out of date. */
+  stale: boolean;
+  /** The latest failure is a final answer (a contract verdict): it is not retried by itself. */
+  final: boolean;
+  /** Runs the load again now (old data stays on screen meanwhile). */
+  retry: () => void;
+  /** Goes up on every failed pass that may be retried. */
+  failures: number;
+}
+
 /**
  * Loads a promise-returning getter and re-runs it when deps change. `error` is a short
- * readable message (never viem's full dump with the request body); `retry` runs the
- * getter again and keeps the old data on screen while it does. `failures` goes up on
- * every failed pass (feed it to useAutoRetry).
+ * readable message (never viem's full dump with the request body). A failed load retries
+ * by itself with backoff (useAutoRetry: waits while the tab is hidden or offline, at most
+ * `maxRetries` in a row), never for a contract verdict; `stale` marks data left over from
+ * an earlier load.
  */
-export function useLoad<T>(
-  fn: () => Promise<T> | null,
-  deps: unknown[],
-): { data: T | undefined; error: string | null; retry: () => void; failures: number } {
+export function useLoad<T>(fn: () => Promise<T> | null, deps: unknown[], opts: LoadOptions = {}): Loaded<T> {
   const [data, setData] = useState<T>();
   const [error, setError] = useState<string | null>(null);
+  const [final, setFinal] = useState(false);
   const [failures, setFailures] = useState(0);
   const [nonce, setNonce] = useState(0);
+  const lastDeps = useRef<unknown[] | null>(null);
+  const isFinal = useRef(opts.isFinal);
+  isFinal.current = opts.isFinal;
   useEffect(() => {
+    const depsChanged = !lastDeps.current || lastDeps.current.length !== deps.length || deps.some((d, i) => !Object.is(d, lastDeps.current![i]));
+    lastDeps.current = deps;
+    if (depsChanged) {
+      // New question: forget the old failure (a retry keeps it on screen until it succeeds).
+      setError(null);
+      setFinal(false);
+    }
     let live = true;
     const p = fn();
     if (!p) return;
-    setError(null);
     p.then(
-      (v) => live && setData(v),
+      (v) => {
+        if (!live) return;
+        setData(v);
+        setError(null);
+        setFinal(false);
+      },
       (e) => {
         if (!live) return;
         setError(explain(e));
-        setFailures((f) => f + 1);
+        const verdict = isContractVerdict(e) || !!isFinal.current?.(e);
+        setFinal(verdict);
+        if (!verdict) setFailures((f) => f + 1);
       },
     );
     return () => {
@@ -83,7 +121,8 @@ export function useLoad<T>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, nonce]);
   const retry = useCallback(() => setNonce((n) => n + 1), []);
-  return { data, error, retry, failures };
+  useAutoRetry(error !== null && !final, error === null && data !== undefined, retry, failures, opts.maxRetries);
+  return { data, error, stale: error !== null && data !== undefined, final, retry, failures };
 }
 
 const pageVisible = () => typeof document === "undefined" || document.visibilityState === "visible";
@@ -95,16 +134,16 @@ const browserOnline = () => typeof navigator === "undefined" || navigator.onLine
  * going even when the caller leaves its error on screen during the retry. Retries wait
  * while the tab is hidden or the browser is offline, and run at once (backoff reset)
  * when the tab comes back or the network returns. After MAX_AUTO_RETRIES in a row it
- * stops until one of those events.
+ * stops until one of those events (`maxRetries` lowers that cap for expensive loads).
  */
-export function useAutoRetry(failed: boolean, succeeded: boolean, retry: () => void, failures = 0) {
+export function useAutoRetry(failed: boolean, succeeded: boolean, retry: () => void, failures = 0, maxRetries = MAX_AUTO_RETRIES) {
   const tries = useRef(0);
   useEffect(() => {
     if (succeeded) tries.current = 0;
   }, [succeeded]);
   useEffect(() => {
     if (!failed) return;
-    const t = shouldAutoRetry(tries.current, pageVisible(), browserOnline())
+    const t = shouldAutoRetry(tries.current, pageVisible(), browserOnline()) && tries.current < maxRetries
       ? window.setTimeout(() => {
           if (!pageVisible() || !browserOnline()) return; // the visibility/online handlers take over
           tries.current++;
@@ -125,7 +164,7 @@ export function useAutoRetry(failed: boolean, succeeded: boolean, retry: () => v
       document.removeEventListener("visibilitychange", onVis);
       window.removeEventListener("online", onBack);
     };
-  }, [failed, failures, retry]);
+  }, [failed, failures, retry, maxRetries]);
 }
 
 /**

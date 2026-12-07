@@ -10,6 +10,7 @@ import "./styles/index.css";
 import { isFramed } from "./lib/frame";
 import { AppProvider } from "./state";
 import { App } from "./App";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 
 const root = createRoot(document.getElementById("root")!);
 
@@ -29,9 +30,11 @@ if (isFramed(window)) {
 } else {
   root.render(
     <StrictMode>
-      <AppProvider>
-        <App />
-      </AppProvider>
+      <ErrorBoundary>
+        <AppProvider>
+          <App />
+        </AppProvider>
+      </ErrorBoundary>
     </StrictMode>,
   );
 }

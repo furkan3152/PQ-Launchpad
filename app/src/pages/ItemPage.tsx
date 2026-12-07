@@ -62,7 +62,6 @@ import {
   fmtInt,
   rarityReady,
   riseStyle,
-  useAutoRetry,
   useLoad,
   useRefreshOnVisible,
   revealRetryMs,
@@ -235,7 +234,7 @@ type ModalState =
 // ------------------------------------------------------------------ page
 
 export function ItemPage({ address, tokenId }: { address: Address; tokenId: bigint }) {
-  const { reader, version } = useApp();
+  const { reader, readerError, retryReader, version } = useApp();
   const [tick, setTick] = useState(0);
   // Other people's listings and sales: re-read when the tab comes back or every minute.
   const fresh = useRefreshOnVisible();
@@ -244,8 +243,7 @@ export function ItemPage({ address, tokenId }: { address: Address; tokenId: bigi
   const current = load.data && load.data.key === `${lc(address)}:${tokenId}` ? load.data : undefined;
   const missing = current && "missing" in current ? current : undefined;
   const data = current && !("missing" in current) ? current : undefined;
-  // A failed load (network, node) retries by itself with backoff until it works.
-  useAutoRetry(!!error && !current, !!current, load.retry, load.failures);
+  // A failed load (network, node) retries by itself with backoff until it works (useLoad).
   useDocTitle(data ? `${data.col.name} #${tokenId.toString()}` : missing ? "Item not found" : null);
   const { map: all, done } = useAllTraits(data?.col);
   const rarity = useRarity(data, all, done);
@@ -263,6 +261,23 @@ export function ItemPage({ address, tokenId }: { address: Address; tokenId: bigi
   }, [revealing, revealTries, data]);
 
   if (missing?.missing === "collection" || (error && !current && isNotCollection(error))) return <NotCollectionWarning address={address} />;
+  if (!reader && readerError)
+    return (
+      <div className="page">
+        <EmptyState
+          as="h1"
+          title="Could not reach the network"
+          pose="think"
+          action={
+            <Button variant="primary" icon="refresh" onClick={retryReader}>
+              Retry
+            </Button>
+          }
+        >
+          {readerError}
+        </EmptyState>
+      </div>
+    );
   if (missing)
     return (
       <div className="page">

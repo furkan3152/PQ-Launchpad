@@ -19,7 +19,7 @@ import { useApp } from "../state";
 import { explain, onTx, type Reader } from "../lib/chain";
 import { ethInputError, ethInputText as ethInput, groupInt, parseEthInput } from "../lib/ethText";
 import { OpType } from "../lib/digest";
-import { nextSafeLeaf } from "../lib/keystore";
+import { hasKeyFile, leavesLeft } from "../lib/keystore";
 import { accountsOfWallet, buy, depositNft, execute, LEAVES, readAccount, vaultApproved } from "../lib/session";
 import { readCollection, tokenState, type Collection, type Listing } from "../lib/market";
 import {
@@ -90,7 +90,7 @@ export function useSignaturesLeft() {
   const { data } = useLoad(
     () =>
       chain && session
-        ? readAccount(chain, session.accountId).then((a) => LEAVES - Math.min(LEAVES, nextSafeLeaf(session.key.keyId, a.nextLeaf)))
+        ? readAccount(chain, session.accountId).then((a) => leavesLeft(session.key.keyId, a.nextLeaf))
         : null,
     [chain, session, version],
   );
@@ -281,8 +281,8 @@ function vaultGate({ chain, session, connectWallet }: ReturnType<typeof useApp>,
         <Button size="lg" variant="ghost" onClick={onClose}>
           Cancel
         </Button>
-        <ButtonLink size="lg" to="/vault" variant="primary" icon="key" data-autofocus onClick={onClose}>
-          Unlock vault to {verb}
+        <ButtonLink size="lg" to="/me" variant="primary" icon="key" data-autofocus onClick={onClose}>
+          {hasKeyFile(chain.chainId, chain.deployment.vault) ? "Unlock" : "Create a"} vault to {verb}
         </ButtonLink>
       </>
     );

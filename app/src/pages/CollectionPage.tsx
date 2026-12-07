@@ -3,6 +3,7 @@ import { formatEther, parseEventLogs, type Address } from "viem";
 import { collectionAbi, factoryAbi, vaultAbi } from "../abi.generated";
 import { useApp } from "../state";
 import { explain, type Reader } from "../lib/chain";
+import { hasKeyFile } from "../lib/keystore";
 import {
   activeListings,
   activity,
@@ -198,9 +199,10 @@ function useCollection(address: Address) {
 // ------------------------------------------------------------------ page
 
 export function CollectionPage({ address, tab }: { address: Address; tab: "items" | "activity" }) {
+  const { readerError, retryReader, reader } = useApp();
   const { data, error, notFound, slow, retry } = useCollection(address);
   if (notFound || isNotCollection(error)) return <NotCollectionWarning address={address} />;
-  if (error && !data)
+  if (!data && ((!reader && readerError) || error))
     return (
       <div className="page">
         <EmptyState
@@ -209,14 +211,14 @@ export function CollectionPage({ address, tab }: { address: Address; tab: "items
           pose="think"
           action={
             <>
-              <Button variant="primary" icon="refresh" onClick={retry}>
+              <Button variant="primary" icon="refresh" onClick={!reader ? retryReader : retry}>
                 Retry
               </Button>
               <ButtonLink to="/">Back to Explore</ButtonLink>
             </>
           }
         >
-          {error} We'll keep trying in the background.
+          {!reader ? readerError : error} We'll keep trying in the background.
         </EmptyState>
       </div>
     );
@@ -554,7 +556,7 @@ function MintBody({ col, state, onDone }: { col: Collection; state: "live" | "so
             </Button>
           ) : !session ? (
             <ButtonLink to="/me" variant="primary" size="lg" className="grow" icon="key">
-              Unlock vault to mint
+              {hasKeyFile(chain.chainId, chain.deployment.vault) ? "Unlock vault to mint" : "Create a vault to mint"}
             </ButtonLink>
           ) : (
             <Button

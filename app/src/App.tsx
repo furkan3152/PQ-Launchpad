@@ -70,7 +70,7 @@ function ResetNotice() {
 }
 
 export function App() {
-  const { readerError, gateError, refreshGate } = useApp();
+  const { readerError, gateError, refreshGate, retryReader } = useApp();
   const route = useRoute();
   const [query, setQuery] = useState("");
   const key = pageKey(route);
@@ -106,6 +106,9 @@ export function App() {
       {readerError && route.page !== "treasury-keys" && (
         <div className="strip" role="status">
           Cannot reach the network: {readerError}
+          <Button size="sm" variant="ghost" icon="refresh" onClick={retryReader}>
+            Retry
+          </Button>
         </div>
       )}
       {!readerError && gateError && route.page !== "treasury-keys" && (
