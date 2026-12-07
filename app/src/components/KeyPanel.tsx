@@ -30,6 +30,7 @@ import {
   accountOpenedWithKey,
   accountsOfWallet,
   openAccount,
+  pendingCosignerOf,
   readAccount,
   unlockMainKey,
   type OnchainAccount,
@@ -187,7 +188,10 @@ function UnlockCard({ file, importButton, importNote }: { file: KeyFile; importB
   const [step, setStep] = useState<string | null>(null);
   const id = BigInt(file.accountId!);
   const { data: acct } = useLoad(() => readAccount(c, id).catch(() => null), [c, file.accountId]);
-  const wrongWallet = acct && acct.cosigner.toLowerCase() !== c.account.toLowerCase() ? acct.cosigner : null;
+  const { data: proposed } = useLoad(() => pendingCosignerOf(c, id).catch(() => null), [c, file.accountId]);
+  // The wallet was proposed as cosigner (e.g. the treasury hand-off): unlocking accepts it.
+  const incoming = !!proposed && proposed.toLowerCase() === c.account.toLowerCase();
+  const wrongWallet = acct && !incoming && acct.cosigner.toLowerCase() !== c.account.toLowerCase() ? acct.cosigner : null;
 
   async function unlock() {
     if (!password || busy) return;
@@ -228,6 +232,11 @@ function UnlockCard({ file, importButton, importNote }: { file: KeyFile; importB
         PQ #{file.accountId} · key file stored in this browser (encrypted). Your password decrypts it here; it never leaves
         this device.
       </p>
+      {incoming && (
+        <Callout tone="gold" icon="key">
+          This wallet was proposed as the cosigner of PQ #{file.accountId}. Unlocking asks your wallet to accept it first (one transaction).
+        </Callout>
+      )}
       {wrongWallet && (
         <Callout tone="feet" icon="wallet">
           This account's cosigner is <span className="mono">{wrongWallet.slice(0, 6)}…{wrongWallet.slice(-4)}</span>. You can unlock

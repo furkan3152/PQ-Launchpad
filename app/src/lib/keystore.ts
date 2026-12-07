@@ -156,8 +156,8 @@ export function parseKeyFile(text: string): KeyFile {
 
 /**
  * Downloads the key file with this browser's leaf records in it. A freshly generated key
- * (the treasury setup) passes `records: false`: nothing has signed with it yet, and the
- * records of this browser's other keys do not belong in its file.
+ * (the treasury setup) passes `records: false`: the records of this browser's other keys
+ * do not belong in its file; only the file's own records (its leaf-0 hand-off) are kept.
  */
 export function downloadKeyFile(file: KeyFile, opts: { records?: boolean; name?: string } = {}) {
   const leaves: Record<string, number> = {};
@@ -167,7 +167,9 @@ export function downloadKeyFile(file: KeyFile, opts: { records?: boolean; name?:
     if (k.startsWith("qwaddle:leaf:")) leaves[k.slice(13)] = Number(localStorage.getItem(k));
     else if (k.startsWith("qwaddle:pop:")) pops[k.slice(12)] = localStorage.getItem(k) ?? "";
   }
-  const out: KeyFile = { ...file, leaves, pops };
+  // records: false keeps only the records the file already carries (the treasury setup
+  // puts its leaf-0 hand-off there).
+  const out: KeyFile = opts.records === false ? { ...file, leaves: { ...file.leaves }, pops: { ...file.pops } } : { ...file, leaves, pops };
   const blob = new Blob([JSON.stringify(out, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);

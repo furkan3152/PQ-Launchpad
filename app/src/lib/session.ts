@@ -45,7 +45,7 @@ export async function accountsOfWallet(c: Chain): Promise<bigint[]> {
  * If the connected wallet was proposed as this account's cosigner (SetCosigner), accepts
  * the role first. The vault only moves the cosigner once the new wallet sends this.
  */
-async function acceptCosignerIfPending(c: Chain, accountId: bigint, onStep?: (s: string) => void) {
+export async function acceptCosignerIfPending(c: Chain, accountId: bigint, onStep?: (s: string) => void) {
   const pendingCos = await c.publicClient.readContract({
     address: c.deployment.vault,
     abi: vaultAbi,
@@ -63,6 +63,20 @@ async function acceptCosignerIfPending(c: Chain, accountId: bigint, onStep?: (s:
     chain: c.walletClient.chain,
   }));
   return true;
+}
+
+/** Wallet proposed as the next cosigner of `accountId` (SetCosigner), or null. */
+export async function pendingCosignerOf(c: Reader, accountId: bigint): Promise<Address | null> {
+  const p = await c.publicClient.readContract({ address: c.deployment.vault, abi: vaultAbi, functionName: "pendingCosigner", args: [accountId] });
+  return p === ZERO ? null : p;
+}
+
+/**
+ * Treasury hand-off, last step: the owner wallet accepts the cosigner role of account 1
+ * that the deploy script proposed with the owner's signed hand-off. Needs no key.
+ */
+export async function acceptTreasuryControl(c: Chain, onStep?: (s: string) => void) {
+  if (!(await acceptCosignerIfPending(c, 1n, onStep))) throw new Error("This wallet is not the proposed treasury cosigner.");
 }
 
 /** Builds the main key for the account's current epoch and checks it matches on-chain. */

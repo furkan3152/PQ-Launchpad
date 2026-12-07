@@ -35,9 +35,31 @@
  *   GAS_BUDGET             gas units the whole run may use (default: measured on the dev chain,
  *                          see GAS_UNITS below). The deployer must hold 2x that at the current
  *                          gas price before anything is sent.
+ *   TREASURY_HANDOFF_FILE  path to qwaddle-treasury-handoff-<chain>.json from the Treasury keys page,
+ *                          or instead the three lines TREASURY_HANDOFF_COSIGNER, TREASURY_HANDOFF_DEADLINE,
+ *                          TREASURY_HANDOFF_SIG. The owner signed SetCosigner(owner wallet) for account 1
+ *                          with leaf 0 of the treasury main key. Checked offline before anything is
+ *                          sent (chain, vault, keys, deadline at least 2 h away, LMS signature), and
+ *                          sent by the deployer after Genesis is sealed, before NEW_ADMIN. The owner
+ *                          then calls acceptCosigner(1). Required on mainnet whenever the deployer is
+ *                          the treasury cosigner (always with DEPLOY_GENESIS=1).
+ *                          On mainnet NEW_ADMIN, when set, must equal the hand-off wallet, unless
+ *                          HANDOFF_OWNER_DIFFERS_OK=1 (a different one is usually a typo).
  *   NEW_ADMIN=0x...        after deploying, propose this address as factory admin
  *                          (two-step: it must call acceptAdmin(), e.g. in the admin panel).
  *   OPEN_LAUNCHES=1        open launching to everyone (irreversible).
+ *   FINISH=1               finish a run that stopped after the core contracts were deployed
+ *                          (also what GENESIS_RESUME does after the Genesis setup): sends the
+ *                          hand-off, OPEN_LAUNCHES and NEW_ADMIN if not done yet, skipping each
+ *                          step the chain already shows as done. Rerun with the same env.
+ *                          A hand-off the chain already shows as sent or accepted is not checked
+ *                          again (so an expired deadline does not block NEW_ADMIN). An unsent one
+ *                          needs at least 30 minutes left.
+ *   HANDOFF_EXPIRED_OK=1   GENESIS_RESUME / FINISH only: when the hand-off can no longer be sent
+ *                          (deadline passed or under 30 minutes away), continue without it, so the
+ *                          deployer can still seal Genesis on mainnet. Leaf 0 of the treasury key
+ *                          must never sign a second hand-off. The owner then takes account 1 with
+ *                          the recovery code on the Security tab of the Vault page (waits RECOVERY_DELAY).
  *   PREDICT_ONLY=1         print the predicted vault address and exit.
  *   CONFIRM_MAINNET=4663   required on chain 4663. The script prints a full summary first.
  *
@@ -50,6 +72,18 @@ import { fileURLToPath } from "node:url";
 import { network } from "hardhat";
 import { formatEther, formatGwei, getAddress, getContractAddress, isAddress, parseEther, toHex, type Address, type Hex } from "viem";
 import { KeyPurpose, buildTree } from "@qwaddle/pq-signer";
+import {
+  HANDOFF_RESUME_MARGIN,
+  checkHandoffVsNewAdmin,
+  handoffFromEnv,
+  handoffNextSteps,
+  handoffState,
+  openLaunchesOnce,
+  proposeAdmin,
+  sendHandoff,
+  verifyHandoff,
+  type Handoff,
+} from "./treasury-handoff.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -155,29 +189,118 @@ async function setupGenesis(address: Address, genesis: GenesisTraits) {
 }
 let gasUsed = 0n;
 
-if (process.env.GENESIS_RESUME) {
-  const address_ = address("GENESIS_RESUME", process.env.GENESIS_RESUME);
-  const dep = JSON.parse(readFileSync(deploymentFile, "utf8")) as { chainId: number; factory: Address; vault: Address };
+async function printHandoffNextSteps(vault: { read: unknown }, factory: { read: unknown }, h: Handoff, tx: Hex | null) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  console.log((await handoffNextSteps(vault as any, factory as any, h, tx)).join("\n"));
+}
+
+const newAdmin = process.env.NEW_ADMIN ? address("NEW_ADMIN", process.env.NEW_ADMIN) : undefined;
+const openLaunches = process.env.OPEN_LAUNCHES === "1";
+const handoffExpiredOk = process.env.HANDOFF_EXPIRED_OK === "1";
+
+if (process.env.GENESIS_RESUME || process.env.FINISH === "1") {
+  // Finishes a run that stopped after the core contracts were deployed: the Genesis setup
+  // (GENESIS_RESUME), the hand-off, OPEN_LAUNCHES and NEW_ADMIN. Deploys nothing new; every
+  // step reads the chain first and is skipped when already done, so it can be rerun.
+  const me = getAddress(deployer!.account.address);
+  const dep = JSON.parse(readFileSync(deploymentFile, "utf8")) as { chainId: number; factory: Address; vault: Address; genesis?: Address };
   if (BigInt(dep.chainId) !== chainId) throw new Error(`${deploymentFile} is for chain ${dep.chainId}, not ${chainId}`);
   const factory = await viem.getContractAt("QwaddleFactory", dep.factory);
-  if (!(await factory.read.isCollection([address_]))) throw new Error(`${address_} is not a collection of factory ${dep.factory}`);
-  const col = await viem.getContractAt("QwaddleCollection", address_);
-  const [accountId, onchain, name] = await Promise.all([col.read.creatorAccountId(), col.read.onchainTraits(), col.read.name()]);
-  const genesis = genesisTraits();
-  if (accountId !== 1n || !onchain || name !== genesis.name) {
-    throw new Error(`${address_} is not the Genesis collection (account ${accountId}, on-chain traits ${onchain}, name "${name}")`);
-  }
   const vault = await viem.getContractAt("QwaddleVault", dep.vault);
-  const cosigner = await vault.read.cosignerOf([1n]);
-  if (getAddress(cosigner) !== getAddress(deployer!.account.address)) {
-    throw new Error(`only the cosigner of account 1 (${cosigner}) can continue the setup; this key is ${deployer!.account.address}`);
+  const acct1 = await vault.read.getAccount([1n]);
+  const deployerIsCosigner = getAddress(acct1.cosigner) === me;
+  const onchainPub = (k: { I: Hex; T: Hex }) => `0x0000000600000003${k.I.slice(2)}${k.T.slice(2)}`.toLowerCase() as Hex;
+
+  let resumeAddress: Address | undefined;
+  let genesis: GenesisTraits | undefined;
+  let needSetup = false;
+  if (process.env.GENESIS_RESUME) {
+    resumeAddress = address("GENESIS_RESUME", process.env.GENESIS_RESUME);
+    if (!(await factory.read.isCollection([resumeAddress]))) throw new Error(`${resumeAddress} is not a collection of factory ${dep.factory}`);
+    const col = await viem.getContractAt("QwaddleCollection", resumeAddress);
+    const [accountId, onchain, name, sealed] = await Promise.all([col.read.creatorAccountId(), col.read.onchainTraits(), col.read.name(), col.read.sealed_()]);
+    genesis = genesisTraits();
+    if (accountId !== 1n || !onchain || name !== genesis.name) {
+      throw new Error(`${resumeAddress} is not the Genesis collection (account ${accountId}, on-chain traits ${onchain}, name "${name}")`);
+    }
+    needSetup = !sealed;
+    if (needSetup && !deployerIsCosigner) {
+      throw new Error(`only the cosigner of account 1 (${acct1.cosigner}) can continue the Genesis setup; this key is ${me}`);
+    }
   }
-  console.log(`Resuming Genesis setup of ${address_} on chain ${chainId} (official: ${await factory.read.isOfficial([address_])})`);
+
+  // The hand-off, when given, is checked against the keys account 1 has on-chain. If the
+  // chain already shows it sent or accepted, the offline checks (deadline) are skipped.
+  const resumeHandoff = handoffFromEnv();
+  let sendIt = false;
+  if (resumeHandoff) {
+    const state = await handoffState(vault, resumeHandoff.cosigner);
+    if (state !== "unsent") {
+      console.log(`Treasury hand-off to ${resumeHandoff.cosigner} is already ${state} on-chain; it will not be sent again`);
+    } else {
+      if (!deployerIsCosigner) throw new Error(`the cosigner of account 1 is ${acct1.cosigner}, not the deployer; the hand-off cannot be sent from here`);
+      const block = await publicClient.getBlock({ blockTag: "latest" });
+      try {
+        verifyHandoff(resumeHandoff, {
+          chainId,
+          vault: dep.vault,
+          mainPub: onchainPub(acct1.main),
+          recoveryPub: onchainPub(acct1.recovery),
+          deployer: me,
+          now: BigInt(Math.max(Math.floor(Date.now() / 1000), Number(block.timestamp))),
+          minMargin: HANDOFF_RESUME_MARGIN,
+        });
+        sendIt = true;
+        console.log(`Treasury hand-off to ${resumeHandoff.cosigner} checked offline (deadline ${new Date(Number(resumeHandoff.deadline) * 1000).toISOString()})`);
+      } catch (err) {
+        const tooLate = /minutes away/.test((err as Error).message);
+        if (!(tooLate && handoffExpiredOk)) throw err;
+        console.log(
+          `WARNING (HANDOFF_EXPIRED_OK=1): the hand-off is too close to or past its deadline and is NOT sent. ` +
+            `The deployer stays cosigner of account 1; the owner must take account 1 with the recovery code (it waits the recovery delay).`,
+        );
+      }
+    }
+    const warn = checkHandoffVsNewAdmin(resumeHandoff, newAdmin, chainId === MAINNET, process.env.HANDOFF_OWNER_DIFFERS_OK === "1");
+    if (warn) console.log(warn);
+  } else if (chainId === MAINNET && deployerIsCosigner && !handoffExpiredOk) {
+    throw new Error(
+      "On mainnet the treasury hand-off is required (TREASURY_HANDOFF_FILE): the deployer must not stay cosigner of account 1. " +
+        "If the hand-off can no longer be sent (deadline passed), rerun with HANDOFF_EXPIRED_OK=1; the owner then takes account 1 with the recovery code.",
+    );
+  }
+  if (chainId === MAINNET && deployerIsCosigner && handoffExpiredOk && !sendIt) {
+    console.log("WARNING: continuing on mainnet without a hand-off (HANDOFF_EXPIRED_OK=1). Tell the owner to start a recovery of account 1.");
+  }
+
+  console.log(
+    `Finishing deployment on chain ${chainId}: ${resumeAddress ? `Genesis ${resumeAddress} (${needSetup ? "setup to finish" : "already sealed"}), ` : ""}` +
+      `hand-off ${sendIt ? "to send" : "nothing to send"}, open launches ${openLaunches ? "yes" : "no"}, new admin ${newAdmin ?? "none"}`,
+  );
   if (chainId === MAINNET && process.env.CONFIRM_MAINNET !== "4663") {
     console.log("Chain 4663 is mainnet. Nothing was sent. Rerun with CONFIRM_MAINNET=4663.");
     process.exit(1);
   }
-  await setupGenesis(address_, genesis);
+  if (needSetup) await setupGenesis(resumeAddress!, genesis!);
+  let handoffTx: Hex | null = null;
+  if (sendIt) {
+    const r = await sendHandoff(publicClient, vault, me, resumeHandoff!, onchainPub(acct1.main));
+    if (r) {
+      gasUsed += r.gasUsed;
+      handoffTx = r.transactionHash;
+    }
+  }
+  if (openLaunches) {
+    const r = await openLaunchesOnce(publicClient, factory, me);
+    if (r) gasUsed += r.gasUsed;
+  }
+  if (newAdmin) {
+    const { receipt } = await proposeAdmin(publicClient, factory, me, newAdmin);
+    if (receipt) gasUsed += receipt.gasUsed;
+  } else {
+    console.log(`NEW_ADMIN not set: factory admin stays ${await factory.read.admin()}.`);
+  }
+  if (resumeHandoff) await printHandoffNextSteps(vault, factory, resumeHandoff, handoffTx);
   console.log(`gas used: ${gasUsed}`);
   process.exit(0);
 }
@@ -233,6 +356,29 @@ const treasuryCosigner =
     ? address("TREASURY_COSIGNER", env("TREASURY_COSIGNER", deployerAddress))
     : address("TREASURY_COSIGNER", required("TREASURY_COSIGNER", `on chain ${chainId}`));
 
+// Treasury hand-off (see scripts/treasury-handoff.ts). Checked here, before anything is sent.
+const handoff = handoffFromEnv();
+const deployerIsCosigner = treasuryCosigner === getAddress(deployerAddress);
+if (handoff) {
+  if (!deployerIsCosigner) {
+    throw new Error(`a treasury hand-off was given, but TREASURY_COSIGNER (${treasuryCosigner}) is not the deployer; it only works from the deployer`);
+  }
+  const block = await publicClient.getBlock({ blockTag: "latest" });
+  verifyHandoff(handoff, {
+    chainId,
+    vault: predicted,
+    mainPub: treasuryMain,
+    recoveryPub: treasuryRecovery,
+    deployer: getAddress(deployerAddress),
+    now: BigInt(Math.max(Math.floor(Date.now() / 1000), Number(block.timestamp))),
+  });
+} else if (chainId === MAINNET && deployerIsCosigner) {
+  throw new Error(
+    "On mainnet the deployer may only be the treasury cosigner together with a signed hand-off to the owner wallet. " +
+      "Set TREASURY_HANDOFF_FILE (from the Treasury keys page) or the TREASURY_HANDOFF_* lines. Nothing was sent.",
+  );
+}
+
 const marketFeeBps = BigInt(env("MARKET_FEE_BPS", "100"));
 const primaryFeeBps = BigInt(env("PRIMARY_FEE_BPS", "250"));
 const accountCap = parseEther(env("ACCOUNT_CAP_ETH", "5"));
@@ -274,8 +420,10 @@ if (deployGenesis) {
     );
   }
 }
-const newAdmin = process.env.NEW_ADMIN ? address("NEW_ADMIN", process.env.NEW_ADMIN) : undefined;
-const openLaunches = process.env.OPEN_LAUNCHES === "1";
+if (handoff) {
+  const warn = checkHandoffVsNewAdmin(handoff, newAdmin, chainId === MAINNET, process.env.HANDOFF_OWNER_DIFFERS_OK === "1");
+  if (warn) console.log(warn);
+}
 
 const balance = await publicClient.getBalance({ address: deployerAddress });
 const gasPrice = await publicClient.getGasPrice();
@@ -283,8 +431,10 @@ const gasPrice = await publicClient.getGasPrice();
 // vault, then Genesis: create, palette, categories, traits, seal, plus admin transfer), rounded
 // up. On Arbitrum chains gasUsed also carries the L1 data fee, which moves with L1 prices, so
 // the balance check asks for 2x. Override with GAS_BUDGET.
-const GAS_UNITS = { core: 12_000_000n, genesis: 24_000_000n } as const; // measured: 10.64M and 20.68M
-const gasBudget = BigInt(env("GAS_BUDGET", String(GAS_UNITS.core + (deployGenesis ? GAS_UNITS.genesis : 0n))));
+const GAS_UNITS = { core: 12_000_000n, genesis: 24_000_000n, handoff: 1_000_000n } as const; // measured: 10.64M, 20.68M, 0.37M
+const gasBudget = BigInt(
+  env("GAS_BUDGET", String(GAS_UNITS.core + (deployGenesis ? GAS_UNITS.genesis : 0n) + (handoff ? GAS_UNITS.handoff : 0n))),
+);
 const needed = gasBudget * gasPrice * 2n;
 const summary: [string, string][] = [
   ["chain", `${chainId}${chainId === MAINNET ? " (MAINNET)" : ""}`],
@@ -302,11 +452,14 @@ const summary: [string, string][] = [
   ["treasury cosigner", treasuryCosigner],
   [
     "account 1 hand-off",
-    treasuryCosigner === getAddress(deployerAddress)
-      ? DEV
-        ? "deployer is cosigner (dev chain)"
-        : "PENDING: the deployer is cosigner of account 1; move it to the owner wallet after setup"
-      : "none needed (cosigner is not the deployer)",
+    !deployerIsCosigner
+      ? "none needed (cosigner is not the deployer)"
+      : handoff
+        ? `propose ${handoff.cosigner} after setup (signature checked, valid until ${new Date(Number(handoff.deadline) * 1000).toISOString()})` +
+          (newAdmin ? (getAddress(newAdmin) === handoff.cosigner ? " = NEW_ADMIN" : " DIFFERS FROM NEW_ADMIN") : "")
+        : DEV
+          ? "deployer is cosigner (dev chain)"
+          : "NONE: the deployer stays cosigner of account 1 (no TREASURY_HANDOFF_FILE)",
   ],
   ["treasury keys chain", DEV ? "dev keys" : String(process.env.TREASURY_CHAIN_ID ?? "unset")],
   ["treasury main pub", treasuryMain],
@@ -408,18 +561,24 @@ if (deployGenesis) {
   await setupGenesis(address!, genesis);
 }
 
+// Hand account 1 to the owner wallet: after Genesis is sealed (creating it needs the
+// deployer as cosigner) and before the admin transfer.
+// If this or a later step fails, rerun with FINISH=1 (or GENESIS_RESUME=<genesis>) and the
+// same env: it skips what is already done.
+let handoffTx: Hex | null = null;
+if (handoff) {
+  const r = await sendHandoff(publicClient, vault, getAddress(deployerAddress), handoff, treasuryMain);
+  handoffTx = r ? r.transactionHash : null;
+}
+
 // Launching starts closed: only the deployer (the team) and creators it allowlists can
 // launch, so Genesis mints first. Open it later from the app's admin page, or here with
 // OPEN_LAUNCHES=1 (irreversible).
-if (openLaunches) {
-  await publicClient.waitForTransactionReceipt({ hash: await factory.write.openLaunches() });
-  console.log("Launches opened to everyone");
-}
+if (openLaunches) await openLaunchesOnce(publicClient, factory, getAddress(deployerAddress));
 
-if (newAdmin) {
-  await publicClient.waitForTransactionReceipt({ hash: await factory.write.transferAdmin([newAdmin]) });
-  console.log(`Factory admin transfer proposed to ${newAdmin}; it must call acceptAdmin()`);
-}
+if (newAdmin) await proposeAdmin(publicClient, factory, getAddress(deployerAddress), newAdmin);
+
+if (handoff) await printHandoffNextSteps(vault, factory, handoff, handoffTx);
 
 const spent = balance - (await publicClient.getBalance({ address: deployerAddress }));
 console.log(`deployer spent ${formatEther(spent)} ETH`);

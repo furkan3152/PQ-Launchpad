@@ -90,6 +90,16 @@ export async function signOpenPops(main: PqKey, recovery: PqKey, chainId: number
   return [await signLeaf(main, 0, digest), await signLeaf(recovery, 0, digest)] as const;
 }
 
+/**
+ * Leaf-0 signature of the treasury hand-off: SetCosigner(owner wallet) for account 1, epoch
+ * 0 (see treasuryHandoffDigest in @qwaddle/pq-signer). The treasury main key needs no
+ * proof of possession (the vault constructor adds it), so its leaf 0 is free for this one
+ * operation. Recorded like a proof: leaf 0 of this key never signs another message here.
+ */
+export function signTreasuryHandoff(key: PqKey, digest: Uint8Array) {
+  return signLeaf(key, 0, digest);
+}
+
 /** Leaf-0 proof for a key added to `accountId` by `opType` (RotateKey, StartRecovery, RotateRecovery). */
 export function signKeyPop(key: PqKey, accountId: bigint, opType: OpType, chainId: number, vault: string) {
   return signLeaf(key, 0, keyPopMessage(key.pub, accountId, opType, chainId, vault));

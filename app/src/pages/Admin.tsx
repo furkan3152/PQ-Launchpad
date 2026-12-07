@@ -15,7 +15,7 @@ import type { Reader } from "../lib/chain";
 import type { GateState } from "../lib/gate";
 import { blockTime } from "../lib/home";
 import { activity, listCollections, mintState, pool, vaultLogs, type Collection } from "../lib/market";
-import { readAccount } from "../lib/session";
+import { acceptTreasuryControl, pendingCosignerOf, readAccount } from "../lib/session";
 import {
   Badge,
   Button,
@@ -204,6 +204,7 @@ function PendingAdminView({ gate }: { gate: GateState }) {
       <Callout tone="gold" icon="key">
         This wallet was proposed as the next launchpad admin. Accepting moves the admin role to it.
       </Callout>
+      <TreasuryControl />
       <Handover gate={gate} />
     </div>
   );
@@ -305,6 +306,7 @@ function Console({ gate }: { gate: GateState }) {
               <TreasuryPanel data={data} />
             </div>
             <div className="ad-col ad-col-side">
+              <TreasuryControl />
               <OpenPanel gate={gate} data={data} />
               <section id="ad-role" tabIndex={-1} className="ad-anchor ad-role">
                 <Handover gate={gate} />
@@ -780,6 +782,103 @@ function OpenPanel({ gate, data }: { gate: GateState; data: AdminData | undefine
       </div>
     </Panel>
   );
+}
+
+/**
+ * The admin link for a connected wallet that is neither admin nor pending admin. The
+ * treasury hand-off goes to the owner wallet whether or not it gets the admin role, so a
+ * wallet that is the proposed (or current) cosigner of the treasury account sees the
+ * treasury panel here. Any other wallet gets `fallback` (the app's not-found page).
+ */
+export function TreasuryOnly({ fallback }: { fallback: ReactNode }) {
+  const { chain, version } = useApp();
+  const { data, error } = useLoad(
+    () =>
+      chain
+        ? Promise.all([pendingCosignerOf(chain, TREASURY_ACCOUNT), readAccount(chain, TREASURY_ACCOUNT).then((a) => a.cosigner)])
+        : null,
+    [chain, version],
+  );
+  if (!chain || error) return <>{fallback}</>;
+  if (!data) {
+    return (
+      <div className="page admin-page ad-narrow">
+        <SkeletonRows />
+      </div>
+    );
+  }
+  const me = lc(chain.account);
+  if (!(data[0] && lc(data[0]) === me) && lc(data[1]) !== me) return <>{fallback}</>;
+  return (
+    <div className="page admin-page ad-narrow">
+      <div className="ad-head">
+        <div className="ttl">
+          <Kicker tone="gold">Treasury</Kicker>
+          <h1 className="h-lg">Treasury hand-off</h1>
+          <p className="muted">This wallet was named by the deployment as the cosigner of the treasury account.</p>
+        </div>
+      </div>
+      <TreasuryControl />
+    </div>
+  );
+}
+
+/**
+ * Treasury hand-off, owner side: shown when the connected wallet was proposed as the
+ * cosigner of the treasury account (the deploy script sends the owner's signed hand-off).
+ * Accepting needs only the wallet, not the treasury key.
+ */
+function TreasuryControl() {
+  const { chain, run, busy, version } = useApp();
+  const [sending, setSending] = useState(false);
+  const { data } = useLoad(
+    () =>
+      chain
+        ? Promise.all([pendingCosignerOf(chain, TREASURY_ACCOUNT), readAccount(chain, TREASURY_ACCOUNT).then((a) => a.cosigner)]).catch(() => null)
+        : null,
+    [chain, version],
+  );
+  if (!chain || !data) return null;
+  const [pending, cosigner] = data;
+  const me = lc(chain.account);
+  if (pending && lc(pending) === me) {
+    return (
+      <Panel icon="vault" title="Treasury control" tone="gold" aside={<Badge tone="soon">Waiting for you</Badge>}>
+        <div className="panel-b stack">
+          <p className="small">
+            The deployment handed the treasury account (PQ #{String(TREASURY_ACCOUNT)}) to this wallet. Accept to become its cosigner. Until you
+            do, the deployer wallet <span className="mono">{short(cosigner)}</span> is still the cosigner (it cannot sign for the treasury
+            without the treasury key).
+          </p>
+          <Button
+            variant="gold"
+            icon="key"
+            loading={sending}
+            disabled={!!busy && !sending}
+            onClick={async () => {
+              setSending(true);
+              await run("Accept treasury control", (step) => acceptTreasuryControl(chain, step));
+              setSending(false);
+            }}
+          >
+            Accept treasury control
+          </Button>
+          <p className="small muted">
+            Accept right after the deployment. Until you do, a recovery of the treasury cannot be cancelled, so keep the recovery code
+            offline. After this, import the treasury key file on the Vault page with this wallet to withdraw or sign for the treasury.
+          </p>
+        </div>
+      </Panel>
+    );
+  }
+  if (lc(cosigner) === me) {
+    return (
+      <Callout tone="aurora" icon="check">
+        This wallet is the cosigner of the treasury account (PQ #{String(TREASURY_ACCOUNT)}).
+      </Callout>
+    );
+  }
+  return null;
 }
 
 function Handover({ gate }: { gate: GateState }) {

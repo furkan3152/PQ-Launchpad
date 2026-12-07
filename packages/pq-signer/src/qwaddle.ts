@@ -194,3 +194,62 @@ export function keyHash(pub: Uint8Array): Uint8Array {
   if (pub.length !== 56) throw new Error("public key must be 56 bytes");
   return keccak_256(pub.subarray(8, 56));
 }
+
+// ------------------------------------------------------------ treasury hand-off
+//
+// The treasury account (id 1) is created by the vault constructor with the deployer as
+// cosigner, because only the cosigner of account 1 can create the Genesis collection.
+// To hand the account to the owner's wallet without the deployer ever holding the
+// treasury key, the owner signs ONE operation in their browser when the keys are made:
+// SetCosigner(ownerWallet) for account 1, key epoch 0, leaf 0, with a deadline. The
+// deployer submits it after Genesis is sealed; the owner then calls acceptCosigner(1).
+// The signature is public: it only lets the current cosigner propose that exact wallet,
+// once, before the deadline.
+
+/** The treasury is always account 1 (created in the vault constructor). */
+export const TREASURY_ACCOUNT_ID = 1n;
+
+export interface TreasuryHandoff {
+  chainId: bigint;
+  vault: string;
+  /** Wallet proposed as the new cosigner of account 1. */
+  cosigner: string;
+  /** Unix time after which the vault rejects the signature. */
+  deadline: bigint;
+}
+
+/** opData of SetCosigner: abi.encode(address). */
+export function setCosignerOpData(cosigner: string): Uint8Array {
+  return addressWord(cosigner);
+}
+
+/** The exact operation the hand-off signs: account 1, epoch 0, leaf 0, SetCosigner. */
+export function treasuryHandoffContext(h: TreasuryHandoff): OpContext {
+  return {
+    chainId: h.chainId,
+    vault: h.vault,
+    accountId: TREASURY_ACCOUNT_ID,
+    keyEpoch: 0n,
+    leaf: 0,
+    opType: OpType.SetCosigner,
+    deadline: h.deadline,
+    opData: setCosignerOpData(h.cosigner),
+  };
+}
+
+/** QwaddleVault.opDigest(1, 0, 0, OP_SET_COSIGNER, deadline, abi.encode(cosigner)). */
+export function treasuryHandoffDigest(h: TreasuryHandoff): Uint8Array {
+  return opDigest(treasuryHandoffContext(h));
+}
+
+/** One-time leaf index q carried in the first 4 bytes of an LMS signature. */
+export function sigLeaf(sig: Uint8Array): number {
+  if (sig.length < 4) throw new Error("signature too short");
+  return ((sig[0]! << 24) | (sig[1]! << 16) | (sig[2]! << 8) | sig[3]!) >>> 0;
+}
+
+/** True when `sig` is a leaf-0 signature of the hand-off by `mainPub`. */
+export function verifyTreasuryHandoff(mainPub: Uint8Array, h: TreasuryHandoff, sig: Uint8Array): boolean {
+  if (sig.length !== QWADDLE_SIG_LENGTH || sigLeaf(sig) !== 0) return false;
+  return verifyOp(mainPub, treasuryHandoffContext(h), sig);
+}

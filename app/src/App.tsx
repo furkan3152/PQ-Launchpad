@@ -7,6 +7,7 @@ const ItemPage = lazy(() => import("./pages/ItemPage").then((m) => ({ default: m
 const Studio = lazy(() => import("./pages/Studio").then((m) => ({ default: m.Studio })));
 const Profile = lazy(() => import("./pages/Profile").then((m) => ({ default: m.Profile })));
 const Admin = lazy(() => import("./pages/Admin").then((m) => ({ default: m.Admin })));
+const TreasuryOnly = lazy(() => import("./pages/Admin").then((m) => ({ default: m.TreasuryOnly })));
 const TreasuryKeys = lazy(() => import("./pages/TreasuryKeys").then((m) => ({ default: m.TreasuryKeys })));
 import { BottomTabBar, Footer, Header } from "./components/Shell";
 import { ToastRegion } from "./components/Toasts";
@@ -34,8 +35,10 @@ function AdminGate() {
   // No wallet yet: let the admin (or pending admin) connect from this link.
   if (!chain && gate) return <Admin />;
   // Not shown in nav and indistinguishable from a missing page for anyone but the
-  // admin (or the pending admin, who needs it to accept the role).
-  if (!gate || !(gate.isAdmin || gate.isPendingAdmin)) return <NotFound />;
+  // admin (or the pending admin, who needs it to accept the role). The proposed treasury
+  // cosigner (the owner wallet after the deploy hand-off) gets only the treasury panel.
+  if (!gate) return <NotFound />;
+  if (!(gate.isAdmin || gate.isPendingAdmin)) return <TreasuryOnly fallback={<NotFound />} />;
   return <Admin />;
 }
 

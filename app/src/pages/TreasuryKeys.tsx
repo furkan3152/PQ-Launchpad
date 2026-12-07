@@ -5,11 +5,22 @@
  * generates keys in this browser. Secrets never leave the page except as the encrypted
  * key file the user downloads; the recovery master is shown once as a recovery code.
  * Both are dropped from state (and the bytes zeroed) once the user confirms the backups.
+ *
+ * It also signs the treasury hand-off: SetCosigner(owner wallet) for account 1 with leaf 0
+ * of the main key, so the deploy script can move account 1 to the owner's wallet after
+ * Genesis without anyone else ever holding the treasury key. That signature is public.
  */
 import { useEffect, useRef, useState } from "react";
 import { getAddress, isAddress, zeroAddress } from "viem";
 import { downloadKeyFile, formatRecoveryCode, type KeyFile } from "../lib/keystore";
-import { TREASURY_ACCOUNT_ID, generateTreasuryKeys } from "../lib/treasury";
+import {
+  HANDOFF_DAYS_DEFAULT,
+  HANDOFF_DAYS_MAX,
+  TREASURY_ACCOUNT_ID,
+  generateTreasuryKeys,
+  handoffJson,
+  type TreasuryHandoffOut,
+} from "../lib/treasury";
 import { RecoveryCode } from "../components/KeyPanel";
 import { Button, ButtonLink, Callout, Checkbox, Field, Icon, Input, KeyValues, Kicker } from "../components/ui";
 
@@ -36,8 +47,23 @@ function checkVault(raw: string): { addr: string | null; error: string | null; h
   };
 }
 
-const STEPS = ["Build the main key", "Build the recovery key", "Encrypt the key file", "Check the key file"] as const;
-const STEP_INDEX = { main: 0, recovery: 1, encrypt: 2, check: 3 } as const;
+function checkOwner(raw: string, vault: string | null): { addr: string | null; error: string | null; hint: string | null } {
+  const v = raw.trim();
+  if (!v) return { addr: null, error: null, hint: null };
+  if (!/^0x[0-9a-fA-F]{40}$/.test(v)) return { addr: null, error: "Not a valid address: 0x followed by 40 hex characters.", hint: null };
+  if (!isAddress(v)) return { addr: null, error: "The checksum does not match. Copy the address again from your wallet.", hint: null };
+  if (v.toLowerCase() === zeroAddress) return { addr: null, error: "The zero address cannot be used.", hint: null };
+  if (vault && v.toLowerCase() === vault.toLowerCase()) return { addr: null, error: "That is the vault address, not your wallet.", hint: null };
+  const lower = v === v.toLowerCase() || v === `0x${v.slice(2).toUpperCase()}`;
+  return {
+    addr: getAddress(v),
+    error: null,
+    hint: lower ? "Valid, but all one case, so there is no checksum to verify. Check it against your wallet." : "Checksum matches.",
+  };
+}
+
+const STEPS = ["Build the main key", "Build the recovery key", "Sign the hand-off to your wallet", "Encrypt the key file", "Check the key file"] as const;
+const STEP_INDEX = { main: 0, recovery: 1, handoff: 2, encrypt: 3, check: 4 } as const;
 
 /** Values safe to keep on screen: public keys and what they are bound to. */
 interface PublicPart {
@@ -45,6 +71,15 @@ interface PublicPart {
   vault: string;
   mainPub: string;
   recoveryPub: string;
+  handoff: TreasuryHandoffOut;
+}
+
+function downloadText(text: string, name: string) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 export function TreasuryKeys() {
@@ -53,6 +88,8 @@ export function TreasuryKeys() {
   // never sign on mainnet, and nothing in the public keys would show it.
   const [chainId, setChainId] = useState("");
   const [vault, setVault] = useState("");
+  const [owner, setOwner] = useState("");
+  const [days, setDays] = useState(String(HANDOFF_DAYS_DEFAULT));
   const [password, setPassword] = useState("");
   const [password2, setPassword2] = useState("");
   const [progress, setProgress] = useState<number | null>(null);
@@ -82,16 +119,19 @@ export function TreasuryKeys() {
   const chainNum = Number(chainId);
   const chainOk = /^\d+$/.test(chainId) && Number.isSafeInteger(chainNum) && chainNum > 0;
   const v = checkVault(vault);
+  const o = checkOwner(owner, v.addr);
+  const daysNum = Number(days);
+  const daysOk = /^\d+$/.test(days) && daysNum >= 1 && daysNum <= HANDOFF_DAYS_MAX;
   const short = password.length > 0 && password.length < 10;
   const mismatch = password2 !== "" && password !== password2;
-  const ready = chainOk && !!v.addr && password.length >= 10 && password === password2 && progress === null;
+  const ready = chainOk && !!v.addr && !!o.addr && daysOk && password.length >= 10 && password === password2 && progress === null;
 
   async function generate() {
     if (!ready || !v.addr) return;
     setError(null);
     setProgress(0);
     try {
-      const keys = await generateTreasuryKeys(chainNum, v.addr, password, (s) => {
+      const keys = await generateTreasuryKeys(chainNum, v.addr, password, { wallet: o.addr!, days: daysNum }, (s) => {
         if (mounted.current) setProgress(STEP_INDEX[s]);
       });
       if (!mounted.current) {
@@ -99,7 +139,7 @@ export function TreasuryKeys() {
         keys.recovery.fill(0);
         return;
       }
-      setPub({ chainId: keys.chainId, vault: keys.vault, mainPub: keys.mainPub, recoveryPub: keys.recoveryPub });
+      setPub({ chainId: keys.chainId, vault: keys.vault, mainPub: keys.mainPub, recoveryPub: keys.recoveryPub, handoff: keys.handoff });
       setFile(keys.file);
       setRecovery(keys.recovery);
       setDownloaded(false);
@@ -128,13 +168,29 @@ export function TreasuryKeys() {
     setPub(null);
     setFinished(false);
     setVault("");
+    setOwner("");
+    setDays(String(HANDOFF_DAYS_DEFAULT));
     setChainId("");
   }
 
   const chainLabel = (id: number) => `${KNOWN_CHAINS[String(id)] ?? "Chain"} (${id})`;
   const envBlock = pub
-    ? `TREASURY_CHAIN_ID=${pub.chainId}\nTREASURY_MAIN_PUB=${pub.mainPub}\nTREASURY_RECOVERY_PUB=${pub.recoveryPub}\nTREASURY_VAULT=${pub.vault}`
+    ? [
+        `TREASURY_CHAIN_ID=${pub.chainId}`,
+        `TREASURY_MAIN_PUB=${pub.mainPub}`,
+        `TREASURY_RECOVERY_PUB=${pub.recoveryPub}`,
+        `TREASURY_VAULT=${pub.vault}`,
+        `TREASURY_HANDOFF_COSIGNER=${pub.handoff.cosigner}`,
+        `TREASURY_HANDOFF_DEADLINE=${pub.handoff.deadline}`,
+        `TREASURY_HANDOFF_SIG=${pub.handoff.sig}`,
+      ].join("\n")
     : "";
+  // Local time with its zone, then UTC (the deploy script prints UTC), so owner and operator read the same moment.
+  const deadlineText = (unix: number) => {
+    const d = new Date(unix * 1000);
+    const local = d.toLocaleString("en-US", { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZoneName: "short" });
+    return `${local} (${d.toISOString().slice(0, 16).replace("T", " ")} UTC)`;
+  };
   const otherChain = chainOk && chainId !== SITE_CHAIN;
 
   return (
@@ -157,8 +213,8 @@ export function TreasuryKeys() {
               1. Where the keys will be used
             </h2>
             <p className="small muted">
-              Keys are bound to one chain and one vault address. Run the deploy script once without treasury keys: it stops and prints the
-              address the vault will get. Paste that address here. Keys made for another chain or address will not work, and the public keys
+              Keys are bound to one chain and one vault address. Run the deploy script once with PREDICT_ONLY=1: it sends nothing and prints
+              the address the vault will get. Paste that address here. Keys made for another chain or address will not work, and the public keys
               do not show which chain they were made for, so pick the chain carefully.
             </p>
             <form
@@ -215,7 +271,38 @@ export function TreasuryKeys() {
                   />
                 )}
               </Field>
-              <h2 className="h-sm">2. Password for the key file</h2>
+              <h2 className="h-sm">2. Your wallet: who controls the treasury after the deployment</h2>
+              <p className="small muted">
+                The deployer wallet has to control PQ #{TREASURY_ACCOUNT_ID} for a short time to create the Genesis collection. This page signs
+                one message with the new treasury key that lets the deployer hand PQ #{TREASURY_ACCOUNT_ID} to your wallet right after that, and
+                nothing else. You then accept it from your wallet on the Admin page. The deployer never sees the treasury key.
+              </p>
+              <Field label="Owner wallet (new cosigner)" error={o.error} hint={o.hint ?? "The wallet you will connect to the site to control the treasury."}>
+                {(id, d) => (
+                  <Input
+                    id={id}
+                    aria-describedby={d}
+                    mono
+                    icon="wallet"
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="0x…"
+                    value={owner}
+                    invalid={!!o.error}
+                    onChange={(e) => setOwner(e.target.value)}
+                  />
+                )}
+              </Field>
+              <Field
+                label={`Hand-off valid for (days, 1 to ${HANDOFF_DAYS_MAX})`}
+                error={days && !daysOk ? `Enter a whole number from 1 to ${HANDOFF_DAYS_MAX}.` : undefined}
+                hint={daysOk ? `The deployment must happen before ${deadlineText(Math.floor(Date.now() / 1000) + daysNum * 86_400)} (the deploy script wants at least 2 hours left). If it is later, make new keys: never sign a second hand-off with the same key.` : undefined}
+              >
+                {(id, d) => (
+                  <Input id={id} aria-describedby={d} inputMode="numeric" icon="clock" value={days} invalid={!!days && !daysOk} onChange={(e) => setDays(e.target.value.trim())} />
+                )}
+              </Field>
+              <h2 className="h-sm">3. Password for the key file</h2>
               <Field
                 label="Password (10+ characters)"
                 error={short ? `${10 - password.length} more character${10 - password.length === 1 ? "" : "s"} needed.` : undefined}
@@ -279,10 +366,36 @@ export function TreasuryKeys() {
             <CopyValue label="TREASURY_MAIN_PUB" value={pub.mainPub} />
             <CopyValue label="TREASURY_RECOVERY_PUB" value={pub.recoveryPub} />
             <CopyValue label="TREASURY_CHAIN_ID" value={String(pub.chainId)} />
-            <CopyValue label="All four deploy settings" value={envBlock} pre />
+            <h3 className="h-sm">Hand-off to your wallet</h3>
+            <KeyValues
+              rows={[
+                { k: "New cosigner", v: <span className="mono tk-wrap">{pub.handoff.cosigner}</span> },
+                { k: "Valid until", v: `${deadlineText(pub.handoff.deadline)} (${pub.handoff.deadline})` },
+              ]}
+            />
+            <CopyValue label="TREASURY_HANDOFF_COSIGNER" value={pub.handoff.cosigner} />
+            <CopyValue label="TREASURY_HANDOFF_DEADLINE" value={String(pub.handoff.deadline)} />
+            <CopyValue label="TREASURY_HANDOFF_SIG" value={pub.handoff.sig} display={`${pub.handoff.sig.slice(0, 26)}…${pub.handoff.sig.slice(-16)} (2508 bytes)`} />
+            <div className="row wrap-row">
+              <Button
+                variant="secondary"
+                icon="download"
+                onClick={() => downloadText(handoffJson(pub), `qwaddle-treasury-handoff-${pub.chainId}.json`)}
+              >
+                Download hand-off file
+              </Button>
+              <span className="hint">qwaddle-treasury-handoff-{pub.chainId}.json: public keys and the hand-off signature, no secrets.</span>
+            </div>
+            <CopyValue label="All seven deploy settings" value={envBlock} display={envBlock.replace(/(TREASURY_HANDOFF_SIG=0x[0-9a-f]{24})[0-9a-f]+/, "$1… (copy to get all of it)")} pre />
             <p className="small muted">
-              These are public. Send all four to whoever runs the deployment. They only work for the chain and vault address above; the deploy
-              script refuses to run when TREASURY_CHAIN_ID is not the chain it deploys on.
+              These are public. Send the hand-off file (or all seven lines) to whoever runs the deployment. They only work for the chain and
+              vault address above, and the signature only lets the deployer propose your wallet as the treasury cosigner before the date
+              above. The deploy script checks all of it before it sends anything. Before you send the file, check that the new cosigner
+              above is exactly your wallet address, character by character.
+            </p>
+            <p className="small muted">
+              If the date passes before the deployment, make new keys (new vault address too) instead of signing again with these. If it
+              passes after the deployment, take the treasury with the recovery code on the Security tab of the Vault page.
             </p>
           </div>
         </section>
@@ -302,8 +415,9 @@ export function TreasuryKeys() {
 
             <h3 className="h-sm">Key file (main key, encrypted)</h3>
             <p className="small muted">
-              After the deployment, open the Vault page with the treasury's cosigner wallet, choose Import key file and pick this file. It unlocks
-              PQ #{TREASURY_ACCOUNT_ID} with the password you just set. The file name carries the chain ID
+              After the deployment, open the Vault page with your wallet ({pub.handoff.cosigner.slice(0, 6)}…{pub.handoff.cosigner.slice(-4)})
+              connected, choose Import key file and pick this file. It unlocks PQ #{TREASURY_ACCOUNT_ID} with the password you just set. The file
+              records that one-time key #0 signed the hand-off, so the app never uses it again. The file name carries the chain ID
               (qwaddle-treasury-key-{file.chainId}-{TREASURY_ACCOUNT_ID}.json): check that it is the chain you deploy on.
             </p>
             <div className="row wrap-row">
@@ -349,8 +463,9 @@ export function TreasuryKeys() {
 
       {pub && finished && (
         <Callout tone="aurora" icon="check">
-          The secrets were cleared from this page. Only the public keys above remain. Next: use them for the deployment, then import the key file
-          on the Vault page after the deployment.
+          The secrets were cleared from this page. Only the public values above remain. Next: the deployment. Right after it, connect your wallet
+          and press Accept treasury control on the Admin page (or import the key file on the Vault page with your wallet connected). Until
+          you accept, keep the recovery code offline: you cannot cancel a recovery of the treasury before that.
         </Callout>
       )}
 
@@ -368,7 +483,7 @@ export function TreasuryKeys() {
   );
 }
 
-function CopyValue({ label, value, pre }: { label: string; value: string; pre?: boolean }) {
+function CopyValue({ label, value, pre, display }: { label: string; value: string; pre?: boolean; display?: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="tk-copy">
@@ -389,7 +504,7 @@ function CopyValue({ label, value, pre }: { label: string; value: string; pre?: 
           {copied ? "Copied" : "Copy"}
         </Button>
       </div>
-      {pre ? <pre className="mono tk-wrap tk-val">{value}</pre> : <code className="mono tk-wrap tk-val">{value}</code>}
+      {pre ? <pre className="mono tk-wrap tk-val">{display ?? value}</pre> : <code className="mono tk-wrap tk-val">{display ?? value}</code>}
     </div>
   );
 }
