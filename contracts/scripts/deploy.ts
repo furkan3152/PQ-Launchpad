@@ -428,7 +428,13 @@ if (process.env.GENESIS_RESUME || process.env.FINISH === "1") {
 
 const deployerAddress = deployer!.account.address;
 const nonce = await publicClient.getTransactionCount({ address: deployerAddress, blockTag: "pending" });
-const predicted = getContractAddress({ from: deployerAddress, nonce: BigInt(nonce + 2) });
+// RESUME_FACTORY=0x.. (with RESUME_RENDERER and RESUME_DEPLOY_BLOCK): the renderer and the factory
+// of this run were deployed but the vault deploy failed; the vault goes at the current nonce.
+const resumeFactory = process.env.RESUME_FACTORY ? address("RESUME_FACTORY", process.env.RESUME_FACTORY) : undefined;
+const resumeRenderer = process.env.RESUME_RENDERER ? address("RESUME_RENDERER", process.env.RESUME_RENDERER) : undefined;
+if (!!resumeFactory !== !!resumeRenderer || (resumeFactory && !process.env.RESUME_DEPLOY_BLOCK))
+  throw new Error("RESUME_FACTORY, RESUME_RENDERER and RESUME_DEPLOY_BLOCK go together");
+const predicted = getContractAddress({ from: deployerAddress, nonce: BigInt(nonce + (resumeFactory ? 0 : 2)) });
 
 if (process.env.PREDICT_ONLY === "1") {
   console.log(`chain ${chainId}, deployer ${deployerAddress}, nonce ${nonce}`);
@@ -650,9 +656,22 @@ if (balance < needed) {
   }
 }
 
-const deployBlock = await publicClient.getBlockNumber();
-const renderer = await viem.deployContract("QwaddleRenderer");
-const factory = await viem.deployContract("QwaddleFactory", [predicted, renderer.address, protocolPayout]);
+const deployBlock = resumeFactory ? BigInt(process.env.RESUME_DEPLOY_BLOCK!) : await publicClient.getBlockNumber();
+const renderer = resumeRenderer
+  ? await viem.getContractAt("QwaddleRenderer", resumeRenderer)
+  : await viem.deployContract("QwaddleRenderer");
+const factory = resumeFactory
+  ? await viem.getContractAt("QwaddleFactory", resumeFactory)
+  : await viem.deployContract("QwaddleFactory", [predicted, renderer.address, protocolPayout]);
+// The vault constructor reads factory.vault(). A load-balanced RPC can estimate the vault deploy
+// on a node that has not seen the factory yet, so wait until the factory answers first.
+for (let i = 0; ; i++) {
+  const v = await factory.read.vault().catch(() => undefined);
+  if (v && getAddress(v) === getAddress(predicted)) break;
+  if (v && getAddress(v) !== getAddress(predicted)) throw new Error(`factory.vault() is ${v}, expected ${predicted}`);
+  if (i >= 30) throw new Error("factory does not answer vault() after 60 s");
+  await new Promise((r) => setTimeout(r, 2000));
+}
 const vault = await viem.deployContract("QwaddleVault", [
   factory.address,
   marketFeeBps,
