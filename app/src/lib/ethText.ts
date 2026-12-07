@@ -79,3 +79,37 @@ export function ethNumText(n: number, digits = 4): string {
 
 /** Plain decimal string for an input value: exact, so it parses back to the same wei. */
 export const ethInputText = (wei: bigint) => formatEther(wei);
+
+/**
+ * Checks a min/max price filter. Only the field with bad text is marked invalid; both are
+ * marked only when each parses but min is above max.
+ */
+export function priceRangeCheck(minIn: string, maxIn: string): { error: string | null; minBad: boolean; maxBad: boolean } {
+  const minErr = ethInputError(minIn, { allowZero: true });
+  const maxErr = ethInputError(maxIn, { allowZero: true });
+  if (minErr || maxErr) return { error: minErr ? `Min: ${minErr}` : `Max: ${maxErr}`, minBad: !!minErr, maxBad: !!maxErr };
+  const min = parseEthInput(minIn);
+  const max = parseEthInput(maxIn);
+  if (min !== null && max !== null && min > max) return { error: "Min must be at most max.", minBad: true, maxBad: true };
+  return { error: null, minBad: false, maxBad: false };
+}
+
+/**
+ * Why a typed ETH deposit cannot go ahead, or null. `room` is how much more the account can
+ * take before a beta deposit cap: undefined while loading or when it could not be read; the
+ * deposit is then still simulated before the wallet opens.
+ */
+export function depositError(text: string, walletBal: bigint | undefined, room: bigint | undefined): string | null {
+  if (!text.trim()) return null;
+  const bad = ethInputError(text);
+  if (bad) return bad;
+  const dep = parseEthInput(text);
+  if (!dep) return null;
+  if (walletBal !== undefined && dep > walletBal) return "More than your wallet holds.";
+  if (room !== undefined && dep > room)
+    return room === 0n ? "This account is at the beta deposit limit." : `This account can take at most ${ethFull(room)} ETH more (beta limit).`;
+  return null;
+}
+
+/** Shown under the deposit field when the beta deposit limit could not be read. */
+export const DEPOSIT_LIMIT_UNCHECKED = "Could not check the deposit limit. It is checked again before your wallet opens.";

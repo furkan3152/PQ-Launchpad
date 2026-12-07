@@ -116,44 +116,58 @@ function useVaultOps() {
   const [error, setError] = useState<string | null>(null);
   // A click queued before React re-renders must not start a second run.
   const busy = useRef(false);
+  // A retry can finish after the dialog was closed; its success callback must not act then.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   /**
-   * Runs `ops` in order. `onOpDone(i)` fires after op i lands. The toast's Retry resumes
-   * at the first op that has not landed, so a finished step is never sent again.
+   * Runs `ops` in order. `onOpDone(i)` fires after op i lands; `onOk` fires once all ops
+   * have landed, whether on the first run or on a retry from the toast. The toast's Retry
+   * resumes at the first op that has not landed, so a finished step is never sent again,
+   * and the dialog's phase follows the retried run (success screen, or idle with the error).
    */
-  const exec = async (label: string, ops: Op[], onOpDone?: (i: number) => void) => {
+  const exec = async (label: string, ops: Op[], opts: { onOpDone?: (i: number) => void; onOk?: () => void } = {}) => {
     if (!chain || !session || busy.current) return false;
     busy.current = true;
-    setError(null);
     setIndex(0);
     let next = 0;
-    try {
-      const ok = await run(label, async (step) => {
-        const off = onTx((e) => setPhase(e.phase === "wallet" ? "wallet" : "submitted"));
-        try {
-          for (; next < ops.length; next++) {
-            const op = ops[next]!;
-            setIndex(next);
-            setPhase("sign");
-            await execute(chain, session.key, session.accountId, op.op, op.data, (s) => {
-              step(ops.length > 1 ? `${op.label}: ${s}` : s);
-              if (/^Signing/.test(s)) setPhase("sign");
-            });
-            onOpDone?.(next);
-          }
-          setError(null);
-        } catch (e) {
-          setError(next > 0 ? partialText(ops, next, e) : explain(e));
-          setPhase("idle");
-          throw e;
-        } finally {
-          off();
-        }
-      });
-      setPhase(ok ? "done" : "idle");
-      return ok;
-    } finally {
+    const settle = (ok: boolean) => {
       busy.current = false;
-    }
+      setPhase(ok ? "done" : "idle");
+      if (ok && mounted.current) opts.onOk?.();
+    };
+    // Also runs on the toast's Retry, after the first run has settled.
+    const attempt = async (step: (s: string) => void) => {
+      busy.current = true;
+      setError(null);
+      const off = onTx((e) => setPhase(e.phase === "wallet" ? "wallet" : "submitted"));
+      try {
+        for (; next < ops.length; next++) {
+          const op = ops[next]!;
+          setIndex(next);
+          setPhase("sign");
+          await execute(chain, session.key, session.accountId, op.op, op.data, (s) => {
+            step(ops.length > 1 ? `${op.label}: ${s}` : s);
+            if (/^Signing/.test(s)) setPhase("sign");
+          });
+          opts.onOpDone?.(next);
+        }
+        setError(null);
+      } catch (e) {
+        setError(next > 0 ? partialText(ops, next, e) : explain(e));
+        setPhase("idle");
+        throw e;
+      } finally {
+        off();
+      }
+    };
+    const ok = await run(label, attempt, settle);
+    settle(ok);
+    return ok;
   };
   return { phase, index, error, exec, pending: phase !== "idle" && phase !== "done" };
 }
@@ -395,42 +409,52 @@ export function BuyModal({ address, tokenId, listing, onDone }: BuyModalProps) {
     if (busy.current || !chain || !session || !live) return;
     busy.current = true;
     const agreed = live;
-    setError(null);
-    setPhase("wallet");
-    const off = onTx((e) => setPhase(e.phase === "wallet" ? "wallet" : "submitted"));
-    try {
-      const ok = await run(`Buy ${col?.name ?? "item"} #${tokenId}`, async () => {
-        // Re-read right before paying (also on the toast's Retry): never send a price the
-        // buyer did not see, and never pay for a listing that is gone.
-        const now = await recheck();
-        if (now === undefined) throw new Error("Could not check the listing. Nothing was sent; try again.");
-        if (!now || now.id !== agreed.id || now.price !== agreed.price) {
-          const msg = !now
-            ? "This item is no longer listed. Someone else bought it or the seller cancelled. Nothing was charged."
-            : "The listing changed before you paid. Nothing was charged. Check the new price and confirm again.";
-          setError(msg);
-          throw Object.assign(new Error(msg), { noRetry: true });
-        }
-        try {
-          await buy(chain, now.id, session.accountId, now.price);
-        } catch (e) {
-          // Lost a race, or the seller cancelled while the wallet was open: say so plainly.
-          const after = await recheck();
-          if (after === undefined || (after && after.id === now.id)) {
-            setError(explain(e));
-            throw e;
-          }
-          const msg =
-            "This item was just sold or the listing was cancelled, so you did not buy it and the price was not charged. If your wallet sent the transaction, only its network fee was spent.";
-          setError(msg);
-          throw Object.assign(new Error(msg), { noRetry: true });
-        }
-      });
-      setPhase(ok ? "done" : "idle");
-    } finally {
-      off();
+    // The dialog follows the first run and any retry from the toast: success screen, or
+    // back to idle with the error shown.
+    const settle = (ok: boolean) => {
       busy.current = false;
-    }
+      setPhase(ok ? "done" : "idle");
+    };
+    // Re-read right before paying (also on the toast's Retry): never send a price the
+    // buyer did not see, and never pay for a listing that is gone.
+    const pay = async () => {
+      const now = await recheck();
+      if (now === undefined) throw new Error("Could not check the listing. Nothing was sent; try again.");
+      if (!now || now.id !== agreed.id || now.price !== agreed.price) {
+        const msg = !now
+          ? "This item is no longer listed. Someone else bought it or the seller cancelled. Nothing was charged."
+          : "The listing changed before you paid. Nothing was charged. Check the new price and confirm again.";
+        setError(msg);
+        throw Object.assign(new Error(msg), { noRetry: true });
+      }
+      try {
+        await buy(chain, now.id, session.accountId, now.price);
+      } catch (e) {
+        // Lost a race, or the seller cancelled while the wallet was open: say so plainly.
+        const after = await recheck();
+        if (after === undefined || (after && after.id === now.id)) {
+          setError(explain(e));
+          throw e;
+        }
+        const msg =
+          "This item was just sold or the listing was cancelled, so you did not buy it and the price was not charged. If your wallet sent the transaction, only its network fee was spent.";
+        setError(msg);
+        throw Object.assign(new Error(msg), { noRetry: true });
+      }
+    };
+    const attempt = async () => {
+      busy.current = true;
+      setError(null);
+      setPhase("wallet");
+      const off = onTx((e) => setPhase(e.phase === "wallet" ? "wallet" : "submitted"));
+      try {
+        await pay();
+      } finally {
+        off();
+      }
+    };
+    const ok = await run(`Buy ${col?.name ?? "item"} #${tokenId}`, attempt, settle);
+    settle(ok);
   };
 
   if (phase === "done")
@@ -667,10 +691,12 @@ export function ListModal({ col, tokenId, listing, market, onDone }: ListModalPr
       return;
     }
     setRunLabels(all.map((o) => o.label));
-    const ok = await ops.exec(`${editing ? "Edit price" : "List"} ${col.name} #${tokenId}`, all, (i) => {
-      if (all[i]!.op === OpType.Cancel) setCancelled(true);
+    await ops.exec(`${editing ? "Edit price" : "List"} ${col.name} #${tokenId}`, all, {
+      onOpDone: (i) => {
+        if (all[i]!.op === OpType.Cancel) setCancelled(true);
+      },
+      onOk: () => setListedAt(price),
     });
-    if (ok) setListedAt(price);
   };
 
   if (ops.phase === "done" && listedAt !== null)
@@ -837,10 +863,11 @@ export function CancelListingModal({ col, tokenId, listing, onDone }: { col: Col
   const { chain, session } = app;
   const progress = opSteps(["Cancel"], ops.index, ops.phase);
   const submit = async () => {
-    const ok = await ops.exec(`Cancel listing ${col.name} #${tokenId}`, [
-      { label: "Cancel", op: OpType.Cancel, data: encodeAbiParameters([{ type: "uint256" }], [listing.id]) },
-    ]);
-    if (ok) onDone(true);
+    await ops.exec(
+      `Cancel listing ${col.name} #${tokenId}`,
+      [{ label: "Cancel", op: OpType.Cancel, data: encodeAbiParameters([{ type: "uint256" }], [listing.id]) }],
+      { onOk: () => onDone(true) },
+    );
   };
   const gate = vaultGate(app, () => onDone(false), "cancel");
   return (
@@ -916,10 +943,11 @@ export function TransferModal({ col, tokenId, listed, onDone }: { col: Collectio
   const ok = target !== null && target !== "missing" && !self;
   const submit = async () => {
     if (!ok || !checked) return;
-    const done = await ops.exec(`Send ${col.name} #${tokenId} to PQ #${target.id}`, [
-      { label: "Send", op: OpType.TransferNft, data: enc(col.address, tokenId, "uint256", target.id) },
-    ]);
-    if (done) onDone(true);
+    await ops.exec(
+      `Send ${col.name} #${tokenId} to PQ #${target.id}`,
+      [{ label: "Send", op: OpType.TransferNft, data: enc(col.address, tokenId, "uint256", target.id) }],
+      { onOk: () => onDone(true) },
+    );
   };
   const progress = opSteps(["Send"], ops.index, ops.phase);
   const gate = vaultGate(app, () => onDone(false), "send");
@@ -1006,10 +1034,11 @@ export function UnvaultModal({ col, tokenId, listed, onDone }: { col: Collection
   const ops = useVaultOps();
   const submit = async () => {
     if (!chain || !checked) return;
-    const done = await ops.exec(`Withdraw ${col.name} #${tokenId}`, [
-      { label: "Withdraw", op: OpType.UnvaultNft, data: enc(col.address, tokenId, "address", chain.account) },
-    ]);
-    if (done) onDone(true);
+    await ops.exec(
+      `Withdraw ${col.name} #${tokenId}`,
+      [{ label: "Withdraw", op: OpType.UnvaultNft, data: enc(col.address, tokenId, "address", chain.account) }],
+      { onOk: () => onDone(true) },
+    );
   };
   const progress = opSteps(["Withdraw"], ops.index, ops.phase);
   const gate = vaultGate(app, () => onDone(false), "withdraw");
@@ -1128,16 +1157,22 @@ export function DepositNftModal({ col, tokenId, onDone }: { col: Collection; tok
     if (!chain || !found || !ready) return;
     setError(null);
     setStage(approved ? "deposit" : "approve");
-    setPhase("pending");
-    const ok = await run(`Deposit ${col.name} #${tokenId}`, async (step) => {
-      try {
-        await depositNft(chain, col.address, tokenId, found.id, step, setStage);
-      } catch (e) {
-        setError(explain(e));
-        throw e;
-      }
-    });
-    setPhase(ok ? "done" : "idle");
+    const settle = (ok: boolean) => setPhase(ok ? "done" : "idle");
+    const ok = await run(
+      `Deposit ${col.name} #${tokenId}`,
+      async (step) => {
+        setPhase("pending");
+        setError(null);
+        try {
+          await depositNft(chain, col.address, tokenId, found.id, step, setStage);
+        } catch (e) {
+          setError(explain(e));
+          throw e;
+        }
+      },
+      settle,
+    );
+    settle(ok);
   };
 
   if (phase === "done" && found)

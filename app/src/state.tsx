@@ -46,7 +46,12 @@ interface Ctx {
   disconnect: () => void;
   setSession: (s: Session | null) => void;
   /** Runs an action with a progress line and a result toast. */
-  run: (label: string, fn: (step: (s: string) => void) => Promise<unknown>) => Promise<boolean>;
+  /**
+   * Runs `fn` with a progress toast. Resolves true on success. A failed run's toast offers
+   * Retry (unless the error is marked noRetry); `onRetried` gets the outcome of each such
+   * retry, so a dialog that started the action can follow it.
+   */
+  run: (label: string, fn: (step: (s: string) => void) => Promise<unknown>, onRetried?: (ok: boolean) => void) => Promise<boolean>;
   toasts: Toast[];
   dismissToast: (id: number) => void;
   /** Shows a non-transaction notice. */
@@ -142,7 +147,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const run = useCallback<Ctx["run"]>(
-    async function runAction(label, fn) {
+    async function runAction(label, fn, onRetried) {
       const id = nextId.current++;
       setMessage(null);
       setBusy(label);
@@ -189,7 +194,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             ? undefined
             : () => {
                 dismissToast(id);
-                void runAction(label, fn);
+                void runAction(label, fn, onRetried).then((ok) => onRetried?.(ok));
               },
         });
         // Part of a multi-step action may have landed before the failure: reload views.

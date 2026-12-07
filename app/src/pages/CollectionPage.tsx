@@ -20,7 +20,7 @@ import {
   type Listing,
 } from "../lib/market";
 import { finishReveal, mint } from "../lib/session";
-import { ethInputError, parseEthInput } from "../lib/ethText";
+import { parseEthInput, priceRangeCheck } from "../lib/ethText";
 import {
   WalletCapNote,
   AccountRef,
@@ -773,11 +773,8 @@ function Items({ data }: { data: PageData }) {
     setRange({ min: parseEth(minIn), max: parseEth(maxIn) });
     setLimit(PAGE);
   };
-  const minErr = ethInputError(minIn, { allowZero: true });
-  const maxErr = ethInputError(maxIn, { allowZero: true });
-  const minV = parseEth(minIn);
-  const maxV = parseEth(maxIn);
-  const priceErr = minErr ?? maxErr ?? (minV !== null && maxV !== null && minV > maxV ? "Min must be at most max." : null);
+  const priceCheck = priceRangeCheck(minIn, maxIn);
+  const priceErr = priceCheck.error;
   const nFilters = active.reduce((n, [, s]) => n + s.size, 0) + (buyNow ? 1 : 0) + (priceOn ? 1 : 0);
 
   // Infinite scroll: grow the page when the sentinel nears the viewport.
@@ -819,6 +816,8 @@ function Items({ data }: { data: PageData }) {
       setMaxIn={setMaxIn}
       applyPrice={applyPrice}
       priceErr={priceErr}
+      minBad={priceCheck.minBad}
+      maxBad={priceCheck.maxBad}
     />
   );
 
@@ -1104,6 +1103,8 @@ function FilterPanel(p: {
   setMaxIn: (v: string) => void;
   applyPrice: () => void;
   priceErr: string | null;
+  minBad: boolean;
+  maxBad: boolean;
 }) {
   return (
     <div className="cp-filters">
@@ -1133,9 +1134,9 @@ function FilterPanel(p: {
           }}
         >
           <div className="row tight">
-            <Input size="sm" placeholder="Min" aria-label="Minimum price in ETH" inputMode="decimal" value={p.minIn} onChange={(e) => p.setMinIn(e.target.value)} invalid={!!p.priceErr && !!p.minIn.trim()} />
+            <Input size="sm" placeholder="Min" aria-label="Minimum price in ETH" inputMode="decimal" value={p.minIn} onChange={(e) => p.setMinIn(e.target.value)} invalid={p.minBad} />
             <span className="faint">to</span>
-            <Input size="sm" placeholder="Max" aria-label="Maximum price in ETH" inputMode="decimal" value={p.maxIn} onChange={(e) => p.setMaxIn(e.target.value)} invalid={!!p.priceErr && !!p.maxIn.trim()} />
+            <Input size="sm" placeholder="Max" aria-label="Maximum price in ETH" inputMode="decimal" value={p.maxIn} onChange={(e) => p.setMaxIn(e.target.value)} invalid={p.maxBad} />
           </div>
           <div className="row between">
             <span className={`hint ${p.priceErr ? "err" : ""}`} role={p.priceErr ? "alert" : undefined}>

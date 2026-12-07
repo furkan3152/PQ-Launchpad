@@ -25,7 +25,7 @@ import {
   type WalletItem,
 } from "../lib/market";
 import { depositETH, depositRoom, execute, holdings } from "../lib/session";
-import { ethInputError } from "../lib/ethText";
+import { DEPOSIT_LIMIT_UNCHECKED, depositError, ethInputError } from "../lib/ethText";
 import { AccountCard, VaultOnboarding, keyUsage, useOnchainAccount } from "../components/KeyPanel";
 import { RecoverAccount, Security } from "../components/Security";
 import { ActivityTable } from "../components/ActivityTable";
@@ -770,20 +770,17 @@ function Wallet() {
   const [to, setTo] = useState("");
   const walletBal = useLoad(() => c.publicClient.getBalance({ address: c.account }), [c, version]).data;
   const flows = useLoad(() => (reader ? balanceFlows(reader, s.accountId) : null), [reader, s.accountId, version]).data;
-  // How much more this account can take before a beta deposit cap; undefined while loading.
-  const room = useLoad(() => (reader ? depositRoom(reader, s.accountId) : null), [reader, s.accountId, version]).data;
+  // How much more this account can take before a beta deposit cap; undefined while loading
+  // or when it could not be read (the deposit is still simulated before the wallet opens).
+  const roomLoad = useLoad(() => (reader ? depositRoom(reader, s.accountId) : null), [reader, s.accountId, version]);
+  const roomUnchecked = !!roomLoad.error;
+  const room = roomUnchecked ? undefined : roomLoad.data;
 
   const dep = parseEthInput(deposit);
-  const depErr = deposit.trim()
-    ? (ethInputError(deposit) ??
-      (dep && walletBal !== undefined && dep > walletBal
-        ? "More than your wallet holds."
-        : dep && room !== undefined && dep > room
-          ? room === 0n
-            ? "This account is at the beta deposit limit."
-            : `This account can take at most ${ethExact(room)} ETH more (beta limit).`
-          : null))
-    : null;
+  const depErr = depositError(deposit, walletBal, room);
+  const depHint = [walletBal !== undefined ? `Wallet balance: ${eth(walletBal)} ETH.` : null, roomUnchecked ? DEPOSIT_LIMIT_UNCHECKED : null]
+    .filter(Boolean)
+    .join(" ");
   const wd = parseEthInput(withdraw);
   const wdErr = withdraw.trim() ? (ethInputError(withdraw) ?? (wd && acct && wd > acct.balance ? "More than the vault balance." : null)) : null;
   const toTrim = to.trim();
@@ -866,7 +863,7 @@ function Wallet() {
               if (dep && !depErr) void run("Deposit", () => depositETH(c, s.accountId, dep)).then((ok) => ok && setDeposit(""));
             }}
           >
-            <Field label="Amount" error={depErr ?? undefined} hint={walletBal !== undefined ? `Wallet balance: ${eth(walletBal)} ETH` : undefined}>
+            <Field label="Amount" error={depErr ?? undefined} hint={depHint || undefined}>
               {(id, d) => (
                 <PriceInput id={id} aria-describedby={d} value={deposit} invalid={!!depErr} onChange={(e) => setDeposit(e.target.value)} />
               )}
