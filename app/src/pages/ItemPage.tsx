@@ -275,7 +275,7 @@ export function ItemPage({ address, tokenId }: { address: Address; tokenId: bigi
             </ButtonLink>
           }
         >
-          {missing.missing === "collection" ? "This address is not a Qwaddle collection." : "This token hasn't been minted in this collection."}
+          This token hasn't been minted in this collection.
         </EmptyState>
       </div>
     );

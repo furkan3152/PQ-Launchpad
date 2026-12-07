@@ -26,6 +26,8 @@ export function titleFor(route: Route): string {
       return docTitle("Admin");
     case "treasury-keys":
       return docTitle("Treasury keys");
+    case "notfound":
+      return docTitle("Nothing here");
   }
 }
 
