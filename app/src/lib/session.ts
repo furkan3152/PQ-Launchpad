@@ -474,6 +474,23 @@ export async function mint(c: Chain, collection: Address, quantity: bigint, toAc
 }
 
 /**
+ * Mints `quantity` free from the collection's team reserve, always into the creator account
+ * (PQ #1 for Genesis). Only that account's current cosigner may call it; handing reserve
+ * items to anyone else is an LMS-signed transfer from PQ #1. The tokens join the same
+ * commit-reveal draw as public mints (call finishReveal afterwards to store it).
+ */
+export async function reserveMint(c: Chain, collection: Address, quantity: bigint) {
+  return wait(c, await c.walletClient.writeContract({
+    address: collection,
+    abi: collectionAbi,
+    functionName: "reserveMint",
+    args: [quantity],
+    account: c.account,
+    chain: c.walletClient.chain,
+  }));
+}
+
+/**
  * Stores the trait seeds of every mint batch pending when it is called (anyone may call
  * reveal; a stored seed never changes). Any mint, transfer, listing or sale in the collection
  * does the same. It must happen within 256 L2 blocks of the mint (about a minute when the

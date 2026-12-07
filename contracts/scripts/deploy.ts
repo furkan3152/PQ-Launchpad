@@ -38,7 +38,9 @@
  *   DEPLOY_GENESIS=1       create and seal the Genesis collection (always on 31337).
  *                          GENESIS_PRICE_ETH is required off the dev chain (see
  *                          scripts/genesis-price.ts); GENESIS_SUPPLY (3333),
- *                          GENESIS_PER_WALLET (3). Genesis is created by the deployer for
+ *                          GENESIS_PER_WALLET (3), GENESIS_RESERVE (333: the free team reserve out
+ *                          of the supply, set with setReserve before the seal; the public can mint
+ *                          at most supply - reserve). Genesis is created by the deployer for
  *                          account 1, so it needs TREASURY_COSIGNER = deployer.
  *                          Off the dev chain the price must be inside GENESIS_PRICE_MIN_ETH
  *                          (0.0001) .. GENESIS_PRICE_MAX_ETH (0.01). GENESIS_PRICE_USD (optional,
@@ -146,6 +148,8 @@ const genesisTraits = () =>
   JSON.parse(readFileSync(join(here, "..", "..", "brand", "genesis", "traits.json"), "utf8")) as GenesisTraits;
 const deploymentFile = join(here, "..", "..", "app", "public", "deployments", `${chainId}.json`);
 const TRAIT_BATCH = 6;
+/// Free team reserve of Genesis (setReserve before the seal). Also used by GENESIS_RESUME.
+const genesisReserve = BigInt(env("GENESIS_RESERVE", "333"));
 
 /**
  * Uploads the palette, categories and traits of brand/genesis/traits.json and seals.
@@ -199,6 +203,13 @@ async function setupGenesis(address: Address, genesis: GenesisTraits) {
     }
     if (done < cat.traits.length) console.log(`  ${cat.name}: traits ${done}..${cat.traits.length - 1} added`);
   }
+  // Team reserve: fixed before the seal, never changeable after it.
+  const supply = await col.read.maxSupply();
+  // Same rule as a new deploy: a reserve equal to the supply would seal Genesis with no
+  // public supply, and the seal cannot be undone.
+  if (genesisReserve >= supply) throw new Error(`GENESIS_RESERVE ${genesisReserve} must be below the supply ${supply}`);
+  if ((await col.read.reserve()) !== genesisReserve) await send(col.write.setReserve([genesisReserve]));
+  console.log(`Genesis team reserve: ${genesisReserve} (public supply ${supply - genesisReserve})`);
   await send(col.write.seal());
   console.log(`Genesis collection ${address} sealed with ${genesis.categories.length} trait categories`);
 }
@@ -506,6 +517,7 @@ const genesisPrice = deployGenesis
 const genesisUsd = process.env.GENESIS_PRICE_USD;
 if (deployGenesis) {
   if (genesisSupply === 0n || genesisPerWallet === 0n) throw new Error("GENESIS_SUPPLY and GENESIS_PER_WALLET must be > 0");
+  if (genesisReserve >= genesisSupply) throw new Error("GENESIS_RESERVE must be below GENESIS_SUPPLY");
   if (!DEV) {
     // A 0 price would make the mint free, and a misplaced digit is easy to miss.
     const min = parseEther(env("GENESIS_PRICE_MIN_ETH", "0.0001"));
@@ -585,7 +597,7 @@ const summary: [string, string][] = [
   [
     "Genesis",
     deployGenesis
-      ? `yes: price ${formatEther(genesisPrice)} ETH${genesisUsd ? ` (~${genesisUsd} USD per genesis-price.ts)` : ""}, supply ${genesisSupply}, ${genesisPerWallet} per wallet`
+      ? `yes: price ${formatEther(genesisPrice)} ETH${genesisUsd ? ` (~${genesisUsd} USD per genesis-price.ts)` : ""}, supply ${genesisSupply} (team reserve ${genesisReserve}, free), ${genesisPerWallet} per wallet`
       : "no",
   ],
   ["new factory admin", newAdmin ? `${newAdmin} (must call acceptAdmin)` : "none (deployer stays admin)"],

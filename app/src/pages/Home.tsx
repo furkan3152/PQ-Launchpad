@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useApp } from "../state";
 import { parseEventLogs } from "viem";
 import { collectionAbi, vaultAbi } from "../abi.generated";
-import { fmtPct, mintState, type Collection } from "../lib/market";
+import { fmtPct, mintState, publicLeft, type Collection } from "../lib/market";
 import { dailyVolume, loadHome, mintedBy, recentMints, windowVolume, type HomeData, type MarketRow } from "../lib/home";
 import { mint } from "../lib/session";
 import { go } from "../router";
@@ -343,7 +343,7 @@ function MintControls({
   const { chain, session, run, connectWallet, busy, version } = useApp();
   const [qty, setQty] = useState(1);
   const { data: mine } = useLoad(() => (chain ? mintedBy(chain, col.address, chain.account) : null), [chain, col.address, version]);
-  const left = col.maxSupply - col.totalMinted;
+  const left = publicLeft(col);
   const walletLeft = mine === undefined ? col.maxPerWallet : col.maxPerWallet > mine ? col.maxPerWallet - mine : 0n;
   const capBig = [left, walletLeft, BigInt(MAX_BATCH)].reduce((m, v) => (v < m ? v : m));
   const cap = Number(capBig);

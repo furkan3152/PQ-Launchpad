@@ -10,6 +10,7 @@ import {
   fmtPct,
   mintState,
   pool,
+  publicLeft,
   readCollection,
   statsFor,
   tokenTraits,
@@ -198,6 +199,7 @@ function CollectionView({ data, tab }: { data: PageData; tab: "items" | "activit
               <Stat label="Items" value={<Ticker value={minted} />} unit={`/ ${fmtInt(col.maxSupply)}`} />
               <Stat label="Creator earnings" value={`${col.royaltyBps / 100}%`} />
             </div>
+            <ReserveNote col={col} />
           </div>
           {showMint && <MintBox col={col} state={state} />}
         </section>
@@ -215,6 +217,19 @@ function CollectionView({ data, tab }: { data: PageData; tab: "items" | "activit
       )}
       {showMint && <MintMobile col={col} state={state} sheet={sheet} setSheet={setSheet} />}
     </div>
+  );
+}
+
+/**
+ * "Public supply 3000 · Team reserve 333 (n minted)" when the collection has a team reserve:
+ * tokens the creator mints free, out of maxSupply, that the public mint never sells.
+ */
+function ReserveNote({ col }: { col: Collection }) {
+  if (col.reserve === 0n) return null;
+  return (
+    <p className="hint cp-reserve">
+      Public supply {fmtInt(col.maxSupply - col.reserve)} · Team reserve {fmtInt(col.reserve)} ({fmtInt(col.reserveMinted)} minted)
+    </p>
   );
 }
 
@@ -369,7 +384,7 @@ function MintBody({ col, state, onDone }: { col: Collection; state: "live" | "so
     /** Trait mode: whether the follow-up reveal was stored (false if it was skipped or failed). */
     revealed: boolean;
   } | null>(null);
-  const left = col.maxSupply - col.totalMinted;
+  const left = publicLeft(col);
   const walletLeft = info?.mine != null ? col.maxPerWallet - info.mine : col.maxPerWallet;
   let cap = left < walletLeft ? left : walletLeft;
   if (info && info.batch < cap) cap = info.batch;
@@ -425,6 +440,7 @@ function MintBody({ col, state, onDone }: { col: Collection; state: "live" | "so
           <b className="tx">{mintedPct(col.totalMinted, col.maxSupply)}</b>,
         ]}
       />
+      <ReserveNote col={col} />
       {state === "live" && minted && (
         <div className="cp-minted" role="status">
           <Celebrate key={minted.at} qelvin size={80} />

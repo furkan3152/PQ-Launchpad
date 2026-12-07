@@ -218,6 +218,10 @@ function LiveGenesis() {
     <Live title="Genesis on this network">
       <Row k="Price" v={data ? `${eth(data.price, 6)} ETH` : undefined} />
       <Row k="Minted" v={data ? `${fmtInt(data.totalMinted)} / ${fmtInt(data.maxSupply)}` : undefined} />
+      <Row
+        k="Team reserve"
+        v={data ? (data.reserve === 0n ? "None" : `${fmtInt(data.reserve)} (${fmtInt(data.reserveMinted)} minted) · public supply ${fmtInt(data.maxSupply - data.reserve)}`) : undefined}
+      />
       <Row k="Per wallet" v={data ? fmtInt(data.maxPerWallet) : undefined} />
       <Row k="Royalty" v={data ? pct(data.royaltyBps) : undefined} />
       {data && (

@@ -97,7 +97,8 @@ Genesis (Qwaddle Genesis, sembol QWG) ana (house) koleksiyondur: 32x32 ızgarada
 
 | Kural | Değer |
 |---|---|
-| Arz | 3.333 |
+| Arz | Toplam 3.333: halka açık mint için 3.000 ve 333'lük ekip rezervi |
+| Ekip rezervi | 333 ürün, ana hesabın cosigner'ı tarafından ücretsiz (ödeme olmadan), her zaman ana hesap PQ #1'e basılır. Birine vermek, PQ #1'den LMS imzalı sıradan bir transferdir; bu yüzden cosigner cüzdanı tek başına rezervi dışarı taşıyamaz. Yalnızca ana hesabın koleksiyonlarında rezerv olabilir. 3.333'ün içindendir, cüzdan başına limite sayılmaz ve halka açık mint, rezervin henüz basılmamış kısmına her zaman yer bırakır; bu yüzden halk en fazla 3.000 basabilir. Rezerv ürünleri özelliklerini herkesle aynı açığa çıkarma adımından (mint'ten sonraki blok) alır; ekip bunları seçemez veya önceden göremez. Rezerv miktarı koleksiyon mühürlenmeden önce sabitlenir ve sonra değiştirilemez. |
 | Fiyat | Koleksiyon oluşturulurken ETH cinsinden sabitlenir: lansmanda yaklaşık 2 USD'nin ETH karşılığı. ETH cinsinden sabit olduğu için USD değeri ETH fiyatıyla değişir. Uygulamadaki Docs sayfası gerçek fiyatı zincirden okur. |
 | Limit | Cüzdan başına 3 (gönderen cüzdan adresine göre sayılır). Tek bir mint işlemi en fazla 20 ürün taşıyabilir. |
 | Telif (royalty) | Qwaddle pazar yerindeki her yeniden satışın %5'i |

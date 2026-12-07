@@ -142,6 +142,12 @@ contract QwaddleCollection is ERC721 {
     /// let a stranger use up someone else's allowance. Like any per-wallet limit on a public
     /// chain, it does not stop one person using many addresses.
     mapping(address => uint256) public mintedBy;
+    /// Team reserve: tokens the house account's cosigner mints free, through reserveMint,
+    /// into the house account itself. Only for collections of the house account (PQ #1, i.e.
+    /// Genesis), fixed before seal (setReserve). Public mints always leave room for the
+    /// unminted part.
+    uint256 public reserve;
+    uint256 public reserveMinted;
     Commit[] private _commits;
     mapping(uint256 => bytes32) private _batchSeed;
     /// Commits [0, revealedBatches) are settled: seed stored, or window missed (seed 0).
@@ -151,6 +157,8 @@ contract QwaddleCollection is ERC721 {
     mapping(uint256 => bool) public everLeft;
 
     event TraitsSealed(uint256 categories);
+    event ReserveSet(uint256 reserve);
+    event ReserveMinted(uint256 firstId, uint256 quantity);
     /// sourceBlock is the L2 block whose hash fixed the seed (the batch's target block), or
     /// 0 when the batch missed its window and uses the fallback traits.
     event Revealed(uint256 indexed batch, uint256 firstId, uint256 sourceBlock);
@@ -196,9 +204,16 @@ contract QwaddleCollection is ERC721 {
     // ------------------------------------------------------------ trait setup
 
     modifier setup() {
-        if (msg.sender != vault.cosignerOf(creatorAccountId)) revert NotCreator();
+        _onlyCosigner();
         if (sealed_) revert Sealed();
         _;
+    }
+
+    /// Setup and reserve rights follow the creator account's current cosigner. Returns the
+    /// creator account id (one read site of the immutable keeps the bytecode small).
+    function _onlyCosigner() private view returns (uint256 id) {
+        id = creatorAccountId;
+        if (msg.sender != vault.cosignerOf(id)) revert NotCreator();
     }
 
     /// RGB bytes, 3 per colour, 1..255 colours. Can be set once, before any trait.
@@ -235,6 +250,17 @@ contract QwaddleCollection is ERC721 {
         cat.totalWeight = total;
     }
 
+    /// Team reserve out of maxSupply, set before seal (minting cannot start before seal).
+    /// Only collections of the house account (PQ #1, QwaddleFactory.HOUSE_ACCOUNT) may have
+    /// one: other creators cannot give themselves a free, fee-less share.
+    function setReserve(uint256 n) external {
+        if (_onlyCosigner() != 1) revert NotCreator();
+        if (sealed_) revert Sealed();
+        if (n > maxSupply) revert SoldOut();
+        reserve = n;
+        emit ReserveSet(n);
+    }
+
     /// Freezes the traits forever and opens minting.
     function seal() external setup {
         uint256 n = _categories.length;
@@ -262,13 +288,36 @@ contract QwaddleCollection is ERC721 {
         if (!sealed_) revert NotSealed();
         if (block.timestamp < startTime || (endTime != 0 && block.timestamp > endTime)) revert MintClosed();
         if (quantity == 0 || quantity > MAX_BATCH) revert BadQuantity();
-        if (totalMinted + quantity > maxSupply) revert SoldOut();
+        // The unminted team reserve is never sold.
+        // reserveMinted <= reserve <= maxSupply, so neither side can overflow.
+        if (totalMinted + quantity > maxSupply - (reserve - reserveMinted)) revert SoldOut();
         if (mintedBy[msg.sender] + quantity > maxPerWallet) revert WalletLimit();
         if (msg.value != price * quantity) revert WrongPayment();
+        mintedBy[msg.sender] += quantity;
+        _mintBatch(quantity, toAccountId);
+    }
 
+    /// @notice Mints from the team reserve, free, always into the creator account (PQ #1).
+    ///         Only that account's current cosigner; ignores the sale window and
+    ///         maxPerWallet. Handing a reserve token to anyone else is an LMS-signed vault
+    ///         transfer from PQ #1, so the classical cosigner key alone cannot move the
+    ///         reserve out of the PQ account. Tokens join the same commit-reveal batches as
+    ///         public mints, so their traits are drawn the same way and cannot be chosen.
+    function reserveMint(uint256 quantity) external {
+        uint256 house = _onlyCosigner();
+        if (!sealed_) revert NotSealed();
+        if (quantity == 0 || quantity > MAX_BATCH) revert BadQuantity();
+        if (reserveMinted + quantity > reserve || totalMinted + quantity > maxSupply) revert SoldOut();
+        reserveMinted += quantity;
+        emit ReserveMinted(totalMinted + 1, quantity);
+        _mintBatch(quantity, house);
+    }
+
+    /// Mints ids totalMinted+1 .. +quantity into the vault for `toAccountId` and forwards
+    /// msg.value (0 for reserve mints) to the vault, which pays it out.
+    function _mintBatch(uint256 quantity, uint256 toAccountId) private {
         uint256 first = totalMinted + 1;
         totalMinted += quantity;
-        mintedBy[msg.sender] += quantity;
         if (onchainTraits) {
             uint256 l2 = _l2Block();
             _reveal(type(uint256).max, l2, true);

@@ -60,7 +60,16 @@ export interface Collection {
    * in each mint and sale (QwaddleVault.collectionPayout). Null on older deployments.
    */
   payout: Address | null;
+  /** Team reserve (free, minted by the creator's cosigner) out of maxSupply; 0 on older deployments. */
+  reserve: bigint;
+  reserveMinted: bigint;
 }
+
+/** Tokens the public can still mint: the unminted reserve is never sold. */
+export const publicLeft = (c: Collection) => {
+  const left = c.maxSupply - c.totalMinted - (c.reserve - c.reserveMinted);
+  return left > 0n ? left : 0n;
+};
 
 type ColFn =
   | "name"
@@ -76,12 +85,14 @@ type ColFn =
   | "startTime"
   | "endTime"
   | "onchainTraits"
-  | "sealed_";
+  | "sealed_"
+  | "reserve"
+  | "reserveMinted";
 
 export async function readCollection(r: Reader, address: Address): Promise<Collection> {
   const read = <T>(functionName: ColFn) =>
     r.publicClient.readContract({ address, abi: collectionAbi, functionName } as never) as Promise<T>;
-  const [name, symbol, description, price, maxSupply, totalMinted, maxPerWallet, royaltyBps, creatorAccountId, creator, startTime, endTime, onchainTraits, sealed, official, payout] =
+  const [name, symbol, description, price, maxSupply, totalMinted, maxPerWallet, royaltyBps, creatorAccountId, creator, startTime, endTime, onchainTraits, sealed, official, payout, reserve, reserveMinted] =
     await Promise.all([
       read<string>("name"),
       read<string>("symbol"),
@@ -101,6 +112,8 @@ export async function readCollection(r: Reader, address: Address): Promise<Colle
       (r.publicClient.readContract({ address: r.deployment.vault, abi: vaultAbi, functionName: "collectionPayout", args: [address] }) as Promise<Address>).catch(
         () => null,
       ),
+      read<bigint>("reserve").catch(() => 0n),
+      read<bigint>("reserveMinted").catch(() => 0n),
     ]);
   return {
     address,
@@ -120,6 +133,8 @@ export async function readCollection(r: Reader, address: Address): Promise<Colle
     sealed,
     official,
     payout,
+    reserve,
+    reserveMinted,
   };
 }
 
@@ -140,7 +155,7 @@ export async function listCollections(r: Reader): Promise<Collection[]> {
 
 export function mintState(c: Collection, now = BigInt(Math.floor(Date.now() / 1000))) {
   if (!c.sealed) return "setup" as const;
-  if (c.totalMinted >= c.maxSupply) return "soldout" as const;
+  if (publicLeft(c) === 0n) return "soldout" as const;
   if (now < c.startTime) return "soon" as const;
   if (c.endTime !== 0n && now > c.endTime) return "ended" as const;
   return "live" as const;

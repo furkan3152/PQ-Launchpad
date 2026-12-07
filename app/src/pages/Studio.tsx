@@ -134,7 +134,8 @@ function StudioGate({ gate }: { gate: GateState }) {
   const { chain, connectWallet, busy } = useApp();
   const { genesis } = useGenesis();
   const open = gate.launchesOpen;
-  const soldOut = !!genesis && genesis.totalMinted >= genesis.maxSupply;
+  // Public sold out: the unminted team reserve is never for sale (mintState / publicLeft).
+  const soldOut = !!genesis && mintState(genesis) === "soldout";
   const genesisLive = !!genesis && mintState(genesis) === "live";
   const creators = gate.allowlist.length;
 

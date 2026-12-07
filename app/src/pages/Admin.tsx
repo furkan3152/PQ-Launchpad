@@ -16,8 +16,8 @@ import { useApp, useGate, useGateActions } from "../state";
 import type { Reader } from "../lib/chain";
 import { readLaunchPass, readProtocolPayout, type GateState, type LaunchPass, type ProtocolPayout } from "../lib/gate";
 import { blockTime } from "../lib/home";
-import { activity, listCollections, mintState, pool, vaultLogs, type Collection } from "../lib/market";
-import { acceptTreasuryControl, pendingCosignerOf, readAccount } from "../lib/session";
+import { activity, listCollections, mintState, pool, publicLeft, vaultLogs, type Collection } from "../lib/market";
+import { acceptTreasuryControl, finishReveal, pendingCosignerOf, readAccount, reserveMint } from "../lib/session";
 import {
   Badge,
   Button,
@@ -449,14 +449,104 @@ function GenesisPanel({ data }: { data: AdminData | undefined }) {
             />
             <div className="ad-stats">
               <Stat label="Minted" value={fmtInt(g.totalMinted)} />
-              <Stat label="Remaining" value={fmtInt(g.maxSupply - g.totalMinted)} />
+              <Stat label="Public remaining" value={fmtInt(publicLeft(g))} />
               <Stat label="Price" value={eth(g.price)} unit="ETH" />
               <Stat label="Max per wallet" value={fmtInt(g.maxPerWallet)} />
+              {g.reserve > 0n && <Stat label="Team reserve left" value={fmtInt(g.reserve - g.reserveMinted)} unit={`/ ${fmtInt(g.reserve)}`} />}
             </div>
+            {g.reserve > 0n && <ReserveMint col={g} />}
           </div>
         )}
       </div>
     </Panel>
+  );
+}
+
+/**
+ * Team reserve: free mints (collection.reserveMint) by the cosigner of the creator account
+ * (PQ #1 for Genesis), out of maxSupply, always into PQ #1 itself. Giving reserve items to
+ * anyone is then an LMS-signed transfer from PQ #1. Traits are drawn like any mint, from the
+ * block after it, so the team cannot pick them; the reveal is stored right after, as for
+ * public mints.
+ */
+function ReserveMint({ col }: { col: Collection }) {
+  const { chain, run, busy, version } = useApp();
+  const left = col.reserve - col.reserveMinted;
+  const [qtyRaw, setQtyRaw] = useState("");
+  const [sending, setSending] = useState(false);
+  const { data: cosigner } = useLoad(
+    () => (chain ? readAccount(chain, col.creatorAccountId).then((a) => a.cosigner).catch(() => null) : null),
+    [chain, version, col.creatorAccountId],
+  );
+  const isCosigner = !!chain && !!cosigner && lc(cosigner) === lc(chain.account);
+  const maxBatch = 20n;
+  const qty = /^\d{1,4}$/.test(qtyRaw.trim()) ? BigInt(qtyRaw.trim()) : null;
+  const cap = left < maxBatch ? left : maxBatch;
+  const qtyError = qtyRaw.trim() === "" ? null : qty === null || qty < 1n || qty > cap ? `A whole number from 1 to ${cap}.` : null;
+
+  const send = async () => {
+    if (!chain || qty === null || qtyError) return;
+    setSending(true);
+    const ok = await run(`Mint ${qty} from the team reserve to PQ #${col.creatorAccountId}`, async (step) => {
+      step("Minting");
+      await reserveMint(chain, col.address, qty);
+      if (col.onchainTraits) {
+        try {
+          await finishReveal(chain, col.address, step);
+        } catch {
+          // the mint stands; any later mint, transfer or "Reveal now" stores the traits
+        }
+      }
+    });
+    setSending(false);
+    if (ok) setQtyRaw("");
+  };
+
+  return (
+    <div className="stack tight">
+      <KeyValues
+        rows={[
+          { k: "Team reserve", v: `${fmtInt(col.reserve)} (free, out of ${fmtInt(col.maxSupply)})` },
+          { k: "Reserve minted", v: fmtInt(col.reserveMinted) },
+          { k: "Reserve remaining", v: fmtInt(left) },
+        ]}
+      />
+      {left === 0n ? (
+        <p className="hint">The team reserve is fully minted.</p>
+      ) : !isCosigner ? (
+        <p className="hint">
+          Only the cosigner of PQ #{String(col.creatorAccountId)}
+          {cosigner ? (
+            <>
+              {" "}(<span className="mono">{short(cosigner)}</span>)
+            </>
+          ) : null}{" "}
+          can mint from the team reserve. Connect that wallet to use this form.
+        </p>
+      ) : (
+        <form
+          className="ad-propose"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void send();
+          }}
+        >
+          <Field label="Quantity" error={qtyError} hint={qtyError ? null : `1 to ${cap} per transaction. Free: no ETH is sent.`}>
+            {(id, d) => (
+              <Input id={id} aria-describedby={d} mono inputMode="numeric" value={qtyRaw} onChange={(e) => setQtyRaw(e.target.value)} placeholder={String(cap)} autoComplete="off" invalid={!!qtyError} />
+            )}
+          </Field>
+          <Button type="submit" variant="gold" loading={sending} disabled={qty === null || !!qtyError || (!!busy && !sending)}>
+            Mint from team reserve
+          </Button>
+        </form>
+      )}
+      <p className="hint">
+        Reserve items always go to the house account PQ #{String(col.creatorAccountId)}. To give one to someone, send it from PQ #{String(col.creatorAccountId)}{" "}
+        with an LMS-signed transfer, like any other item it holds.
+      </p>
+      <p className="hint">Reserve items get their traits from the block after the mint, like every public mint, so they cannot be picked.</p>
+    </div>
   );
 }
 
@@ -864,13 +954,14 @@ function OpenPanel({ gate, data }: { gate: GateState; data: AdminData | undefine
   const partnersLive = data ? data.partners.filter((c) => c.sealed).length : 0;
   const checks: { ok: boolean | null; label: ReactNode }[] = [
     {
-      ok: data ? !!g && g.totalMinted >= g.maxSupply : null,
+      // The public part: the team reserve is minted by the house whenever it chooses.
+      ok: data ? !!g && g.sealed && publicLeft(g) === 0n : null,
       label: g ? (
         <>
-          Genesis minted out · <b className="num">{fmtInt(g.totalMinted)} / {fmtInt(g.maxSupply)}</b>
+          Genesis public mint sold out · <b className="num">{fmtInt(g.totalMinted - g.reserveMinted)} / {fmtInt(g.maxSupply - g.reserve)}</b>
         </>
       ) : (
-        "Genesis minted out"
+        "Genesis public mint sold out"
       ),
     },
     {
