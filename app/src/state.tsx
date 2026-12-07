@@ -5,6 +5,7 @@ import * as gateTx from "./lib/gate";
 import { readGate, type GateState } from "./lib/gate";
 import type { KeyFile } from "./lib/keystore";
 import { dropKey, type PqKey } from "./lib/pq";
+import { isDisconnectEvent, isDisconnected, setDisconnected } from "./lib/walletPref";
 
 export interface Session {
   file: KeyFile;
@@ -40,9 +41,6 @@ export function withoutStaleErrors(ts: Toast[], label: string): Toast[] {
   return ts.filter((t) => !(t.kind === "err" && t.title === label));
 }
 
-/** Set when the user disconnects, so a reload does not reconnect the wallet silently. */
-const DISCONNECTED_KEY = "qwaddle:wallet:disconnected";
-
 interface Ctx {
   /** Connected wallet's chain, or the public RPC reader when no wallet is connected. */
   reader: Reader | null;
@@ -54,7 +52,7 @@ interface Ctx {
   /** Bumped after every successful transaction so views reload. */
   version: number;
   connectWallet: () => Promise<void>;
-  /** Forgets the connected wallet in this tab (the wallet itself stays authorised). */
+  /** Forgets the connected wallet in every tab, also after a restart, until the user connects again (the wallet itself stays authorised). */
   disconnect: () => void;
   setSession: (s: Session | null) => void;
   /**
@@ -218,7 +216,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   chainRef.current = chain;
   useEffect(() => {
     let live = true;
-    if (sessionStorage.getItem(DISCONNECTED_KEY) !== "1") {
+    if (!isDisconnected()) {
       connect({ silent: true }).then(
         (c) => {
           if (live && c) setChain((prev) => prev ?? c);
@@ -255,16 +253,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const connectWallet = useCallback(async () => {
     await run("Connect wallet", async () => {
       const c = await connect();
-      sessionStorage.removeItem(DISCONNECTED_KEY);
+      setDisconnected(false);
       setSession(null);
       setChain(c);
     });
   }, [run, setSession]);
 
   const disconnect = useCallback(() => {
-    sessionStorage.setItem(DISCONNECTED_KEY, "1");
+    setDisconnected(true);
     setSession(null);
     setChain(null);
+  }, [setSession]);
+
+  // A Disconnect in another tab disconnects this one too.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (!isDisconnectEvent(e)) return;
+      setSession(null);
+      setChain(null);
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, [setSession]);
 
   return (

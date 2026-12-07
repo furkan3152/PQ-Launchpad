@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { leaveOverlaysTo } from "./lib/overlayHistory";
 
 /** Tiny hash router: #/, #/c/<address>, #/c/<address>/<tokenId>, #/create, #/me (alias #/vault), #/me/<tab>, #/admin, #/admin/treasury-keys. */
 export type Route =
@@ -37,6 +38,7 @@ export function useRoute(): Route {
   return route;
 }
 
+/** Navigates; from inside an open dialog the new page replaces the dialog's history entry. */
 export const go = (path: string) => {
-  location.hash = path;
+  if (!leaveOverlaysTo(`#${path.replace(/^#/, "")}`)) location.hash = path;
 };

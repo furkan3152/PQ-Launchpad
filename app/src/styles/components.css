@@ -899,8 +899,10 @@ button.chip:hover { --fr: var(--frame-2); }
 @media (max-width: 639px) {
   .toasts { left: var(--s-4); right: var(--s-4); width: auto; top: auto; bottom: calc(var(--bottom-bar-h) + var(--s-3) + env(safe-area-inset-bottom, 0px)); }
   /* A sheet or dialog is open: its actions sit at the bottom, so the stack moves to the top
-   * and shows only the newest toast, never covering the sheet's buttons. */
-  body:has(> .scrim) .toasts { top: calc(var(--s-3) + env(safe-area-inset-top, 0px)); bottom: auto; }
+   * and shows only the newest toast, never covering the sheet's buttons. It also stops short
+   * of the header's right end, where the Close button (44px, inset --s-6) is, so a tall or
+   * full-screen sheet keeps its Close button free. */
+  body:has(> .scrim) .toasts { top: calc(var(--s-3) + env(safe-area-inset-top, 0px)); bottom: auto; right: calc(var(--s-6) + 44px + var(--s-3)); }
   body:has(> .scrim) .toast:not(:last-child) { display: none; }
 }
 
