@@ -1,7 +1,51 @@
-# Reveal keeper for Qwaddle Genesis on Robinhood Chain testnet (stores mint trait seeds
-# inside their 256-L2-block window). Its key is derived from KEEPER_SEED, which Render
-# generates; the keeper prints its address at start so it can be funded with a little ETH.
+# Render Blueprint for Qwaddle.
+# - qwaddle-mainnet: the production site (Robinhood Chain mainnet, chain 4663) on qwaddle.app.
+# - reveal keeper: stores mint trait seeds inside their 256-L2-block window. Its key is
+#   derived from KEEPER_SEED, which Render generates; the keeper prints its address at start
+#   so it can be funded with a little ETH. It now follows the mainnet Genesis.
+# The testnet site (qwaddle-testnet) was created in the dashboard and is not managed here.
 services:
+  - type: web
+    runtime: static
+    name: qwaddle-mainnet
+    branch: ccr-2bf5094d-9s3kl8
+    buildCommand: npm ci && npm run build -w packages/pq-signer && npm run build -w app
+    staticPublishPath: app/dist
+    domains:
+      - qwaddle.app
+      - www.qwaddle.app
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: VITE_CHAIN_ID
+        value: "4663"
+      - key: VITE_CHAIN_NAME
+        value: Robinhood Chain
+      - key: VITE_RPC_URL
+        value: https://rpc.mainnet.chain.robinhood.com
+      - key: VITE_WALLET_RPC_URL
+        value: https://rpc.mainnet.chain.robinhood.com
+      - key: VITE_EXPLORER_URL
+        value: https://robinhoodchain.blockscout.com
+    headers:
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: no-referrer
+      - path: /*
+        name: Permissions-Policy
+        value: camera=(), microphone=(), geolocation=()
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://rpc.mainnet.chain.robinhood.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+      - path: /deployments/*
+        name: Cache-Control
+        value: no-store
   - type: worker
     name: qwaddle-keeper-testnet
     runtime: node
@@ -14,10 +58,10 @@ services:
       - key: NODE_VERSION
         value: "22"
       - key: COLLECTION
-        value: "0x017d549BA75df8F3c1385f25a8EC0F0dA2Ac5e0a"
+        value: "0x20a120e0143294d37DFF700435254CEEBb8a6540"
       - key: RPC_URL
-        value: https://rpc.testnet.chain.robinhood.com
+        value: https://rpc.mainnet.chain.robinhood.com
       - key: EXPECT_CHAIN_ID
-        value: "46630"
+        value: "4663"
       - key: KEEPER_SEED
         generateValue: true
