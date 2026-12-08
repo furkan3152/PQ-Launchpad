@@ -205,11 +205,13 @@ The Pebbles leaderboard and each wallet's total are served by the Qwaddle server
 
 ## 6. Testnet
 
-The Robinhood Chain testnet (chain ID 46630) runs the current version of the contracts, with its own app at [qwaddle-testnet.onrender.com](https://qwaddle-testnet.onrender.com). Use it to try Qwaddle and to earn season 1 Pebbles.
+The Robinhood Chain testnet (chain ID 46630) runs the current version of the contracts, with its own app at [qwaddle-testnet.onrender.com](https://qwaddle-testnet.onrender.com). Use it to try Qwaddle. Until the season 1 cutoff it also earns season 1 Pebbles.
 
 - **Genesis test mint:** open now, same rules as mainnet (3,333 supply, 0.0014 test ETH, max 3 per wallet). The 333 testnet reserve is already minted.
 - **Launches:** open to everyone. A launch costs 10 burned Genesis items (see [Burn to launch](#burn-to-launch)).
 - **Partner collections:** collections made by independent creators, not by the Qwaddle team.
+
+**After the mainnet launch.** Season 1 ended at the cutoff (Thu Dec 10, 20:00 UTC). After the mainnet launch on Fri Dec 11, 13:30 UTC, the testnet keeps running for practice: minting, launches and the marketplace work as before, and testnet Pebbles still count toward all-time totals. No new season has been announced.
 
 **Getting test ETH.** Testnet ETH is free from a faucet:
 

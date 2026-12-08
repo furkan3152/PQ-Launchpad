@@ -48,11 +48,49 @@
 .tn-ribbon-link { display: inline-flex; align-items: center; gap: 3px; color: var(--text-inv); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
 .tn-ribbon-link:hover { color: var(--px-N); }
 @media (max-width: 639px) {
-  .tn-ribbon { gap: var(--s-2); padding: 4px 36px; }
+  /* two text lines before the launch; the shorter "live" text keeps the same height (no shift at launch) */
+  .tn-ribbon { gap: var(--s-2); padding: 4px 36px; min-height: 36px; }
   .tn-ribbon::before, .tn-ribbon::after { width: 24px; }
   .tn-ribbon-main { gap: var(--s-2); text-align: left; }
   .tn-ribbon-txt { font-size: var(--fs-11); line-height: 1.25; }
   .tn-ribbon-tag { font-size: 9px; padding: 1px 4px; }
+}
+
+/* after the mainnet launch the ribbon calms down: same height, no hazard stripes */
+.tn-ribbon.is-live { background: var(--night-2); color: var(--text-2); box-shadow: inset 0 -2px 0 var(--frame-1); }
+.tn-ribbon.is-live::before, .tn-ribbon.is-live::after { display: none; }
+.tn-ribbon.is-live .tn-ribbon-main { color: var(--text-2); }
+.tn-ribbon.is-live .tn-ribbon-main:hover { color: var(--text); }
+
+/* ================================================================ "Genesis is live on mainnet" card (testnet, after launch) */
+.tn-live {
+  --fr: var(--gold-edge);
+  --eh: 4px;
+  position: fixed;
+  left: max(var(--s-6), calc((100vw - var(--page-max)) / 2));
+  bottom: var(--s-6);
+  z-index: var(--z-toast);
+  width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: var(--s-3) var(--s-4) var(--s-4);
+  background: var(--night-2);
+  animation: toast-in var(--dur-4) var(--ease-step-4) both;
+}
+.tn-live p { margin: 0; }
+.tn-live-h { display: flex; align-items: center; gap: var(--s-2); font-family: var(--font-brand); font-size: var(--fs-16); }
+.tn-live-btns { display: flex; gap: var(--s-2); flex-wrap: wrap; align-items: center; margin-top: var(--s-1); }
+.tn-live-btns .btn { white-space: nowrap; }
+/* the referral prompt uses the same corner: it wins while it is open */
+body:has(.pb-ref) .tn-live { display: none; }
+@media (max-width: 639px) {
+  .tn-live { left: var(--s-4); right: var(--s-4); width: auto; bottom: calc(var(--bottom-bar-h) + var(--s-3) + env(safe-area-inset-bottom, 0px)); }
+  /* pages with a sticky mint / action bar keep that bar clear */
+  body:has(.cp-mintbar, .ip-bar) .tn-live { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tn-live { animation: none; }
 }
 
 /* ================================================================ intro overlay */
@@ -406,6 +444,11 @@
 .pb-season-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--s-2); }
 .pb-season-copy h2 { font-size: var(--fs-24); }
 .pb-season-copy p { margin: 0; max-width: 64ch; }
+.pb-season-copy > .badge { align-self: flex-start; }
+.pb-season-note { color: var(--text-2); }
+.pb-season-link { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; color: var(--ice); }
+.pb-season-link:hover { color: var(--ice-3); }
+.pb-view { display: inline-flex; gap: 2px; }
 .pb-season-clock { flex: none; }
 .pb-season-clock .ms-big { margin: 0; }
 .pb-season-q { flex: none; }

@@ -19,7 +19,8 @@ const PebblesLayer = lazy(() => import("./components/PebblesLayer"));
 const TestnetIntro = lazy(() => import("./components/TestnetIntro").then((m) => ({ default: m.TestnetIntro })));
 import { BottomTabBar, Footer, Header } from "./components/Shell";
 import { ToastRegion } from "./components/Toasts";
-import { TestEthHost, TestnetRibbon } from "./components/Testnet";
+import { MainnetLiveCard, TestEthHost, TestnetRibbon } from "./components/Testnet";
+import { useLaunchPhase } from "./lib/launch";
 import { captureRef, IS_TESTNET } from "./lib/pebbles";
 
 // A referral link (#/?ref=CODE) is remembered for 7 days and taken out of the address bar.
@@ -111,6 +112,8 @@ export function App() {
   const key = pageKey(route);
   const idle = useAfterFirstPaint();
   const [intro, setIntro] = useState(() => IS_TESTNET && !introSeen());
+  // After the mainnet launch the testnet shows no full-screen intro, only the small card.
+  const phase = useLaunchPhase();
 
   // Each page gets its own tab title (a layout effect, so pages that load their name later
   // can refine it in their own effects). After an in-app navigation the remounted page
@@ -182,10 +185,11 @@ export function App() {
       <BottomTabBar route={route} />
       <ToastRegion />
       <TestEthHost />
+      <MainnetLiveCard />
       {idle && (
         <Suspense fallback={null}>
           <PebblesLayer />
-          {intro && route.page !== "treasury-keys" && <TestnetIntro onClose={() => setIntro(false)} />}
+          {intro && phase !== "live" && route.page !== "treasury-keys" && <TestnetIntro closed={phase === "closed"} onClose={() => setIntro(false)} />}
         </Suspense>
       )}
     </div>

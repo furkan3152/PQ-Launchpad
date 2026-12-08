@@ -1,12 +1,13 @@
 /**
  * Testnet frame (only when the app runs on Robinhood Chain Testnet, chain 46630): the slim
- * ribbon above the header, the "Get test ETH" dialog and the low-balance hint next to mint
- * buttons. On mainnet every export here renders nothing.
+ * ribbon above the header, the "Get test ETH" dialog, the low-balance hint next to mint
+ * buttons and, after the mainnet launch, the small "Genesis is live on mainnet" card. On mainnet every export here renders nothing.
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { parseEther, type Hex } from "viem";
 import { useApp } from "../state";
 import { IS_TESTNET, TESTNET_CHAIN } from "../lib/pebbles";
+import { MAINNET_URL, useLaunchPhase, type LaunchPhase } from "../lib/launch";
 import { Button } from "./Button";
 import { Icon } from "./Icon";
 import { Modal } from "./Overlay";
@@ -157,19 +158,84 @@ function TestEthModal({ open, onClose }: { open: boolean; onClose: () => void })
 
 // ------------------------------------------------------------------ ribbon
 
-/** Slim ribbon above the header on testnet. */
+const RIBBON_TEXT: Record<LaunchPhase, string> = {
+  season: "test ETH only · Genesis mainnet mint Fri Dec 11, 13:30 UTC",
+  closed: "Season 1 closed · winners claim on mainnet Fri Dec 11, 13:30 UTC",
+  live: "Genesis is live on mainnet → qwaddle.app",
+};
+
+/** Slim ribbon above the header on testnet. Its text follows the launch phase (lib/launch). */
 export function TestnetRibbon() {
   if (!IS_TESTNET) return null;
+  return <Ribbon />;
+}
+
+function Ribbon() {
+  const phase = useLaunchPhase();
   return (
-    <div className="tn-ribbon" role="note" aria-label="Testnet notice">
-      <a className="tn-ribbon-main" href="https://qwaddle.app" target="_blank" rel="noreferrer noopener">
+    <div className={`tn-ribbon is-${phase}`} role="note" aria-label="Testnet notice">
+      <a className="tn-ribbon-main" href={MAINNET_URL} target="_blank" rel="noreferrer noopener">
         <span className="tn-ribbon-tag">TESTNET</span>
-        <span className="tn-ribbon-txt">test ETH only · Genesis mainnet mint Fri Dec 11, 13:30 UTC</span>
+        <span className="tn-ribbon-txt">{RIBBON_TEXT[phase]}</span>
       </a>
-      <a className="tn-ribbon-link hide-s" href="https://qwaddle.app" target="_blank" rel="noreferrer noopener" tabIndex={-1}>
-        qwaddle.app <Icon name="ext" size="sm" />
-      </a>
+      {phase !== "live" && (
+        <a className="tn-ribbon-link hide-s" href={MAINNET_URL} target="_blank" rel="noreferrer noopener" tabIndex={-1}>
+          qwaddle.app <Icon name="ext" size="sm" />
+        </a>
+      )}
     </div>
+  );
+}
+
+// ------------------------------------------------------------------ "live on mainnet" card
+
+const LIVE_CARD_KEY = "qwaddle:testnet:mainnet-live-card";
+
+function liveCardDismissed(): boolean {
+  try {
+    return localStorage.getItem(LIVE_CARD_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Testnet, after the mainnet launch: a small bottom-left card pointing to qwaddle.app.
+ * "Keep testing here" hides it for good in this browser. Not a dialog: the page stays usable.
+ */
+export function MainnetLiveCard() {
+  if (!IS_TESTNET) return null;
+  return <LiveCard />;
+}
+
+function LiveCard() {
+  const phase = useLaunchPhase();
+  const [hidden, setHidden] = useState(liveCardDismissed);
+  if (phase !== "live" || hidden) return null;
+  const dismiss = () => {
+    try {
+      localStorage.setItem(LIVE_CARD_KEY, "1");
+    } catch {
+      /* ignore */
+    }
+    setHidden(true);
+  };
+  return (
+    <aside className="tn-live px-frame" aria-labelledby="tn-live-t">
+      <div className="tn-live-h">
+        <span className="tn-ribbon-tag">MAINNET</span>
+        <b id="tn-live-t">Genesis is live on mainnet</b>
+      </div>
+      <p className="small muted">This is the testnet. It keeps running for practice with free test ETH.</p>
+      <div className="tn-live-btns">
+        <a className="btn primary sm" href={MAINNET_URL} target="_blank" rel="noreferrer noopener">
+          Go to qwaddle.app <Icon name="ext" size="sm" />
+        </a>
+        <button type="button" className="btn ghost sm" onClick={dismiss}>
+          Keep testing here
+        </button>
+      </div>
+    </aside>
   );
 }
 

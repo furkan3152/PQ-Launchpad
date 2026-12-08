@@ -203,11 +203,13 @@ Pebbles sıralaması ve her cüzdanın toplamı Qwaddle sunucusu tarafından `ht
 
 ## 6. Testnet
 
-Robinhood Chain testnet'i (zincir kimliği 46630) kontratların güncel sürümünü çalıştırır ve kendi uygulaması [qwaddle-testnet.onrender.com](https://qwaddle-testnet.onrender.com) adresindedir. Qwaddle'ı denemek ve 1. sezon Pebbles'ı kazanmak için kullanın.
+Robinhood Chain testnet'i (zincir kimliği 46630) kontratların güncel sürümünü çalıştırır ve kendi uygulaması [qwaddle-testnet.onrender.com](https://qwaddle-testnet.onrender.com) adresindedir. Qwaddle'ı denemek için kullanın; 1. sezon bitişine kadar 1. sezon Pebbles'ı da kazandırır.
 
 - **Genesis test mint'i:** şu anda açık, mainnet ile aynı kurallar (3.333 arz, 0,0014 test ETH, cüzdan başına en fazla 3). 333'lük testnet rezervi zaten basıldı.
 - **Launch'lar:** herkese açık. Bir launch 10 Genesis ürünü yakmaya mal olur (bkz. [Yakarak launch](#yakarak-launch-burn-to-launch)).
 - **Partner koleksiyonlar:** Qwaddle ekibi tarafından değil, bağımsız yaratıcılar tarafından yapılmış koleksiyonlar.
+
+**Mainnet açılışından sonra.** 1. sezon kesim anında (10 Aralık Perşembe, 20:00 UTC) sona erdi. 11 Aralık Cuma 13:30 UTC'deki mainnet açılışından sonra testnet pratik için çalışmaya devam eder: mint, launch'lar ve pazar yeri eskisi gibi çalışır, testnet Pebbles'ı tüm zamanlar toplamına sayılmaya devam eder. Yeni bir sezon duyurulmadı.
 
 **Test ETH'si almak.** Testnet ETH'si bir faucet'ten ücretsiz alınır:
 

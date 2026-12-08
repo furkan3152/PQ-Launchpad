@@ -16,6 +16,7 @@ export const PEBBLES_API = String(import.meta.env.VITE_PEBBLES_API || "https://r
 export const APP_CHAIN = Number(import.meta.env.VITE_CHAIN_ID ?? 31337);
 export const TESTNET_CHAIN = 46630;
 export const IS_TESTNET = APP_CHAIN === TESTNET_CHAIN;
+export const IS_MAINNET = APP_CHAIN === 4663;
 
 /** Testnet season. The gateway's /pebbles/config is the source of truth; this is the fallback. */
 export const SEASON = "testnet1";

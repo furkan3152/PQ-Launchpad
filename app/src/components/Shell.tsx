@@ -520,6 +520,11 @@ export function Footer() {
         <span className="ftr-links">
           <a href="#/docs">Docs</a>
           <a href="#/treasury">Treasury</a>
+          {FOOTER_CHAIN === 4663 && (
+            <a href="https://qwaddle-testnet.onrender.com" target="_blank" rel="noreferrer noopener">
+              Testnet
+            </a>
+          )}
           {contracts && (
             <a href={contracts} target="_blank" rel="noreferrer noopener">
               Contracts

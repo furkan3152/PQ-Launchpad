@@ -46,14 +46,33 @@ export function onClockChange(f: () => void): () => void {
   };
 }
 
+/**
+ * Dev builds only: localStorage "qwaddle:debug:now" = a unix second (or an ISO date) moves
+ * the app clock so time-driven states can be checked; the clock then runs on from there.
+ * Read once at load. `import.meta.env.DEV` is false in production builds, so this is 0 there
+ * and the branch is removed from the bundle.
+ */
+const debugOffset: number = import.meta.env.DEV ? readDebugOffset() : 0;
+
+function readDebugOffset(): number {
+  try {
+    const raw = localStorage.getItem("qwaddle:debug:now");
+    if (!raw) return 0;
+    const at = /^\d+$/.test(raw.trim()) ? Number(raw) : Date.parse(raw) / 1000;
+    return Number.isFinite(at) ? Math.round(at - Date.now() / 1000) : 0;
+  } catch {
+    return 0;
+  }
+}
+
 /** Current time in unix seconds, corrected for a wrong system clock when one was seen. */
 export function nowSec(): number {
-  return Math.floor(Date.now() / 1000) + skew;
+  return Math.floor(Date.now() / 1000) + skew + debugOffset;
 }
 
 /** Milliseconds from now until the corrected clock reaches unix second `at` (may be negative). */
 export function msUntil(at: number): number {
-  return (at - skew) * 1000 - Date.now();
+  return (at - skew - debugOffset) * 1000 - Date.now();
 }
 
 // ------------------------------------------------------------------ stages

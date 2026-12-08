@@ -56,7 +56,11 @@ const FLAKES = Array.from({ length: 28 }, (_, i) => ({
   t: 5 + (i % 5),
 }));
 
-export function TestnetIntro({ onClose }: { onClose: () => void }) {
+/**
+ * `closed`: between the season 1 cutoff and the mainnet launch the copy points to the final
+ * leaderboard instead. After the launch App does not show the intro at all.
+ */
+export function TestnetIntro({ onClose, closed = false }: { onClose: () => void; closed?: boolean }) {
   const [leaving, setLeaving] = useState(false);
   const primary = useRef<HTMLButtonElement>(null);
   const close = (after?: () => void) => {
@@ -140,17 +144,33 @@ export function TestnetIntro({ onClose }: { onClose: () => void }) {
           <h2 id="tn-intro-t" className="t-brand-md">
             You're on the testnet
           </h2>
-          <p id="tn-intro-d">
-            Collect Pebbles <span aria-hidden>🪨</span> — the top 111 get a free Genesis mint on mainnet.
-          </p>
-          <div className="tn-btns">
-            <button ref={primary} type="button" className="btn primary lg" onClick={() => close(() => go("/pebbles"))}>
-              Start collecting
-            </button>
-            <button type="button" className="btn secondary lg" onClick={() => close(openTestEth)}>
-              Get test ETH
-            </button>
-          </div>
+          {closed ? (
+            <>
+              <p id="tn-intro-d">Season 1 is closed. Winners claim a free Genesis on mainnet Fri 13:30 UTC.</p>
+              <div className="tn-btns">
+                <button ref={primary} type="button" className="btn primary lg" onClick={() => close(() => go("/pebbles"))}>
+                  See the leaderboard
+                </button>
+                <button type="button" className="btn secondary lg" onClick={() => close()}>
+                  Keep testing
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p id="tn-intro-d">
+                Collect Pebbles <span aria-hidden>🪨</span> — the top 111 get a free Genesis mint on mainnet.
+              </p>
+              <div className="tn-btns">
+                <button ref={primary} type="button" className="btn primary lg" onClick={() => close(() => go("/pebbles"))}>
+                  Start collecting
+                </button>
+                <button type="button" className="btn secondary lg" onClick={() => close(openTestEth)}>
+                  Get test ETH
+                </button>
+              </div>
+            </>
+          )}
           <p className="tn-fine">Test ETH has no value. Nothing here costs real money.</p>
         </div>
       </div>

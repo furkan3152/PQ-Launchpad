@@ -5,12 +5,17 @@
  *
  * Wording: on the testnet the top 111 at the cutoff get a free Genesis claim on mainnet. On
  * mainnet Pebbles are only shown, with no promise of any kind.
+ *
+ * The copy follows the launch phase (lib/launch): season 1 running, closed (cutoff until the
+ * mainnet launch: final standings) and live (mainnet launched; the testnet keeps counting
+ * all-time Pebbles, with no new season announced).
  */
 import { useEffect, useState, type ReactNode } from "react";
 import { useApp } from "../state";
 import {
   CLAIM_TOP,
   FALLBACK_RULES,
+  IS_MAINNET,
   IS_TESTNET,
   AWARD_LABEL,
   KIND_LABEL,
@@ -27,6 +32,7 @@ import {
   type WalletPebbles,
 } from "../lib/pebbles";
 import { fmtUtc } from "../lib/stages";
+import { MAINNET_URL, TESTNET_URL, useLaunchPhase, type LaunchPhase } from "../lib/launch";
 import { BigCountdown, useTick } from "../components/MintStages";
 import { PebbleIcon } from "../components/Pebble";
 import { openTestEth } from "../components/Testnet";
@@ -34,10 +40,18 @@ import { Badge, Button, Callout, Icon, Kicker, Qelvin, Skeleton, SkeletonRows, T
 
 const PAGE = 100;
 
+/** Which board the testnet page shows: season 1 (default) or all time (offered after the mainnet launch). */
+type View = "season" | "all";
+
 export function Pebbles() {
   const { data: config, error: configError } = useLoad(() => getConfig(), []);
   const rules = config?.rules ?? FALLBACK_RULES;
   const endTs = config?.seasons?.[SEASON]?.endTs ?? SEASON_END_FALLBACK;
+  const phase = useLaunchPhase();
+  const [pick, setPick] = useState<View>("season");
+  // All time is offered on the testnet only once season 1 is over and mainnet is live.
+  const view: View = IS_TESTNET && phase === "live" ? pick : "season";
+  const season = view === "all" ? "" : seasonParam;
   return (
     <div className="page pb-page">
       <header className="pb-head rise">
@@ -50,11 +64,11 @@ export function Pebbles() {
         </div>
       </header>
 
-      <SeasonBanner endTs={endTs} />
+      <SeasonBanner endTs={endTs} phase={phase} />
 
       <div className="pb-top">
-        <MyPebbles rules={rules} />
-        <ReferralCard rules={rules} />
+        <MyPebbles rules={rules} phase={phase} season={season} />
+        <ReferralCard rules={rules} season={season} />
       </div>
 
       <section className="section" aria-labelledby="pb-earn-h">
@@ -70,7 +84,7 @@ export function Pebbles() {
         <EarnCards rules={rules} />
       </section>
 
-      <Leaderboard />
+      <Leaderboard phase={phase} view={view} setView={setPick} season={season} />
 
       <div className="pb-fair">
         <Callout tone="feet" icon="shield">
@@ -84,8 +98,8 @@ export function Pebbles() {
 
 // ------------------------------------------------------------------ season
 
-function SeasonBanner({ endTs }: { endTs: number }) {
-  const now = useTick(IS_TESTNET);
+function SeasonBanner({ endTs, phase }: { endTs: number; phase: LaunchPhase }) {
+  const now = useTick(IS_TESTNET && phase === "season");
   if (!IS_TESTNET) {
     return (
       <div className="pb-season px-frame rise">
@@ -93,6 +107,15 @@ function SeasonBanner({ endTs }: { endTs: number }) {
           <Badge tone="ice">Robinhood Chain</Badge>
           <h2 className="t-brand-md">Your Pebbles on mainnet</h2>
           <p className="muted small">Every vault, mint, listing, trade and launch on Qwaddle earns Pebbles. Your total and rank are below.</p>
+          {IS_MAINNET && phase === "season" && (
+            <p className="small pb-season-note">Testnet season 1 ends Thu Dec 10, 20:00 UTC; the top {CLAIM_TOP} get a free Genesis claim here on Fri 13:30 UTC.</p>
+          )}
+          {IS_MAINNET && phase === "closed" && <p className="small pb-season-note">Winners: your free claim appears in the Genesis mint box from Fri 13:30 UTC.</p>}
+          {IS_MAINNET && (
+            <a className="small pb-season-link" href={TESTNET_URL} target="_blank" rel="noreferrer noopener">
+              Practice on the testnet <Icon name="ext" size="sm" />
+            </a>
+          )}
         </div>
         <div className="pb-season-q" aria-hidden>
           <Qelvin pose="happy" size={80} />
@@ -100,7 +123,7 @@ function SeasonBanner({ endTs }: { endTs: number }) {
       </div>
     );
   }
-  const over = now >= endTs;
+  const over = phase !== "season" || now >= endTs;
   return (
     <div className={`pb-season px-frame is-testnet rise ${over ? "is-over" : ""}`}>
       <div className="pb-season-copy">
@@ -108,14 +131,28 @@ function SeasonBanner({ endTs }: { endTs: number }) {
           <Badge tone={over ? "neutral" : "live"}>{over ? "Season ended" : "Season live"}</Badge>
           <Badge tone="gold">Testnet season 1</Badge>
         </div>
-        <h2 className="t-brand-md">{over ? "The testnet season is over" : `Top ${CLAIM_TOP} at the cutoff get a free Genesis mint on mainnet`}</h2>
+        <h2 className="t-brand-md">{!over ? `Top ${CLAIM_TOP} at the cutoff get a free Genesis mint on mainnet` : phase === "live" ? "Season 1 is over" : "Season 1 is closed"}</h2>
         <p className="muted small">
-          {over ? (
-            <>The team is reviewing the final list. Wallets on it can claim one free Genesis on qwaddle.app from Fri Dec 11, 13:30 UTC.</>
-          ) : (
+          {!over ? (
             <>
               Cutoff {fmtUtc(endTs)}. Rank in the top {CLAIM_TOP} by then to claim one free Genesis on mainnet when the mint opens, Fri Dec 11, 13:30 UTC.
               Testnet ETH is free: <button type="button" className="link-btn" onClick={openTestEth}>get test ETH</button>.
+            </>
+          ) : phase === "live" ? (
+            <>
+              Season 1 is over; testnet Pebbles still count all-time, no new season announced. Winners claim their free Genesis in the Genesis mint box on{" "}
+              <a href={MAINNET_URL} target="_blank" rel="noreferrer noopener">
+                qwaddle.app
+              </a>
+              .
+            </>
+          ) : (
+            <>
+              The leaderboard below shows the final standings. The team reviews the final list; wallets on it can claim one free Genesis on{" "}
+              <a href={MAINNET_URL} target="_blank" rel="noreferrer noopener">
+                qwaddle.app
+              </a>{" "}
+              from Fri Dec 11, 13:30 UTC.
             </>
           )}
         </p>
@@ -131,12 +168,13 @@ function SeasonBanner({ endTs }: { endTs: number }) {
 
 // ------------------------------------------------------------------ my pebbles
 
-function useMyWallet(): { data: WalletPebbles | undefined; error: string | null; retry: () => void; wallet: string | null } {
+function useMyWallet(season: string): { data: WalletPebbles | undefined; error: string | null; retry: () => void; wallet: string | null } {
   const { chain } = useApp();
   const tick = useRefreshOnVisible(30_000, 60_000);
   const wallet = chain?.account ?? null;
-  const { data, error, retry } = useLoad(() => (wallet ? getWallet(wallet, seasonParam) : null), [wallet, tick]);
-  return { data: wallet && data?.wallet === wallet.toLowerCase() ? data : undefined, error, retry, wallet };
+  const { data, error, retry } = useLoad(() => (wallet ? getWallet(wallet, season) : null), [wallet, season, tick]);
+  const want = season || "all";
+  return { data: wallet && data?.wallet === wallet.toLowerCase() && (!data.season || data.season === want) ? data : undefined, error, retry, wallet };
 }
 
 const ago = (ts: number) => {
@@ -159,9 +197,10 @@ function ApiDown({ error, retry }: { error: string; retry: () => void }) {
   );
 }
 
-function MyPebbles({ rules }: { rules: PebblesRules }) {
+function MyPebbles({ rules, phase, season }: { rules: PebblesRules; phase: LaunchPhase; season: string }) {
   const { connectWallet, busy } = useApp();
-  const { data, error, retry, wallet } = useMyWallet();
+  const { data, error, retry, wallet } = useMyWallet(season);
+  const seasonView = IS_TESTNET && season !== "";
   let body: ReactNode;
   if (!wallet) {
     body = (
@@ -178,7 +217,7 @@ function MyPebbles({ rules }: { rules: PebblesRules }) {
   } else {
     const kinds = (Object.entries(data.breakdown) as [PebbleKind, number][]).filter(([, v]) => v !== 0).sort((a, b) => b[1] - a[1]);
     const max = Math.max(1, ...kinds.map(([, v]) => Math.abs(v)));
-    const inZone = IS_TESTNET && data.rank !== null && data.rank <= CLAIM_TOP && !data.banned;
+    const inZone = seasonView && data.rank !== null && data.rank <= CLAIM_TOP && !data.banned;
     body = (
       <>
         {data.banned && (
@@ -195,7 +234,7 @@ function MyPebbles({ rules }: { rules: PebblesRules }) {
             <small>Pebbles</small>
           </div>
           <div className="pb-total-r">
-            <span className="faint small">{IS_TESTNET ? "Season rank" : "Rank"}</span>
+            <span className="faint small">{seasonView ? (phase === "season" ? "Season rank" : "Final season rank") : IS_TESTNET ? "All-time rank" : "Rank"}</span>
             <b className="num">{data.rank ? `#${fmtPebbles(data.rank)}` : "—"}</b>
             <span className="faint small">{data.ranked ? `of ${fmtPebbles(data.ranked)}` : ""}</span>
           </div>
@@ -203,10 +242,14 @@ function MyPebbles({ rules }: { rules: PebblesRules }) {
         {inZone && (
           <div className="pb-zone">
             <Badge tone="gold">Genesis claim</Badge>
-            <span className="small">You are in the top {CLAIM_TOP}. Hold your spot until the cutoff.</span>
+            <span className="small">
+              {phase === "season"
+                ? `You are in the top ${CLAIM_TOP}. Hold your spot until the cutoff.`
+                : `You finished in the top ${CLAIM_TOP}. After the team's review, your free claim shows in the Genesis mint box on qwaddle.app from Fri 13:30 UTC.`}
+            </span>
           </div>
         )}
-        {IS_TESTNET && !inZone && data.rank !== null && !data.banned && (
+        {seasonView && phase === "season" && !inZone && data.rank !== null && !data.banned && (
           <p className="small faint">Rank {CLAIM_TOP} or better at the cutoff to get a free Genesis claim.</p>
         )}
         {kinds.length === 0 ? (
@@ -268,8 +311,8 @@ function MySkeleton() {
 
 // ------------------------------------------------------------------ referral
 
-function ReferralCard({ rules }: { rules: PebblesRules }) {
-  const { data, error, retry, wallet } = useMyWallet();
+function ReferralCard({ rules, season }: { rules: PebblesRules; season: string }) {
+  const { data, error, retry, wallet } = useMyWallet(season);
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -393,13 +436,15 @@ function EarnCards({ rules }: { rules: PebblesRules }) {
 
 // ------------------------------------------------------------------ leaderboard
 
-function Leaderboard() {
+function Leaderboard({ phase, view, setView, season }: { phase: LaunchPhase; view: View; setView: (v: View) => void; season: string }) {
   const { chain } = useApp();
   const me = chain?.account.toLowerCase() ?? null;
   const [offset, setOffset] = useState(0);
+  useEffect(() => setOffset(0), [season]);
   const tick = useRefreshOnVisible(30_000, 60_000);
-  const { data, error, retry } = useLoad(() => getLeaderboard(offset, PAGE), [offset, tick]);
-  const { data: mine } = useMyWallet();
+  const { data, error, retry } = useLoad(() => getLeaderboard(offset, PAGE, season), [offset, season, tick]);
+  const { data: mine } = useMyWallet(season);
+  const seasonView = IS_TESTNET && season !== "";
   const myRank = mine?.rank ?? null;
   const total = data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / PAGE));
@@ -409,12 +454,22 @@ function Leaderboard() {
     <section className="section pb-board" aria-labelledby="pb-board-h">
       <div className="section-head">
         <div className="ttl">
-          <Kicker tone="gold">{IS_TESTNET ? "Testnet season 1" : "All time"}</Kicker>
+          <Kicker tone="gold">{!seasonView ? (IS_TESTNET ? "Testnet · all time" : "All time") : phase === "season" ? "Testnet season 1" : "Testnet season 1 · final"}</Kicker>
           <h2 className="h-md" id="pb-board-h">
             Leaderboard
           </h2>
         </div>
         <div className="actions">
+          {IS_TESTNET && phase === "live" && (
+            <div className="pb-view" role="group" aria-label="Leaderboard">
+              <button type="button" className={`btn sm ${view === "season" ? "secondary" : "ghost"}`} aria-pressed={view === "season"} onClick={() => setView("season")}>
+                Season 1 final
+              </button>
+              <button type="button" className={`btn sm ${view === "all" ? "secondary" : "ghost"}`} aria-pressed={view === "all"} onClick={() => setView("all")}>
+                All time
+              </button>
+            </div>
+          )}
           {myPage !== null && myPage !== offset && (
             <Button size="sm" variant="ghost" icon="user" onClick={() => setOffset(myPage)}>
               Jump to my rank
@@ -422,11 +477,13 @@ function Leaderboard() {
           )}
         </div>
       </div>
-      {IS_TESTNET && (
+      {seasonView && (
         <p className="small muted pb-board-note">
-          <Badge tone="gold">Genesis claim</Badge> Top {CLAIM_TOP} at the cutoff get a free Genesis mint on mainnet.
+          <Badge tone="gold">Genesis claim</Badge>{" "}
+          {phase === "season" ? `Top ${CLAIM_TOP} at the cutoff get a free Genesis mint on mainnet.` : `Final standings at the cutoff. The top ${CLAIM_TOP}, after the team's review, claim a free Genesis on mainnet.`}
         </p>
       )}
+      {IS_TESTNET && !seasonView && <p className="small muted pb-board-note">All-time testnet Pebbles, including activity after the season 1 cutoff. No new season has been announced.</p>}
       <div className="panel pb-board-panel">
         {!data ? (
           error ? (
@@ -454,7 +511,7 @@ function Leaderboard() {
               <tbody>
                 {data.rows.map((r) => {
                   const isMe = r.wallet === me;
-                  const zone = IS_TESTNET && r.rank <= CLAIM_TOP;
+                  const zone = seasonView && r.rank <= CLAIM_TOP;
                   return (
                     <tr key={r.wallet} className={`${isMe ? "pb-me" : ""} ${zone ? "pb-zone-row" : ""} ${r.rank === CLAIM_TOP ? "pb-cut" : ""}`} aria-current={isMe ? "true" : undefined}>
                       <Td>
