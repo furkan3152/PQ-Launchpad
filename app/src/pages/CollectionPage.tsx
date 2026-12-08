@@ -9,6 +9,7 @@ import {
   activity,
   chance,
   fmtPct,
+  hasWindow,
   mintState,
   ownerOfCached,
   pool,
@@ -27,7 +28,7 @@ import { finishReveal, mint } from "../lib/session";
 import { isNotCollection } from "../lib/gate";
 import { addPendingReveal, clearPendingReveal } from "../lib/pendingReveal";
 import { useDocTitle } from "../lib/title";
-import { fmtUtc } from "../lib/stages";
+import { fmtUtc, freeMintOpen } from "../lib/stages";
 import { Countdown, MintStages, NextStageCompact, useGenesisStages, useStageNow } from "../components/MintStages";
 import { FreeClaim } from "../components/FreeClaim";
 import { LowBalanceHint } from "../components/Testnet";
@@ -518,6 +519,8 @@ const when = (t: bigint) => fmtUtc(Number(t));
 
 function MintBody({ col, state, stages, onDone }: { col: Collection; state: "live" | "soon"; stages: GenesisStages | undefined; onDone?: () => void }) {
   const { chain, session, run, connectWallet, busy } = useApp();
+  // While the free mint is open, a listed wallet sees its free mint first.
+  const freeFirst = freeMintOpen(col, useStageNow(col, stages));
   const info = useMintInfo(col);
   const [qty, setQty] = useState(1);
   const [pending, setPending] = useState(false);
@@ -573,7 +576,8 @@ function MintBody({ col, state, stages, onDone }: { col: Collection; state: "liv
           {state === "soon" ? "Mint schedule" : col.endTime !== 0n ? `Public mint · closes ${when(col.endTime)}` : "Public mint"}
         </span>
       </div>
-      {state === "soon" && <MintStages col={col} stages={stages} />}
+      {freeFirst && <FreeClaim col={col} />}
+      {(state === "soon" || (state === "live" && hasWindow(col))) && <MintStages col={col} stages={stages} big={state === "soon"} />}
       <div className="cp-mint-price">
         <b>{ethExact(col.price)}</b>
         <span>ETH each</span>
@@ -590,7 +594,7 @@ function MintBody({ col, state, stages, onDone }: { col: Collection; state: "liv
         ]}
       />
       <ReserveNote col={col} />
-      <FreeClaim col={col} />
+      {!freeFirst && <FreeClaim col={col} />}
       {state === "live" && minted && (
         <div className="cp-minted" role="status">
           <Celebrate key={minted.at} qelvin size={80} />

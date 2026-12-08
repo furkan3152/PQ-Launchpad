@@ -1,15 +1,16 @@
 /**
  * OpenSea-style mint schedule for a collection: a big framed DD:HH:MM:SS countdown to the
- * next stage start and a list of stage rows (Team, Public) with status chips.
- * Times come from lib/stages.ts: the team time from the deployment file, the public time
- * from the collection's on-chain startTime.
+ * next stage start and a list of stage rows (Team, Free mint · Testnet winners, Public) with
+ * status chips, counts and the exact UTC time of each.
+ * Times come from lib/stages.ts: the team time from the deployment file, the free-mint window
+ * (claimStart / claimEnd) and the public time (startTime) from the collection on chain.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useApp } from "../state";
 import type { Collection } from "../lib/market";
 import type { GenesisStages } from "../lib/chain";
-import { fmtCountdown, fmtUtc, hasClaims, mintStages, msUntil, nextBoundary, nextStart, nowSec, onClockChange, parts, spokenCountdown, type Stage } from "../lib/stages";
-import { claimCount } from "../lib/claims";
+import { fmtCountdown, fmtUtc, hasClaims, mintStages, msUntil, nextBoundary, nextStart, nowSec, onClockChange, parts, spokenCountdown, type FreeMintInfo, type Stage } from "../lib/stages";
+import { claimProgress } from "../lib/claims";
 import { Badge, type BadgeTone } from "./Badge";
 import { ethExact } from "./core";
 
@@ -82,7 +83,7 @@ export function useStageNow(col: Collection | undefined, stages: GenesisStages |
 
 const priceText = (wei: bigint) => (wei === 0n ? "Free" : `${ethExact(wei)} ETH`);
 
-const STAGE_TITLE = { team: "Team stage", winners: "Winners claim", public: "Public mint" } as const;
+const STAGE_TITLE = { team: "Team stage", winners: "Free mint", public: "Public mint" } as const;
 
 const CHIP: Record<Stage["status"], [BadgeTone, string]> = {
   upcoming: ["soon", "Upcoming"],
@@ -91,26 +92,32 @@ const CHIP: Record<Stage["status"], [BadgeTone, string]> = {
   soldout: ["ice", "Sold out"],
 };
 
-/** Size of the free-claim list (from the claims file) when the collection has one on chain. */
-function useClaimCount(col: Collection): { count: number | null } | undefined {
+/**
+ * The free-mint list size (claims file) and how many of its wallets minted (claimed on chain),
+ * when the collection has a list on chain. Re-read whenever the reserve count moves.
+ */
+export function useFreeMintInfo(col: Collection): FreeMintInfo | undefined {
   const { reader } = useApp();
-  const [count, setCount] = useState<number | null>(null);
+  const [info, setInfo] = useState<FreeMintInfo>({ list: null, minted: null });
   const on = hasClaims(col);
   useEffect(() => {
     if (!on || !reader) return;
     let live = true;
-    claimCount(reader.chainId, col.address, col.claimRoot).then((n) => live && setCount(n), () => undefined);
+    claimProgress(reader, col.address, col.claimRoot).then(
+      (p) => live && setInfo(p ? { list: p.list, minted: p.minted } : { list: null, minted: null }),
+      () => undefined,
+    );
     return () => {
       live = false;
     };
-  }, [on, reader, col.address, col.claimRoot]);
-  return on ? { count } : undefined;
+  }, [on, reader, col.address, col.claimRoot, col.reserveMinted]);
+  return on ? info : undefined;
 }
 
 /** Live chip text for the team stage reads "Minting": the team mints it, not the public. */
 function chipFor(s: Stage): [BadgeTone, string] {
   if (s.key === "team" && s.status === "live") return ["live", "Minting"];
-  if (s.key === "winners" && s.status === "live") return ["live", "Claiming"];
+  if (s.key === "winners" && s.status === "live") return ["live", "Live"];
   return CHIP[s.status];
 }
 
@@ -148,35 +155,24 @@ export function BigCountdown({ label, at, now }: { label: string; at: number; no
 function StageRow({ s, now }: { s: Stage; now: number }) {
   const [tone, chip] = chipFor(s);
   const left = s.startsAt - now;
-  let right: ReactNode;
+  let top: ReactNode;
   if (s.status === "upcoming") {
-    right = (
-      <>
-        <span className="ms-when" role="timer" aria-live="off" aria-label={`Starts in ${spokenCountdown(left)}`}>
-          <span aria-hidden>Starts in </span>
-          <b className="num" aria-hidden>
-            {fmtCountdown(left)}
-          </b>
-        </span>
-        <span className="ms-date">{fmtUtc(s.startsAt)}</span>
-      </>
+    top = (
+      <span className="ms-when" role="timer" aria-live="off" aria-label={`Starts in ${spokenCountdown(left)}`}>
+        <span aria-hidden>Starts in </span>
+        <b className="num" aria-hidden>
+          {fmtCountdown(left)}
+        </b>
+      </span>
     );
   } else if (s.detail) {
-    right = (
-      <>
-        <span className="ms-when">
-          <b className="num">{s.detail}</b>
-        </span>
-        <span className="ms-date">{s.status === "live" ? `Until ${fmtUtc(s.endsAt ?? s.startsAt)}` : `Started ${fmtUtc(s.startsAt)}`}</span>
-      </>
+    top = (
+      <span className="ms-when">
+        <b className="num">{s.detail}</b>
+      </span>
     );
   } else {
-    right = (
-      <>
-        <span className="ms-when">{s.status === "live" ? (s.endsAt ? <>Closes {fmtUtc(s.endsAt)}</> : "Open now") : s.status === "soldout" ? "All minted" : "Closed"}</span>
-        <span className="ms-date">Started {fmtUtc(s.startsAt)}</span>
-      </>
-    );
+    top = <span className="ms-when">{s.status === "live" ? "Open now" : s.status === "soldout" ? "All minted" : "Closed"}</span>;
   }
   return (
     <li className={`ms-row px-frame ${s.active ? "is-active" : ""} is-${s.status}`} aria-current={s.active ? "step" : undefined}>
@@ -188,7 +184,10 @@ function StageRow({ s, now }: { s: Stage; now: number }) {
         </div>
         <span className="ms-sub">{s.sub}</span>
       </div>
-      <div className="ms-right">{right}</div>
+      <div className="ms-right">
+        {top}
+        <span className="ms-date">{s.when}</span>
+      </div>
     </li>
   );
 }
@@ -199,8 +198,8 @@ function StageRow({ s, now }: { s: Stage; now: number }) {
  */
 export function MintStages({ col, stages, big = true }: { col: Collection; stages: GenesisStages | undefined; big?: boolean }) {
   const now = useTick();
-  const winners = useClaimCount(col);
-  const list = mintStages(col, stages, now, priceText(col.price), winners);
+  const info = useFreeMintInfo(col);
+  const list = mintStages(col, stages, now, priceText(col.price), info);
   const next = nextStart(col, stages, now);
   const current = list.find((s) => s.status === "live");
   const announce = current ? `${STAGE_TITLE[current.key]} is live.` : next ? `Next: ${STAGE_TITLE[next.key]} at ${fmtUtc(next.at)}.` : "";
@@ -243,7 +242,7 @@ export function NextStageCompact({ col, stages }: { col: Collection; stages: Gen
   const left = next.at - now;
   return (
     <span className="ms-compact" role="timer" aria-live="off" aria-label={`${STAGE_TITLE[next.key]} starts in ${spokenCountdown(left)}, ${fmtUtc(next.at)}`}>
-      <span aria-hidden>{next.key === "team" ? "Team stage in" : "Public mint in"}</span>{" "}
+      <span aria-hidden>{next.key === "team" ? "Team stage in" : next.key === "winners" ? "Free mint in" : "Public mint in"}</span>{" "}
       <b className="num" aria-hidden>
         {fmtCountdown(left)}
       </b>

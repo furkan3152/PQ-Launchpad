@@ -904,13 +904,30 @@ export async function reserveMint(c: Chain, collection: Address, quantity: bigin
 }
 
 /**
- * Publishes (or replaces, or with 0 turns off) the Merkle root of the free-claim list of a
- * collection with a reserve. Only the creator account's current cosigner (the house account
- * for Genesis) may call it. Simulated first so a refusal costs nothing.
+ * Sets the free-mint list and its window [start, end) (unix seconds) on a collection with a
+ * reserve and a free-mint window (setClaims). Only the creator account's current cosigner
+ * (the house account for Genesis) may call it, and only before the current window starts;
+ * from then on it is final. Simulated first so a refusal costs nothing.
  */
-export async function setClaimRoot(c: Chain, collection: Address, root: Hex) {
+export async function setClaims(c: Chain, collection: Address, root: Hex, start: bigint, end: bigint) {
   await assertCollection(c, collection);
-  const { request } = await c.publicClient.simulateContract({ address: collection, abi: collectionAbi, functionName: "setClaimRoot", args: [root], account: c.account });
+  const { request } = await c.publicClient.simulateContract({ address: collection, abi: collectionAbi, functionName: "setClaims", args: [root, start, end], account: c.account });
+  return wait(c, await c.walletClient.writeContract({ ...request, account: c.account, chain: c.walletClient.chain }));
+}
+
+/** setClaimRoot(bytes32) of the collections deployed before the free-mint window (testnet v6). */
+const legacyClaimRootAbi = [
+  { inputs: [{ internalType: "bytes32", name: "root", type: "bytes32" }], name: "setClaimRoot", outputs: [], stateMutability: "nonpayable", type: "function" },
+] as const;
+
+/**
+ * Older collections (no claimStart / claimEnd, e.g. testnet v6): publishes (or replaces, or
+ * with 0 turns off) the Merkle root of the free-claim list; claims there follow the public
+ * sale window. Only the creator account's current cosigner. Simulated first.
+ */
+export async function setClaimRootLegacy(c: Chain, collection: Address, root: Hex) {
+  await assertCollection(c, collection);
+  const { request } = await c.publicClient.simulateContract({ address: collection, abi: legacyClaimRootAbi, functionName: "setClaimRoot", args: [root], account: c.account });
   return wait(c, await c.walletClient.writeContract({ ...request, account: c.account, chain: c.walletClient.chain }));
 }
 

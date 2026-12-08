@@ -1,10 +1,11 @@
 /**
- * Reserve claims (QwaddleCollection.setClaimRoot / claimReserve). Genesis mainnet plan: 3333
- * supply, 333 reserve = 111 team tokens (reserveMint by the house cosigner into PQ #1) + 222
- * winners who each claim ONE free token themselves from the public start, next to the
- * public 3000. Claims share the reserve counter with reserveMint, and the public mint
- * keeps leaving room for whatever reserve is unminted. The list is a StandardMerkleTree
- * for ["address"] (@openzeppelin/merkle-tree), the same tree scripts/claim-root.ts builds.
+ * Reserve claims (QwaddleCollection.setClaims / claimReserve). The house cosigner publishes
+ * a claim list together with its window [claimStart, claimEnd); each listed wallet claims ONE
+ * free reserve token itself inside the window. Claims share the reserve counter with
+ * reserveMint, and until claimEnd the public mint keeps leaving room for whatever reserve
+ * is unminted (the release at claimEnd is covered in PhasedMint.ts). The list is a
+ * StandardMerkleTree for ["address"] (@openzeppelin/merkle-tree), the same tree
+ * scripts/claim-root.ts builds.
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -105,14 +106,31 @@ async function rejectsWith(p: Promise<unknown>, name: string) {
 
 const bal = (env: Env, a: Hex) => env.publicClient.getBalance({ address: a });
 
+/** Publishes `root` with a window starting in 60 s and lasting `len` s, then moves time to its start. */
+type Col = Awaited<ReturnType<typeof setup>>["col"];
+
+async function openWindow(env: Env, col: Col, root: Hex, len = 3_600n) {
+  const start = BigInt(await env.networkHelpers.time.latest()) + 60n;
+  await col.write.setClaims([root, start, start + len]);
+  await env.networkHelpers.time.increaseTo(start);
+  return { start, end: start + len };
+}
+
 describe("Genesis reserve claims", () => {
   it("a listed wallet claims one free token into a vault account; the event and counters match", async () => {
     const { env, col, alice, bob } = await setup({ reserve: 333n });
     const a = alice.w.account.address;
     const l = list([a, bob.w.account.address, env.wallets[3]!.account.address]);
-    await env.viem.assertions.emitWithArgs(col.write.setClaimRoot([l.root]), col, "ClaimRootSet", [l.root]);
+    const start = BigInt(await env.networkHelpers.time.latest()) + 60n;
+    await env.viem.assertions.emitWithArgs(col.write.setClaims([l.root, start, start + 3_600n]), col, "ClaimsSet", [
+      l.root,
+      start,
+      start + 3_600n,
+    ]);
     assert.equal(await col.read.claimRoot(), l.root);
+    assert.deepEqual([await col.read.claimStart(), await col.read.claimEnd()], [start, start + 3_600n]);
     assert.equal(await col.read.claimed([a]), false);
+    await env.networkHelpers.time.increaseTo(start);
 
     const [p0, f0, v0] = await Promise.all([bal(env, PAYOUT), bal(env, PROTOCOL_PAYOUT), bal(env, env.vault.address)]);
     const h = await col.write.claimReserve([l.proof(a), alice.id], { account: alice.w.account });
@@ -147,7 +165,7 @@ describe("Genesis reserve claims", () => {
     const a = alice.w.account.address;
     const b = bob.w.account.address;
     const l = list([a, b, env.wallets[3]!.account.address]);
-    await col.write.setClaimRoot([l.root]);
+    await openWindow(env, col, l.root);
     await rejectsWith(col.write.claimReserve([[], alice.id], { account: alice.w.account }), "BadProof");
     await rejectsWith(col.write.claimReserve([[keccak256("0x01")], alice.id], { account: alice.w.account }), "BadProof");
     // Bob's proof sent by alice (or by an unlisted wallet) does not verify for them.
@@ -155,45 +173,51 @@ describe("Genesis reserve claims", () => {
     await rejectsWith(col.write.claimReserve([l.proof(a), alice.id], { account: env.wallets[5]!.account }), "BadProof");
     // A proof with an extra element does not verify either.
     await rejectsWith(col.write.claimReserve([[...l.proof(a), l.root], alice.id], { account: alice.w.account }), "BadProof");
-    // A single-wallet list: the root is the leaf and the proof is empty.
+  });
+
+  it("a single-wallet list: the root is the leaf and the proof is empty", async () => {
+    const { env, col, alice } = await setup({ reserve: 333n });
+    const a = alice.w.account.address;
     const one = list([a]);
     assert.deepEqual(one.proof(a), []);
-    await col.write.setClaimRoot([one.root]);
+    await openWindow(env, col, one.root);
     await col.write.claimReserve([[], alice.id], { account: alice.w.account });
     assert.equal(await col.read.reserveMinted(), 1n);
   });
 
-  it("each wallet claims once, also across root changes", async () => {
+  it("each wallet claims once", async () => {
     const { env, col, alice } = await setup({ reserve: 333n });
     const a = alice.w.account.address;
     const l = list([a, env.wallets[3]!.account.address]);
-    await col.write.setClaimRoot([l.root]);
+    await openWindow(env, col, l.root);
     await col.write.claimReserve([l.proof(a), alice.id], { account: alice.w.account });
     await rejectsWith(col.write.claimReserve([l.proof(a), alice.id], { account: alice.w.account }), "AlreadyClaimed");
-    // A new list that still holds alice does not reopen her claim.
-    const l2 = list([a, env.wallets[4]!.account.address, env.wallets[6]!.account.address]);
-    await col.write.setClaimRoot([l2.root]);
-    await rejectsWith(col.write.claimReserve([l2.proof(a), alice.id], { account: alice.w.account }), "AlreadyClaimed");
+    await rejectsWith(col.write.claimReserve([l.proof(a), 1n], { account: alice.w.account }), "AlreadyClaimed");
     assert.equal(await col.read.reserveMinted(), 1n);
   });
 
-  it("claims open with the public start time and close with the end time", async () => {
-    const start = BigInt(Math.floor(Date.now() / 1000)) + 86_400n;
-    const { env, col, alice } = await setup({ reserve: 10n, startTime: start, endTime: start + 3_600n });
+  it("claims run only inside [claimStart, claimEnd), whatever the public start time", async () => {
+    const env0 = BigInt(Math.floor(Date.now() / 1000));
+    // Public opens two days later: claims do not wait for it.
+    const { env, col, alice } = await setup({ reserve: 10n, startTime: env0 + 172_800n });
     const a = alice.w.account.address;
-    const l = list([a, env.wallets[3]!.account.address]);
-    await col.write.setClaimRoot([l.root]);
-    await rejectsWith(col.write.claimReserve([l.proof(a), alice.id], { account: alice.w.account }), "MintClosed");
-    // The team reserve is not tied to the window.
-    await col.write.reserveMint([2n]);
-    await env.networkHelpers.time.increaseTo(start);
-    await col.write.claimReserve([l.proof(a), alice.id], { account: alice.w.account });
-    await env.networkHelpers.time.increaseTo(start + 3_601n);
     const w3 = env.wallets[3]!;
-    await rejectsWith(col.write.claimReserve([l.proof(w3.account.address), alice.id], { account: w3.account }), "MintClosed");
-    // After the window, the unclaimed reserve can still be minted by the team into PQ #1.
-    await col.write.reserveMint([7n]);
-    assert.equal(await col.read.reserveMinted(), 10n);
+    const l = list([a, w3.account.address]);
+    const start = BigInt(await env.networkHelpers.time.latest()) + 600n;
+    await col.write.setClaims([l.root, start, start + 3_600n]);
+    await rejectsWith(col.write.claimReserve([l.proof(a), alice.id], { account: alice.w.account }), "ClaimClosed");
+    // The team reserve is not tied to the window start.
+    await col.write.reserveMint([2n]);
+    await env.networkHelpers.time.increaseTo(start - 2n);
+    await rejectsWith(col.write.claimReserve([l.proof(a), alice.id], { account: alice.w.account }), "ClaimClosed");
+    await env.networkHelpers.time.setNextBlockTimestamp(start);
+    await col.write.claimReserve([l.proof(a), alice.id], { account: alice.w.account });
+    // The public mint is still closed.
+    await rejectsWith(col.write.mint([1n, alice.id], { account: alice.w.account, value: PRICE }), "MintClosed");
+    // claimEnd itself is outside the window.
+    await env.networkHelpers.time.setNextBlockTimestamp(start + 3_600n);
+    await rejectsWith(col.write.claimReserve([l.proof(w3.account.address), alice.id], { account: w3.account }), "ClaimClosed");
+    assert.equal(await col.read.reserveMinted(), 3n);
   });
 
   it("claims need the seal", async () => {
@@ -206,12 +230,13 @@ describe("Genesis reserve claims", () => {
     ]);
     const [addr] = await env.factory.read.collections([0n, 1n]);
     const col = await env.viem.getContractAt("QwaddleCollection", addr!);
-    // The root can be set before the seal, once a reserve exists.
-    await rejectsWith(col.write.setClaimRoot([keccak256("0x01")]), "SoldOut");
+    // The claims can be set before the seal, once a reserve exists.
+    const now = BigInt(await env.networkHelpers.time.latest());
+    await rejectsWith(col.write.setClaims([keccak256("0x01"), now + 60n, now + 120n]), "SoldOut");
     await col.write.setReserve([3n]);
     const w1 = env.wallets[1]!;
     const l = list([w1.account.address, env.wallets[2]!.account.address]);
-    await col.write.setClaimRoot([l.root]);
+    await openWindow(env, col, l.root);
     await rejectsWith(col.write.claimReserve([l.proof(w1.account.address), 1n], { account: w1.account }), "NotSealed");
     await col.write.setPalette(["0x0a0e24"]);
     await col.write.addCategory(["A"]);
@@ -221,30 +246,78 @@ describe("Genesis reserve claims", () => {
     assert.equal(await col.read.reserveMinted(), 1n);
   });
 
-  it("no root (never set, or set back to 0) means no claims", async () => {
+  it("no root means no claims; (0, 0, 0) cancels before the start; a window without a root only releases", async () => {
     const { env, col, alice } = await setup({ reserve: 333n });
     const a = alice.w.account.address;
     assert.equal(await col.read.claimRoot(), ZERO32);
     await rejectsWith(col.write.claimReserve([[], alice.id], { account: alice.w.account }), "ClaimClosed");
     const l = list([a, env.wallets[3]!.account.address]);
-    await col.write.setClaimRoot([l.root]);
-    await col.write.setClaimRoot([ZERO32]); // the cosigner can pause claims
+    const start = BigInt(await env.networkHelpers.time.latest()) + 600n;
+    await col.write.setClaims([l.root, start, start + 3_600n]);
+    await env.viem.assertions.emitWithArgs(col.write.setClaims([ZERO32, 0n, 0n]), col, "ClaimsSet", [ZERO32, 0n, 0n]);
+    assert.deepEqual([await col.read.claimRoot(), await col.read.claimStart(), await col.read.claimEnd()], [ZERO32, 0n, 0n]);
+    await env.networkHelpers.time.increaseTo(start);
     await rejectsWith(col.write.claimReserve([l.proof(a), alice.id], { account: alice.w.account }), "ClaimClosed");
-    await col.write.setClaimRoot([l.root]);
-    await col.write.claimReserve([l.proof(a), alice.id], { account: alice.w.account });
+    // Cancelled: nothing is released either, and a window can be set again.
+    await env.networkHelpers.time.increaseTo(start + 7_200n);
+    assert.equal(await col.read.publicCap(), 3000n);
+    await col.write.reserveMint([1n]);
+    assert.equal(await col.read.publicCap(), 3001n); // minted reserve is no longer held
+    // Root 0 with a window: no claims, and the reserve is released at the end.
+    const s2 = BigInt(await env.networkHelpers.time.latest()) + 60n;
+    await col.write.setClaims([ZERO32, s2, s2 + 60n]);
+    await env.networkHelpers.time.increaseTo(s2);
+    await rejectsWith(col.write.claimReserve([[], alice.id], { account: alice.w.account }), "ClaimClosed");
+    await env.networkHelpers.time.increaseTo(s2 + 60n);
+    assert.equal(await col.read.publicCap(), 3333n);
   });
 
-  it("a collection without a reserve cannot get a claim root", async () => {
-    const { col } = await setup();
-    await rejectsWith(col.write.setClaimRoot([keccak256("0x01")]), "SoldOut");
+  it("setClaims checks the window: a start in the future and start < end", async () => {
+    const { env, col } = await setup({ reserve: 333n });
+    const r = keccak256("0x01");
+    const now = BigInt(await env.networkHelpers.time.latest());
+    // Each write mines a block 1 s later, so `now + 1` is no longer in the future.
+    await rejectsWith(col.write.setClaims([r, now + 1n, now + 100n]), "BadWindow");
+    await rejectsWith(col.write.setClaims([r, now + 100n, now + 100n]), "BadWindow");
+    await rejectsWith(col.write.setClaims([r, now + 100n, now + 50n]), "BadWindow");
+    await rejectsWith(col.write.setClaims([r, 0n, now + 100n]), "BadWindow");
+    await rejectsWith(col.write.setClaims([ZERO32, 0n, now + 100n]), "BadWindow");
+    await rejectsWith(col.write.setClaims([r, 0n, 0n]), "BadWindow");
+  });
+
+  it("setClaims can be repeated before the start, never from the start on (also after the end)", async () => {
+    const { env, col } = await setup({ reserve: 333n });
+    const r1 = keccak256("0x01");
+    const r2 = keccak256("0x02");
+    const now = BigInt(await env.networkHelpers.time.latest());
+    await col.write.setClaims([r1, now + 1_000n, now + 2_000n]);
+    // Fix the values before the start: root, start and end all change.
+    await col.write.setClaims([r2, now + 500n, now + 4_000n]);
+    assert.deepEqual([await col.read.claimRoot(), await col.read.claimStart(), await col.read.claimEnd()], [r2, now + 500n, now + 4_000n]);
+    await env.networkHelpers.time.increaseTo(now + 498n);
+    await col.write.setClaims([r1, now + 600n, now + 4_000n]); // one second before the old start
+    await env.networkHelpers.time.increaseTo(now + 600n);
+    const later = now + 10_000n;
+    await rejectsWith(col.write.setClaims([r2, later, later + 100n]), "ClaimClosed");
+    await rejectsWith(col.write.setClaims([ZERO32, 0n, 0n]), "ClaimClosed");
+    await env.networkHelpers.time.increaseTo(now + 5_000n);
+    await rejectsWith(col.write.setClaims([r2, later, later + 100n]), "ClaimClosed");
+    await rejectsWith(col.write.setClaims([ZERO32, 0n, 0n]), "ClaimClosed");
+    assert.equal(await col.read.claimRoot(), r1);
+  });
+
+  it("a collection without a reserve cannot get claims", async () => {
+    const { env, col } = await setup();
+    const now = BigInt(await env.networkHelpers.time.latest());
+    await rejectsWith(col.write.setClaims([keccak256("0x01"), now + 60n, now + 120n]), "SoldOut");
     assert.equal(await col.read.claimRoot(), ZERO32);
   });
 
   it("claims stop once reserveMint has used up the reserve, and vice versa", async () => {
-    const { col, alice, bob } = await setup({ maxSupply: 50n, reserve: 3n });
+    const { env, col, alice, bob } = await setup({ maxSupply: 50n, reserve: 3n });
     const [a, b] = [alice.w.account.address, bob.w.account.address];
     const l = list([a, b]);
-    await col.write.setClaimRoot([l.root]);
+    await openWindow(env, col, l.root);
     await col.write.reserveMint([2n]);
     await col.write.claimReserve([l.proof(a), alice.id], { account: alice.w.account });
     assert.equal(await col.read.reserveMinted(), 3n);
@@ -257,10 +330,10 @@ describe("Genesis reserve claims", () => {
   });
 
   it("the public mint never eats into the unclaimed reserve", async () => {
-    const { col, alice, bob } = await setup({ maxSupply: 20n, reserve: 5n, maxPerWallet: 20n });
+    const { env, col, alice, bob } = await setup({ maxSupply: 20n, reserve: 5n, maxPerWallet: 20n });
     const [a, b] = [alice.w.account.address, bob.w.account.address];
     const l = list([a, b]);
-    await col.write.setClaimRoot([l.root]);
+    await openWindow(env, col, l.root);
     await col.write.mint([15n, alice.id], { account: alice.w.account, value: PRICE * 15n });
     await rejectsWith(col.write.mint([1n, alice.id], { account: alice.w.account, value: PRICE }), "SoldOut");
     // Claiming part of the reserve frees nothing for the public.
@@ -276,7 +349,7 @@ describe("Genesis reserve claims", () => {
     const { env, col, alice, bob } = await setup({ reserve: 333n, maxPerWallet: 3333n });
     const ws = await strangers(env, 223);
     const l = list(ws); // 223 listed: the last one finds the reserve gone
-    await col.write.setClaimRoot([l.root]);
+    await openWindow(env, col, l.root);
     // Team: 111 into PQ #1.
     for (let left = 111n; left > 0n; ) {
       const q = left > 20n ? 20n : left;
@@ -308,7 +381,7 @@ describe("Genesis reserve claims", () => {
     const { env, col, alice, bob } = await setup({ maxSupply: 40n, reserve: 10n, maxPerWallet: 40n });
     const ws = await strangers(env, 6, 1);
     const l = list(ws);
-    await col.write.setClaimRoot([l.root]);
+    await openWindow(env, col, l.root);
     await col.write.mint([20n, alice.id], { account: alice.w.account, value: PRICE * 20n });
     await col.write.mint([10n, bob.id], { account: alice.w.account, value: PRICE * 10n });
     await rejectsWith(col.write.mint([1n, alice.id], { account: alice.w.account, value: PRICE }), "SoldOut");
@@ -318,31 +391,36 @@ describe("Genesis reserve claims", () => {
     assert.equal(await col.read.reserveMinted(), 10n);
   });
 
-  it("only the creator account's current cosigner sets the root; after a cosigner change only the new one", async () => {
+  it("only the creator account's current cosigner sets the claims; after a cosigner change only the new one", async () => {
     const { env, col, alice } = await setup({ reserve: 333n });
     const r1 = keccak256("0x01");
-    await rejectsWith(col.write.setClaimRoot([r1], { account: alice.w.account }), "NotCreator");
-    await rejectsWith(col.write.setClaimRoot([r1], { account: env.wallets[5]!.account }), "NotCreator");
-    await col.write.setClaimRoot([r1]);
-    // Root update: replaces the list.
+    const now = BigInt(await env.networkHelpers.time.latest());
+    const args = [r1, now + 1_000n, now + 2_000n] as const;
+    await rejectsWith(col.write.setClaims([...args], { account: alice.w.account }), "NotCreator");
+    await rejectsWith(col.write.setClaims([...args], { account: env.wallets[5]!.account }), "NotCreator");
+    await col.write.setClaims([...args]);
+    // Root update before the start: replaces the list.
     const l = list([alice.w.account.address, env.wallets[3]!.account.address]);
-    await col.write.setClaimRoot([l.root]);
+    await col.write.setClaims([l.root, now + 1_000n, now + 2_000n]);
     assert.equal(await col.read.claimRoot(), l.root);
 
     const [oldW, , , newW] = env.wallets;
     const house = { id: 1n, w: oldW!, main: env.treasury, rec: env.treasury };
     assert.equal(await exec(env, house, OpType.SetCosigner, enc.address(newW!.account.address)), null);
     await env.vault.write.acceptCosigner([1n], { account: newW!.account });
-    await rejectsWith(col.write.setClaimRoot([r1], { account: oldW!.account }), "NotCreator");
-    await col.write.setClaimRoot([r1], { account: newW!.account });
+    await rejectsWith(col.write.setClaims([...args], { account: oldW!.account }), "NotCreator");
+    await col.write.setClaims([...args], { account: newW!.account });
     assert.equal(await col.read.claimRoot(), r1);
+    // The cosigner right also covers reserveMint.
+    await rejectsWith(col.write.reserveMint([1n], { account: oldW!.account }), "NotCreator");
+    await col.write.reserveMint([1n], { account: newW!.account });
   });
 
   it("refuses any ETH sent with a claim", async () => {
     const { env, col, alice } = await setup({ reserve: 333n });
     const a = alice.w.account.address;
     const l = list([a, env.wallets[3]!.account.address]);
-    await col.write.setClaimRoot([l.root]);
+    await openWindow(env, col, l.root);
     await assert.rejects(col.write.claimReserve([l.proof(a), alice.id], { account: alice.w.account, value: 1n } as never));
     assert.equal(await col.read.claimed([a]), false);
     await col.write.claimReserve([l.proof(a), alice.id], { account: alice.w.account });
@@ -352,7 +430,7 @@ describe("Genesis reserve claims", () => {
     const { env, col, alice } = await setup({ reserve: 333n });
     const a = alice.w.account.address;
     const l = list([a, env.wallets[3]!.account.address]);
-    await col.write.setClaimRoot([l.root]);
+    await openWindow(env, col, l.root);
     const n = await env.vault.read.accountCount();
     await rejectsWith(col.write.claimReserve([l.proof(a), n + 1n], { account: alice.w.account }), "NoAccount");
     await rejectsWith(col.write.claimReserve([l.proof(a), 0n], { account: alice.w.account }), "NoAccount");
@@ -365,7 +443,7 @@ describe("Genesis reserve claims", () => {
     const { env, col, alice, bob } = await setup({ reserve: 333n });
     const a = alice.w.account.address;
     const l = list([a, bob.w.account.address]);
-    await col.write.setClaimRoot([l.root]);
+    await openWindow(env, col, l.root);
     await col.write.claimReserve([l.proof(a), alice.id], { account: alice.w.account });
     assert.equal(await col.read.commitCount(), 1n);
     await rejectsWith(col.read.traitsOf([1n]), "NotRevealed");

@@ -8,7 +8,8 @@ import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import source from "../../../docs/qwaddle-docs.md?raw";
 import { factoryAbi, vaultAbi } from "../abi.generated";
 import { explorerAddress } from "../lib/chain";
-import { listCollections } from "../lib/market";
+import { hasWindow, listCollections, publicSupply, released } from "../lib/market";
+import { fmtUtcRange } from "../lib/stages";
 import { readLaunchPass } from "../lib/gate";
 import { useApp } from "../state";
 import { fmtDuration } from "../components/Security";
@@ -219,9 +220,20 @@ function LiveGenesis() {
       <Row k="Price" v={data ? `${ethExact(data.price)} ETH` : undefined} />
       <Row k="Minted" v={data ? `${fmtInt(data.totalMinted)} / ${fmtInt(data.maxSupply)}` : undefined} />
       <Row
-        k="Team reserve"
-        v={data ? (data.reserve === 0n ? "None" : `${fmtInt(data.reserve)} (${fmtInt(data.reserveMinted)} minted) · public supply ${fmtInt(data.maxSupply - data.reserve)}`) : undefined}
+        k={data && hasWindow(data) ? "Reserve (team + free mint)" : "Team reserve"}
+        v={
+          data
+            ? data.reserve === 0n
+              ? "None"
+              : hasWindow(data) && !released(data)
+                ? `${fmtInt(data.reserve)} (${fmtInt(data.reserveMinted)} minted) · public supply ${fmtInt(data.maxSupply - data.reserve)} + unminted free-mint spots`
+                : `${fmtInt(data.reserve)} (${fmtInt(data.reserveMinted)} minted) · public supply ${fmtInt(publicSupply(data))}`
+            : undefined
+        }
       />
+      {data && hasWindow(data) && data.claimStart !== null && data.claimEnd !== null && (
+        <Row k="Free mint window" v={`${fmtUtcRange(Number(data.claimStart), Number(data.claimEnd))}${released(data) ? " · ended, unminted reserve released to the public" : ""}`} />
+      )}
       <Row k="Per wallet" v={data ? fmtInt(data.maxPerWallet) : undefined} />
       <Row k="Royalty" v={data ? pct(data.royaltyBps) : undefined} />
       {data && (

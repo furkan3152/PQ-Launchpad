@@ -1,7 +1,8 @@
 /**
- * "Free claim" section of the Genesis mint box: shown only to a connected wallet that is on
- * the collection's claim list (claimRoot on chain + /claims/<chain>-<collection>.json with the
- * same root). States: opens in (countdown to startTime), open (claim button), claimed.
+ * "Free mint · Testnet winners" section of the Genesis mint box: shown only to a connected
+ * wallet that is on the collection's claim list (claimRoot on chain + /claims/<chain>-<collection>.json
+ * with the same root). States: opens in (countdown to claimStart; startTime on older contracts
+ * without a window), open (mint button), ended (after claimEnd: mint in the public phase), minted.
  * The claim goes through the same path as a mint: vault account, gas headroom, receipt,
  * then the trait reveal (lib/session.ts claimReserve + finishReveal).
  */
@@ -14,7 +15,7 @@ import { hasKeyFile } from "../lib/keystore";
 import type { Collection } from "../lib/market";
 import { addPendingReveal, clearPendingReveal } from "../lib/pendingReveal";
 import { claimReserve, finishReveal } from "../lib/session";
-import { hasClaims } from "../lib/stages";
+import { claimWindow, fmtUtc, fmtUtcRange, freeMintOpen, hasClaims } from "../lib/stages";
 import { Badge } from "./Badge";
 import { Button, ButtonLink } from "./Button";
 import { Icon } from "./Icon";
@@ -42,8 +43,10 @@ export function FreeClaim({ col, wrap = (n) => n }: { col: Collection; wrap?: (n
   const [done, setDone] = useState<{ id: bigint | null; revealed: boolean } | null>(null);
   if (!on || !st || st.kind !== "eligible") return null;
 
-  const start = Number(col.startTime);
-  const open = col.sealed && now >= start && (col.endTime === 0n || now <= Number(col.endTime));
+  const win = claimWindow(col);
+  const start = win ? win.start : Number(col.startTime);
+  const open = freeMintOpen(col, now);
+  const over = win ? now >= win.end : col.endTime !== 0n && now > Number(col.endTime);
   const reserveLeft = col.reserve > col.reserveMinted;
 
   const claim = async () => {
@@ -51,8 +54,8 @@ export function FreeClaim({ col, wrap = (n) => n }: { col: Collection; wrap?: (n
     setPending(true);
     let id: bigint | null = null;
     let revealed = false;
-    const ok = await run(`Claim free ${col.name}`, async (step) => {
-      step("Checking your claim…");
+    const ok = await run(`Free mint ${col.name}`, async (step) => {
+      step("Checking your free mint…");
       const receipt = await claimReserve(chain, col.address, st.proof, session.accountId).catch(claimError);
       id = parseEventLogs({ abi: collectionAbi, eventName: "ReserveClaimed", logs: receipt.logs })[0]?.args.tokenId ?? null;
       if (col.onchainTraits) {
@@ -93,14 +96,21 @@ export function FreeClaim({ col, wrap = (n) => n }: { col: Collection; wrap?: (n
     body = (
       <div className="fc-row">
         <Icon name="check" />
-        <span className="grow">This wallet already claimed its free Genesis.</span>
+        <span className="grow">This wallet already minted its free Genesis.</span>
         <ButtonLink to="/me" size="sm" variant="ghost">
           Open vault
         </ButtonLink>
       </div>
     );
+  } else if (over) {
+    body = (
+      <div className="fc-row">
+        <Icon name="clock" />
+        <span className="grow">Free mint ended — you can still mint in the public phase.</span>
+      </div>
+    );
   } else if (!reserveLeft) {
-    body = <p className="small muted">All free claims are taken.</p>;
+    body = <p className="small muted">All free-mint spots are taken. You can still mint in the public phase.</p>;
   } else if (!open) {
     body = (
       <div className="fc-row">
@@ -108,12 +118,10 @@ export function FreeClaim({ col, wrap = (n) => n }: { col: Collection; wrap?: (n
         <span className="grow">
           {col.sealed && now < start ? (
             <>
-              Your free claim opens in <Countdown to={start} />
+              Your free mint opens in <Countdown to={start} /> <span className="faint">({win ? fmtUtc(win.start) : fmtUtc(start)})</span>
             </>
-          ) : col.endTime !== 0n && now > Number(col.endTime) ? (
-            "The claim window has closed."
           ) : (
-            "Your free claim opens with the public mint."
+            "Your free mint opens with the public mint."
           )}
         </span>
       </div>
@@ -121,33 +129,35 @@ export function FreeClaim({ col, wrap = (n) => n }: { col: Collection; wrap?: (n
   } else if (!chain) {
     body = (
       <Button variant="gold" size="lg" block onClick={() => void connectWallet()}>
-        Connect wallet to claim
+        Connect wallet to mint free
       </Button>
     );
   } else if (!session) {
     body = (
       <ButtonLink to="/me" variant="gold" size="lg" block icon="key">
-        {hasKeyFile(chain.chainId, chain.deployment.vault) ? "Unlock your vault to claim" : "Create your vault to claim"}
+        {hasKeyFile(chain.chainId, chain.deployment.vault) ? "Unlock your vault to mint free" : "Create your vault to mint free"}
       </ButtonLink>
     );
   } else {
     body = (
       <Button variant="gold" size="lg" block loading={pending} disabled={!!busy && !pending} onClick={() => void claim()}>
-        Claim 1 free Genesis
+        Mint 1 free Genesis
       </Button>
     );
   }
 
   return wrap(
-    <div className="fc px-frame" aria-label="Free claim">
+    <div className="fc px-frame" aria-label="Free mint · Testnet winners">
       <div className="fc-h">
         <Badge tone="gold" icon="star">
-          Free claim
+          Free mint · Testnet winners
         </Badge>
-        <span className="small muted">You are on the winners list: 1 free {col.name}, no mint price.</span>
+        <span className="small muted">
+          You are on the winners list: 1 free {col.name}, no mint price{win ? `, ${fmtUtcRange(win.start, win.end)}` : ""}.
+        </span>
       </div>
       {body}
-      {!st.claimed && !done && <p className="hint">Only network fees apply. It goes straight into your vault, like a mint.</p>}
+      {!st.claimed && !done && !over && <p className="hint">Only network fees apply. It goes straight into your vault, like a mint.</p>}
     </div>,
   );
 }

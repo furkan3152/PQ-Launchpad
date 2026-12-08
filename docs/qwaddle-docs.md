@@ -101,37 +101,40 @@ Genesis (Qwaddle Genesis, symbol QWG) is the house collection: pixel penguins dr
 
 | Rule | Value |
 |---|---|
-| Supply | 3,333 in total: 3,000 for the public mint and a reserve of 333 |
-| Reserve | 333 items, free: 111 for the team and 222 free claims for winners (111 for the top testnet Pebbles wallets and 111 for event winners). See [Reserve and free claims](#reserve-and-free-claims). |
+| Supply | 3,333 in total: a reserve of 333 (team + free mint) and 3,000 for the public mint, plus every free-mint spot not minted when the free mint ends |
+| Reserve | 333 items, free: 222 for the team (111 team + 111 event budget, handed out later over several community events) and 111 for the free mint of the testnet winners. See [Reserve and the free mint](#reserve-and-the-free-mint). |
 | Price | 0.0014 ETH per item, fixed in ETH when the collection is created. Its USD value moves with the ETH price. The panel above shows the actual price read from the chain. |
-| Limit | 3 per wallet for the public mint (counted per sending wallet address). A free claim does not count toward it. A single mint transaction can carry at most 20 items. |
+| Limit | 3 per wallet for the public mint (counted per sending wallet address). A free mint does not count toward it. A single mint transaction can carry at most 20 items. |
 | Royalty | 5% of every resale on the Qwaddle marketplace |
-| Mint window | Opens at the collection's start time, no end time |
+| Mint phases | Team, then Free mint · Testnet winners (a fixed on-chain window), then Public from the collection's start time, no end time. See [Mainnet launch schedule](#mainnet-launch-schedule). |
 | Official badge | Genesis is created by the factory admin for the house account (PQ #1), which marks it as official. |
 
 Minted items go straight into your vault account, so you need a PQ account (and an unlocked vault) to mint.
 
 ### Mainnet launch schedule
 
-The mainnet Genesis collection is being redeployed with the rules above. The 13:30 start of the public mint and the claims is the contract's start time, which cannot change once the collection is deployed; the 13:00 team mint is the team's plan (the contract lets the cosigner mint the reserve at any time after the seal).
+Genesis mints in three phases on **Fri Dec 11**, like a mint page on OpenSea. All times are UTC. The free-mint window (13:30–14:30) and the public start (14:30) are written into the contract and cannot change once the free mint has started; the 13:00 team mint is the team's plan (the contract lets the house account's cosigner mint the reserve any time after the seal, until the free mint ends).
 
-| When (UTC) | What happens |
-|---|---|
-| Thu Dec 10, 20:00 | Testnet Pebbles season 1 ends (see [Pebbles](#5-pebbles)). The top 111 wallets at that moment are on the claim list. |
-| Fri Dec 11, 13:00 | The team mints its 111 reserve items into the house account PQ #1. |
-| Fri Dec 11, 13:30 | The public mint of 3,000 opens (0.0014 ETH, max 3 per wallet), and the 222 winners can claim their free item. |
+| Phase | When (UTC) | Supply | Price and limit |
+|---|---|---|---|
+| Team | Fri Dec 11, 13:00 | 222: 111 team + 111 event budget, minted into the house account PQ #1 | free, minted by the team |
+| Free mint · Testnet winners | Fri Dec 11, 13:30–14:30 | 111: the top 111 wallets of testnet Pebbles season 1 | free, 1 per winner |
+| Public | from Fri Dec 11, 14:30 | 3,000 + every free-mint spot not minted by 14:30 | 0.0014 ETH, max 3 per wallet |
 
-### Reserve and free claims
+Before that: testnet Pebbles season 1 ends Thu Dec 10, 20:00 UTC (see [Pebbles](#5-pebbles)); the top 111 wallets at that moment make up the free-mint list.
 
-The reserve is 333 of the 3,333 items. It comes out of the total supply, and the public mint always leaves room for the part of the reserve not minted yet, so the public can mint at most 3,000. Only house collections can have a reserve, and its size is fixed before the collection is sealed and can never change afterwards.
+**What happens to unminted free-mint spots.** When the free mint ends at 14:30 UTC, the contract releases every reserve item not minted by then to the public mint, automatically, with no extra transaction: they are sold like any other public item, at the same price and within the same 3-per-wallet limit. For example, if only 50 winners mint, the public mint can sell 3,061. The total never goes above 3,333. The same applies to any part of the team's 222 not minted by 14:30. The mint page shows the exact public number once the free mint has ended.
 
-- **Team share (111):** minted free by the house account's cosigner wallet with `reserveMint`, always into the house account PQ #1. Giving one of these to anyone later is an ordinary vault transfer from PQ #1, which needs PQ #1's LMS signature as well as the cosigner wallet.
-- **Winners (222):** 111 wallets with the most testnet Pebbles at the end of season 1 and 111 event winners. Each wallet on the list can claim **one** item, free, once, even if it is on both lists.
-- **How a claim works:** the claim list is a Merkle tree of wallet addresses. The house account's cosigner publishes its root on the collection with `setClaimRoot`. From 13:30 UTC (the same start time as the public mint) a listed wallet calls `claimReserve(proof, accountId)` with the Merkle proof for that wallet. The Genesis mint box on qwaddle.app finds your proof and shows a "Claim 1 free Genesis" button when your connected wallet is on the list; the Qwaddle server also publishes every proof (`https://rpc.qwaddle.app/pebbles/claim/<snapshot>/<wallet>`). The contract checks that the sending wallet is on the list and has not claimed before, then mints one item into the PQ account you choose. You need a PQ account on mainnet to receive it, and you must claim from the same wallet address that is on the list (for the testnet Pebbles list, the wallet that sent your testnet account's transactions). A claim is free (it refuses any ETH, you pay only gas) and does not count toward the 3-per-wallet limit, so a winner can still mint 3 in the public mint.
-- **Same traits draw:** team and claimed items get their traits from the same reveal step as every other mint (the block after the mint), so nobody can pick or preview them.
-- **No deadline in the contract.** Unclaimed reserve items stay in the reserve; the public mint can never reach them.
+### Reserve and the free mint
 
-**The trust trade-off, plainly.** Items already minted into PQ #1 need an LMS-signed transfer to move. The **unminted** part of the reserve is different: the cosigner wallet of the house account is an ordinary ECDSA key, and it alone can publish or replace the claim root with `setClaimRoot` at any time. Whoever controls that key could put any wallets on the list, and each of them could claim one unminted reserve item. A wallet that already claimed stays claimed under any later root, and claimed items are never taken back. To keep this exposure small and short, the team mints its own share early (13:00 UTC, before claims open) and keeps the cosigner key cold (offline). The contract also does not enforce the 111 / 222 split: it only caps team mints plus claims at 333 in total, so the same key could mint more than 111 into PQ #1 and leave fewer items for claims. Every root change is public as a `ClaimRootSet` event, every team mint as a `ReserveMinted` event and every claim as a `ReserveClaimed` event.
+The reserve is 333 of the 3,333 items. It comes out of the total supply. Until the free mint ends, the public mint always leaves room for the part of the reserve not minted yet; from the end of the free mint on, that part belongs to the public mint (see above). Only house collections can have a reserve, and its size is fixed before the collection is sealed and can never change afterwards.
+
+- **Team (222):** minted free by the house account's cosigner wallet with `reserveMint`, always into the house account PQ #1: 111 for the team and 111 as an event budget. The event items are handed out over time through several community events, not in one go; each hand-out is an ordinary vault transfer from PQ #1, which needs PQ #1's LMS signature as well as the cosigner wallet.
+- **Free mint · Testnet winners (111):** the 111 wallets with the most testnet Pebbles at the end of season 1. Each wallet on the list can mint **one** item, free, once.
+- **How the free mint works:** the list is a Merkle tree of wallet addresses. The house account's cosigner publishes its root together with the window with `setClaims(root, start, end)` (start 13:30 UTC, end 14:30 UTC). Inside that window a listed wallet calls `claimReserve(proof, accountId)` with the Merkle proof for that wallet. The Genesis mint box on qwaddle.app finds your proof and shows a "Mint 1 free Genesis" button when your connected wallet is on the list; the Qwaddle server also publishes every proof (`https://rpc.qwaddle.app/pebbles/claim/<snapshot>/<wallet>`). The contract checks that the sending wallet is on the list and has not minted its free item before, then mints one item into the PQ account you choose. You need a PQ account on mainnet to receive it, and you must use the same wallet address that is on the list (for the testnet Pebbles list, the wallet that sent your testnet account's transactions). A free mint costs no ETH (it refuses any ETH; you pay only gas) and does not count toward the 3-per-wallet limit, so a winner can still mint 3 in the public mint. After 14:30 UTC the free mint is closed for good; a winner who missed it can still mint in the public phase.
+- **Same traits draw:** team and free-mint items get their traits from the same reveal step as every other mint (the block after the mint), so nobody can pick or preview them.
+
+**The trust trade-off, plainly.** Items already minted into PQ #1 need an LMS-signed transfer to move. The **unminted** part of the reserve is different: the cosigner wallet of the house account is an ordinary ECDSA key, and until the free mint starts at 13:30 UTC it alone can set, replace or cancel the free-mint list and its window with `setClaims`. Whoever controls that key before then could put any wallets on the list, and each of them could mint one unminted reserve item during the window. It could also cancel the window before 13:30 UTC; with no window nothing is released to the public, and the unminted reserve stays available to the cosigner's `reserveMint` instead. From 13:30 UTC the list and the window are final: nobody can change them, and at 14:30 UTC the unminted reserve goes to the public mint by itself. The contract does not enforce the 222 / 111 split either: it only caps team mints plus free mints at 333 in total, and the team can mint until the free mint ends, so the same key could mint more than 222 into PQ #1 and leave fewer spots for winners. To keep this exposure small, the team mints exactly its 222 at 13:00 UTC, before the free mint opens, and keeps the cosigner key cold (offline). Every list change is public as a `ClaimsSet` event, every team mint as a `ReserveMinted` event and every free mint as a `ReserveClaimed` event.
 
 ### On-chain pixel traits
 
@@ -179,7 +182,7 @@ The Qwaddle server reads the vault and factory events on the chain and awards Pe
 | Action | Pebbles | Limits |
 |---|---|---|
 | Open a PQ account | +50 | once per wallet |
-| Mint | +10 per item | 30 items per wallet per day; free reserve mints and claims never count |
+| Mint | +10 per item | 30 items per wallet per day; free reserve mints and free mints never count |
 | List an item | +2 | 10 listings per wallet per day |
 | Buy or sell | +15 for the buyer, +15 for the seller | see the anti-wash rules below |
 | Launch a collection | +200 | your first 3 launches |
@@ -189,13 +192,13 @@ The Qwaddle server reads the vault and factory events on the chain and awards Pe
 
 **Anti-wash rules for trades.** A sale earns nothing when buyer and seller are the same account or the same wallet (self trades), when the price is below 0.0001 ETH, or when the seller's wallet paid for the purchase. At most 3 sales per wallet pair (in either direction) per day earn Pebbles, and a wallet earns at most 300 trade Pebbles per day.
 
-**Referrals.** Every wallet has a referral code. A new wallet binds one referrer, once, by signing a message with its wallet (no transaction, no gas), either before it opens its PQ account or within 24 hours after. The referrer gets +100 and the referred wallet +25 once the referred wallet has opened a PQ account **and** made a mint (free reserve mints and claims do not count) or a trade that passes the anti-wash rules. A referrer is paid for at most 25 referred wallets; later ones still get their own +25. Self-referrals and cycles are refused.
+**Referrals.** Every wallet has a referral code. A new wallet binds one referrer, once, by signing a message with its wallet (no transaction, no gas), either before it opens its PQ account or within 24 hours after. The referrer gets +100 and the referred wallet +25 once the referred wallet has opened a PQ account **and** made a mint (free reserve mints and free mints do not count) or a trade that passes the anti-wash rules. A referrer is paid for at most 25 referred wallets; later ones still get their own +25. Self-referrals and cycles are refused.
 
-**Exclusions.** The team may exclude wallets it finds wash trading or running sybil farms (many wallets of one person) from the leaderboard and from claim lists.
+**Exclusions.** The team may exclude wallets it finds wash trading or running sybil farms (many wallets of one person) from the leaderboard and from the free-mint list.
 
-### Testnet season 1 and the free Genesis claim
+### Testnet season 1 and the free Genesis mint
 
-Season 1 counts Pebbles earned on the testnet until **Thu Dec 10, 20:00 UTC**. The 111 wallets with the most season 1 Pebbles at that moment each get a free Genesis claim on mainnet, from Fri Dec 11, 13:30 UTC (see [Reserve and free claims](#reserve-and-free-claims)). Ties are ranked by who reached the total first. Testnet activity after the cutoff still shows in all-time totals but does not change season 1.
+Season 1 counts Pebbles earned on the testnet until **Thu Dec 10, 20:00 UTC**. The 111 wallets with the most season 1 Pebbles at that moment each get one free Genesis in the mainnet free mint, Fri Dec 11, 13:30–14:30 UTC (see [Reserve and the free mint](#reserve-and-the-free-mint)). A winner who does not mint in that hour can still mint in the public phase from 14:30 UTC; the unminted spot goes to the public mint. Ties are ranked by who reached the total first. Testnet activity after the cutoff still shows in all-time totals but does not change season 1.
 
 ### Pebbles on mainnet
 
@@ -205,13 +208,13 @@ The Pebbles leaderboard and each wallet's total are served by the Qwaddle server
 
 ## 6. Testnet
 
-The Robinhood Chain testnet (chain ID 46630) runs the current version of the contracts, with its own app at [qwaddle-testnet.onrender.com](https://qwaddle-testnet.onrender.com). Use it to try Qwaddle. Until the season 1 cutoff it also earns season 1 Pebbles.
+The Robinhood Chain testnet (chain ID 46630) runs the previous version of the contracts (without the free-mint window: a single public phase), with its own app at [qwaddle-testnet.onrender.com](https://qwaddle-testnet.onrender.com). Use it to try Qwaddle. Until the season 1 cutoff it also earns season 1 Pebbles.
 
 - **Genesis test mint:** open now, same rules as mainnet (3,333 supply, 0.0014 test ETH, max 3 per wallet). The 333 testnet reserve is already minted.
 - **Launches:** open to everyone. A launch costs 10 burned Genesis items (see [Burn to launch](#burn-to-launch)).
 - **Partner collections:** collections made by independent creators, not by the Qwaddle team.
 
-**After the mainnet launch.** Season 1 ended at the cutoff (Thu Dec 10, 20:00 UTC). After the mainnet launch on Fri Dec 11, 13:30 UTC, the testnet keeps running for practice: minting, launches and the marketplace work as before, and testnet Pebbles still count toward all-time totals. No new season has been announced.
+**After the mainnet launch.** Season 1 ended at the cutoff (Thu Dec 10, 20:00 UTC). After the mainnet launch on Fri Dec 11 (free mint 13:30 UTC, public mint 14:30 UTC), the testnet keeps running for practice: minting, launches and the marketplace work as before, and testnet Pebbles still count toward all-time totals. No new season has been announced.
 
 **Getting test ETH.** Testnet ETH is free from a faucet:
 
@@ -220,7 +223,7 @@ The Robinhood Chain testnet (chain ID 46630) runs the current version of the con
 - [QuickNode](https://faucet.quicknode.com/robinhood/testnet)
 - [Chainstack](https://faucet.chainstack.com/robinhood-chain-testnet-faucet)
 
-**Testnet ETH has no value,** and nothing on the testnet (items, balances, testnet Genesis) carries over to mainnet. The only link between the two is the season 1 claim list described above. Never send real funds to a testnet address and never buy testnet ETH.
+**Testnet ETH has no value,** and nothing on the testnet (items, balances, testnet Genesis) carries over to mainnet. The only link between the two is the season 1 free-mint list described above. Never send real funds to a testnet address and never buy testnet ETH.
 
 ## 7. Marketplace
 
@@ -340,7 +343,7 @@ Everything inside the vault: your NFTs, your ETH balance and your listings. Duri
 - **The sequencer.** It orders transactions and produces blocks. It could influence the block hashes that traits are drawn from, and it is trusted not to.
 - **The website.** The app builds and signs your operations in your browser. A tampered front-end with your password could ask you to approve something else, and your wallet cannot decode what the PQ key signed. Use the official site.
 - **Admin and payout keys.** The factory admin key, the payout wallets and the deployer are ECDSA keys. The admin cannot touch user funds, NFTs, listings or existing collections; it controls the launch gate, the creator allowlist, the burn-to-launch settings (launch pass and burns per launch, 0 to 100) and (with the 48-hour delay) the protocol payout wallet.
-- **The house account's cosigner wallet** (an ECDSA key) can publish or replace the Genesis claim root at any time, so it alone controls who may claim the unminted part of the reserve (see [Reserve and free claims](#reserve-and-free-claims)). It cannot move items already in PQ #1 or in anyone else's account.
+- **The house account's cosigner wallet** (an ECDSA key) can set, replace or cancel the Genesis free-mint list until the free mint starts, so until then it alone controls who may mint the unminted part of the reserve (see [Reserve and the free mint](#reserve-and-the-free-mint)). From the start of the free mint the list is final. It cannot move items already in PQ #1 or in anyone else's account.
 
 ### One-time leaves, and why the app tracks them
 
@@ -395,6 +398,7 @@ Open the addresses in [section 10](#deployments) on the explorer (mainnet: `http
 |---|---|
 | `QwaddleVault` | PQ accounts, NFT custody, ETH balances, listings and sales, payouts, recovery, launch credits (burn to launch). No owner; the factory admin can only set the launch pass and the burns per launch. |
 | `QwaddleFactory` | Launchpad: creates collections, launch gate and creator allowlist, protocol payout wallet with a 48-hour timelock. Only its collections can enter the vault. |
+| `QwaddleCollectionDeployer` | Holds the collection's creation code (to keep the factory under the contract size limit). Deployed by the factory itself; only the factory can use it. |
 | `QwaddleCollection` | One ownerless ERC-721 per launch. Mints straight into the vault; on-chain traits with the reveal step, or a base URI. Only the vault can call `burn`. |
 | `QwaddleRenderer` | Builds the SVG image and JSON metadata on-chain. |
 | `LMSVerifier` | Library: RFC 8554 verification with the SHA-256 precompile; the vault only accepts H10/W4. |
@@ -454,7 +458,7 @@ A signature therefore cannot be replayed on another chain, another vault deploym
 |---|---|
 | `QwaddleVault` | `AccountOpened`, `Deposited`, `Withdrawn`, `Credited`, `NftDeposited`, `NftMinted`, `NftMoved`, `NftUnvaulted`, `Listed`, `ListingClosed`, `Sold`, `Payout`, `PayoutFailed`, `CollectionPayoutChanged`, `LeafUsed`, `KeyRotated`, `CosignerProposed`, `CosignerChanged`, `RecoveryKeyRotated`, `OpFailed`, `RecoveryStarted`, `RecoveryCancelled`, `RecoveryFinalized`, `LaunchCreditEarned`, `LaunchArmed`, `LaunchCreditsUsed`, `LaunchPassSet`, `LaunchBurnCostChanged` |
 | `QwaddleFactory` | `CollectionCreated`, `CreatorAllowed`, `LaunchesOpened`, `AdminTransferStarted`, `AdminTransferred`, `ProtocolPayoutProposed`, `ProtocolPayoutCancelled`, `ProtocolPayoutChanged` |
-| `QwaddleCollection` | ERC-721 `Transfer` / `Approval` / `ApprovalForAll`, `TraitsSealed`, `Revealed`, `ReserveSet`, `ReserveMinted`, `ClaimRootSet`, `ReserveClaimed` |
+| `QwaddleCollection` | ERC-721 `Transfer` / `Approval` / `ApprovalForAll`, `TraitsSealed`, `Revealed`, `ReserveSet`, `ReserveMinted`, `ClaimsSet`, `ReserveClaimed` |
 
 `Payout` kinds: 1 mint revenue, 2 primary fee, 3 market fee, 4 royalty. `Credited` reasons: 1 sale proceeds, 5 a refused fee or royalty credited to the seller.
 
@@ -467,7 +471,7 @@ A signature therefore cannot be replayed on another chain, another vault deploym
 
 Testnet Genesis: `0x2A72481Eb6ede67186C68eceeB96685352bF30AC`.
 
-The app reads these from `app/public/deployments/<chainId>.json`; the in-app version of this page shows the addresses it uses in [Verify the contracts yourself](#verify-the-contracts-yourself). The testnet deployment above runs the current contracts described in this document. The mainnet contracts are being redeployed with the same version (Genesis with the 3,000 + 333 split and the free claims) before the launch on Fri Dec 11.
+The app reads these from `app/public/deployments/<chainId>.json`; the in-app version of this page shows the addresses it uses in [Verify the contracts yourself](#verify-the-contracts-yourself). The testnet deployment above runs the previous contract version (Genesis in a single public phase, its 333 reserve already minted). The mainnet contracts are being redeployed with the version described in this document (Genesis with the 333 reserve, the 13:30–14:30 UTC free-mint window and the automatic release of unminted spots to the public mint) before the launch on Fri Dec 11.
 
 ### Verify a signature yourself
 
@@ -506,11 +510,11 @@ Only outside the vault. Withdraw the NFT to your wallet; it is then a normal ERC
 **Is a launch credit worth anything?**
 No. Credits only let a PQ account launch a collection on Qwaddle. They cannot be sold, moved or turned back into ETH or items, and the admin can change how many a launch needs.
 
-**Am I on the free Genesis claim list?**
-If your wallet is among the 111 with the most testnet Pebbles at Thu Dec 10, 20:00 UTC, or you won an event, yes. From Fri Dec 11, 13:30 UTC, connect that same wallet on mainnet, open a PQ account if you have none, and claim. Each listed wallet can claim one item, once, for gas only.
+**Am I on the free mint list?**
+If your wallet is among the 111 with the most testnet Pebbles at Thu Dec 10, 20:00 UTC, yes. On Fri Dec 11 between 13:30 and 14:30 UTC, connect that same wallet on mainnet, open a PQ account if you have none, and mint your free Genesis. Each listed wallet can mint one item, once, for gas only. After 14:30 UTC the free mint is over and unminted spots go to the public mint; you can still mint in the public phase.
 
 **Are Pebbles worth anything?**
-No. They are points kept by the Qwaddle server, not a token, and cannot be sold or sent. Testnet season 1 Pebbles decide the top 111 claim list; no use for mainnet Pebbles has been announced.
+No. They are points kept by the Qwaddle server, not a token, and cannot be sold or sent. Testnet season 1 Pebbles decide the top 111 free-mint list; no use for mainnet Pebbles has been announced.
 
 **Is Qwaddle quantum-proof?**
 No system can promise that. Qwaddle requires a hash-based LMS signature for every action that takes something out of your vault, so breaking your wallet's ECDSA key alone (for example with Shor's algorithm) is not enough to move what is inside. Your wallet, the chain and the website still rely on classical cryptography (see [Security model](#9-security-model)).

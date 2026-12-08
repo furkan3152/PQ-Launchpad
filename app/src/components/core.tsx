@@ -184,7 +184,7 @@ export function useRefreshOnVisible(staleMs = 30_000, pollMs = 60_000): number {
     };
     const id = window.setInterval(() => {
       if (document.visibilityState === "visible" && Date.now() - last.current >= pollMs) bump();
-    }, Math.min(pollMs, 15_000));
+    }, Math.min(pollMs, 5_000));
     document.addEventListener("visibilitychange", onVis);
     window.addEventListener("focus", onVis);
     return () => {

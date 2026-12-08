@@ -48,6 +48,23 @@
  *                          GENESIS_START (unix seconds, default 0 = open as soon as sealed): the
  *                          public mint opening time. It is immutable once Genesis is created, so
  *                          off the dev chain it must be in the future and at most 30 days ahead.
+ *   CLAIM_START, CLAIM_END (unix seconds, optional, both or neither; DEPLOY_GENESIS only): the
+ *                          Genesis free-claim window [CLAIM_START, CLAIM_END). The script sends
+ *                          setClaims(0x0, CLAIM_START, CLAIM_END) after the seal, while the deployer
+ *                          is still cosigner of account 1: NO claim root at deploy. The root is set
+ *                          later (Thursday) by the cosigner of account 1 with
+ *                          setClaims(root, CLAIM_START, CLAIM_END) (scripts/claim-root.ts prints
+ *                          the exact arguments); that is possible until CLAIM_START, after which
+ *                          the window is final. From CLAIM_END on, reserveMint and claims stop and
+ *                          every unminted reserve token joins the public supply automatically
+ *                          (publicCap() = maxSupply). So the team must reserveMint its share BEFORE
+ *                          CLAIM_END. CLAIM_END should equal GENESIS_START (the public opens when
+ *                          the claims close); on mainnet a difference stops the script unless
+ *                          CLAIM_END_DIFFERS_OK=1. Both must be in the future, CLAIM_START < CLAIM_END,
+ *                          at most 30 days ahead. Mainnet plan (Fri Dec 11 2026): GENESIS_START =
+ *                          CLAIM_END = 1796999400 (14:30 UTC), CLAIM_START = 1796995800 (13:30 UTC);
+ *                          team reserveMint of 222 at 13:00 UTC (1796994000). A window already on
+ *                          chain is left alone when it matches, has a root, or has started.
  *   GENESIS_RESUME=0x...   continue the setup of a Genesis collection that was created but not
  *                          sealed (a run that stopped halfway). Deploys nothing new: reads what
  *                          is already on-chain and sends only the missing palette, categories,
@@ -160,6 +177,27 @@ const genesisStart = BigInt(env("GENESIS_START", "0"));
   if (genesisStart < 0n || (genesisStart !== 0n && (genesisStart <= now || genesisStart > now + 30n * 86400n)))
     throw new Error(`GENESIS_START ${genesisStart} must be 0 or a unix time in the next 30 days`);
 }
+/// Free-claim window of Genesis (setClaims with root 0 after the seal); undefined = none.
+const claimWindow = (() => {
+  const s = process.env.CLAIM_START ?? "";
+  const e = process.env.CLAIM_END ?? "";
+  if (s === "" && e === "") return undefined;
+  if (s === "" || e === "") throw new Error("CLAIM_START and CLAIM_END go together");
+  if (!/^\d+$/.test(s) || !/^\d+$/.test(e)) throw new Error("CLAIM_START and CLAIM_END must be unix seconds");
+  const start = BigInt(s);
+  const end = BigInt(e);
+  const now = BigInt(Math.floor(Date.now() / 1000));
+  if (start <= now || end <= start || end > now + 30n * 86400n) {
+    throw new Error(`claim window ${start}..${end} must satisfy now < CLAIM_START < CLAIM_END <= now + 30 days`);
+  }
+  if (genesisReserve === 0n) throw new Error("a claim window needs GENESIS_RESERVE > 0");
+  if (genesisStart !== end) {
+    const msg = `CLAIM_END ${end} differs from GENESIS_START ${genesisStart}: the public mint would not open exactly when the claims close`;
+    if (chainId === MAINNET && process.env.CLAIM_END_DIFFERS_OK !== "1") throw new Error(`${msg} (set CLAIM_END_DIFFERS_OK=1 if intended)`);
+    console.log(`WARNING: ${msg}`);
+  }
+  return { start, end };
+})();
 
 /**
  * Uploads the palette, categories and traits of brand/genesis/traits.json and seals.
@@ -224,6 +262,35 @@ async function setupGenesis(address: Address, genesis: GenesisTraits) {
   console.log(`Genesis collection ${address} sealed with ${genesis.categories.length} trait categories`);
 }
 let gasUsed = 0n;
+
+/**
+ * Sends setClaims(0x0, CLAIM_START, CLAIM_END) on Genesis when CLAIM_START/CLAIM_END are set.
+ * Needs the deployer to be the cosigner of account 1 (before the hand-off). Never overwrites
+ * a window that already has a root (the cosigner set the list), has started, or matches.
+ */
+async function ensureClaimWindow(address: Address) {
+  if (!claimWindow) return;
+  const col = await viem.getContractAt("QwaddleCollection", address);
+  const [root, start, end] = await Promise.all([col.read.claimRoot(), col.read.claimStart(), col.read.claimEnd()]);
+  const now = BigInt((await publicClient.getBlock({ blockTag: "latest" })).timestamp);
+  if (start === claimWindow.start && end === claimWindow.end) {
+    console.log(`Genesis claim window already ${start}..${end}`);
+    return;
+  }
+  if (BigInt(root) !== 0n || (start !== 0n && now >= start)) {
+    console.log(`WARNING: Genesis claim window on-chain is ${start}..${end} (root ${root}); left as is`);
+    return;
+  }
+  const r = await publicClient.waitForTransactionReceipt({
+    hash: await col.write.setClaims([`0x${"0".repeat(64)}`, claimWindow.start, claimWindow.end]),
+  });
+  if (r.status !== "success") throw new Error(`setClaims ${r.transactionHash} reverted`);
+  gasUsed += r.gasUsed;
+  console.log(
+    `Genesis claim window set: ${new Date(Number(claimWindow.start) * 1000).toISOString()} .. ` +
+      `${new Date(Number(claimWindow.end) * 1000).toISOString()} (no root yet: the cosigner of account 1 sets it with setClaims before the start)`,
+  );
+}
 
 /**
  * Points Genesis revenue at `payout` (vault.setCollectionPayout). Needs the deployer to be the
@@ -386,6 +453,10 @@ if (process.env.GENESIS_RESUME || process.env.FINISH === "1") {
     process.exit(1);
   }
   if (needSetup) await setupGenesis(resumeAddress!, genesis!);
+  if (resumeAddress && claimWindow) {
+    if (deployerIsCosigner) await ensureClaimWindow(resumeAddress);
+    else console.log(`WARNING: CLAIM_START/CLAIM_END ignored: only the cosigner of account 1 (${acct1.cosigner}) can call setClaims`);
+  }
   // Same default as a fresh run: GENESIS_PAYOUT, else PROTOCOL_PAYOUT, else the factory's
   // protocolPayout on-chain (the PROTOCOL_PAYOUT the first run deployed with).
   const genesisAddr = resumeAddress ?? (dep.genesis ? getAddress(dep.genesis) : undefined);
@@ -575,7 +646,7 @@ const gasPrice = await publicClient.getGasPrice();
 // vault, then Genesis: create, palette, categories, traits, seal, plus admin transfer), rounded
 // up. On Arbitrum chains gasUsed also carries the L1 data fee, which moves with L1 prices, so
 // the balance check asks for 2x. Override with GAS_BUDGET.
-const GAS_UNITS = { core: 12_000_000n, genesis: 24_000_000n, handoff: 1_000_000n } as const; // measured: 10.64M, 20.68M, 0.37M
+const GAS_UNITS = { core: 14_000_000n, genesis: 24_000_000n, handoff: 1_000_000n } as const; // measured: 12.13M (factory now also creates QwaddleCollectionDeployer), 21.11M (with setClaims), 0.37M
 const gasBudget = BigInt(
   env("GAS_BUDGET", String(GAS_UNITS.core + (deployGenesis ? GAS_UNITS.genesis : 0n) + (handoff ? GAS_UNITS.handoff : 0n))),
 );
@@ -615,6 +686,13 @@ const summary: [string, string][] = [
     deployGenesis
       ? `yes: price ${formatEther(genesisPrice)} ETH${genesisUsd ? ` (~${genesisUsd} USD per genesis-price.ts)` : ""}, supply ${genesisSupply} (team reserve ${genesisReserve}, free), ${genesisPerWallet} per wallet, public mint opens ${genesisStart === 0n ? "when sealed" : new Date(Number(genesisStart) * 1000).toISOString()}`
       : "no",
+  ],
+  [
+    "Genesis claim window",
+    deployGenesis && claimWindow
+      ? `${new Date(Number(claimWindow.start) * 1000).toISOString()} .. ${new Date(Number(claimWindow.end) * 1000).toISOString()} ` +
+        `(setClaims with no root; unminted reserve released to the public at the end)`
+      : "none (reserve held for reserveMint; set later with setClaims)",
   ],
   ["new factory admin", newAdmin ? `${newAdmin} (must call acceptAdmin)` : "none (deployer stays admin)"],
   ["open launches", openLaunches ? "YES (irreversible)" : "no"],
@@ -728,6 +806,7 @@ if (deployGenesis) {
   // Before the hand-off: only the cosigner of account 1 (the deployer, now) can set it.
   await ensureGenesisPayout(vault.address, address!, genesisPayout);
   await setupGenesis(address!, genesis);
+  await ensureClaimWindow(address!);
   // Burn-to-launch: creators burn Genesis for launch credits. Before NEW_ADMIN (admin only).
   await ensureLaunchPass(vault.address, factory.address, address!, getAddress(deployerAddress));
 }

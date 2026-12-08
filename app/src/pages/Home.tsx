@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useApp } from "../state";
 import { parseEventLogs } from "viem";
 import { collectionAbi, vaultAbi } from "../abi.generated";
-import { fmtPct, mintState, publicLeft, supplyText, type Collection } from "../lib/market";
+import { fmtPct, hasWindow, mintState, publicLeft, supplyText, type Collection } from "../lib/market";
 import { dailyVolume, loadHero, loadHome, mintedBy, pickGenesis, recentMints, windowVolume, type HomeData, type MarketRow } from "../lib/home";
 import { mint } from "../lib/session";
 import { hasKeyFile } from "../lib/keystore";
@@ -15,6 +15,8 @@ import { MILESTONE_TITLES, launchMilestones } from "../lib/milestones";
 import { go } from "../router";
 import { Countdown, MintStages, NextStageCompact, useGenesisStages, useStageNow, useTick } from "../components/MintStages";
 import { FreeClaim } from "../components/FreeClaim";
+import { freeMintOpen } from "../lib/stages";
+import { PebblesTop10 } from "../components/PebblesTop10";
 import { LowBalanceHint } from "../components/Testnet";
 import {
   Badge,
@@ -204,6 +206,8 @@ export function Home({ query }: { query: string }) {
         <Rail data={data} genesis={genesis ?? undefined} />
       </section>
 
+      <PebblesTop10 />
+
       <MarketSection data={data} query={q} />
       <MintingNow data={data} />
       <FreshlyListed data={data} genesis={genesis ?? undefined} />
@@ -259,6 +263,8 @@ function Hero({ col, data }: { col: Collection; data?: HomeData }) {
   // Ticks over at each stage start (not every second), so the mint opens without a reload.
   const now = useStageNow(col, stages);
   const state = mintState(col, BigInt(now));
+  // While the free mint is open, a listed wallet sees its free mint first.
+  const freeFirst = freeMintOpen(col, now) && state !== "soldout" && state !== "ended";
   const recent = data ? recentMints(data.acts, col.address, 4) : [];
   const [party, setParty] = useState<{ key: number; n: number; first: bigint | null } | null>(null);
   useEffect(() => {
@@ -311,7 +317,8 @@ function Hero({ col, data }: { col: Collection; data?: HomeData }) {
                   <Stat label="Per wallet" value={fmtInt(col.maxPerWallet)} />
                 </div>
                 <SupplyLine col={col} />
-                {state === "soon" && <MintStages col={col} stages={stages} />}
+                {freeFirst && <FreeClaim col={col} />}
+                {(state === "soon" || (state === "live" && hasWindow(col))) && <MintStages col={col} stages={stages} big={state === "soon"} />}
                 <div className="hm-mint-prog">
                   <div className="row between">
                     <span>{state === "live" ? (col.endTime ? `Public mint · closes ${new Date(Number(col.endTime) * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : "Public mint") : state === "soon" ? "Public mint" : "Setting up"}</span>
@@ -326,7 +333,7 @@ function Hero({ col, data }: { col: Collection; data?: HomeData }) {
                 <MintControls col={col} state={state} showView onMinted={onMinted} />
               </>
             )}
-            <FreeClaim col={col} />
+            {!freeFirst && <FreeClaim col={col} />}
             {party && <MintParty key={party.key} n={party.n} first={party.first} col={col} onClose={() => setParty(null)} />}
           </div>
         </div>
@@ -360,9 +367,10 @@ function Hero({ col, data }: { col: Collection; data?: HomeData }) {
               </div>
               <SupplyLine col={col} />
               <Progress value={Number(col.totalMinted)} max={Number(col.maxSupply)} label={`${col.name} minted`} variant="thin" />
-              {state === "soon" && <MintStages col={col} stages={stages} />}
+              {freeFirst && <FreeClaim col={col} />}
+              {(state === "soon" || (state === "live" && hasWindow(col))) && <MintStages col={col} stages={stages} big={state === "soon"} />}
               <MintControls col={col} state={state} onDone={() => setSheet(false)} onMinted={onMinted} />
-              <FreeClaim col={col} />
+              {!freeFirst && <FreeClaim col={col} />}
               <p className="hint">Minted straight into your vault.</p>
             </div>
           </Sheet>

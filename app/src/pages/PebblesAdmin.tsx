@@ -4,9 +4,11 @@
  *
  * - wallets table: search, sort, breakdown, ban / unban, manual adjust (each with a reason)
  * - event winners list editor (label "event" by default)
- * - claim list builder: top N of season testnet1 + the event list -> counts, root, the claims
- *   JSON for app/public/claims/<chainId>-<genesis>.json, and setClaimRoot(root) on Genesis
- *   from the house account's cosigner (enabled for that wallet only, after a confirm)
+ * - claim list builder: top N of season testnet1 (default: top 111, no event list) -> counts,
+ *   root, the claims JSON for app/public/claims/<chainId>-<genesis>.json, and
+ *   setClaims(root, 13:30 UTC, 14:30 UTC) on Genesis from the house account's cosigner (enabled
+ *   for that wallet only, after a confirm). Older collections without a free-mint window
+ *   (testnet v6) get setClaimRoot(root) instead.
  * - CSV export
  */
 import { useEffect, useMemo, useState } from "react";
@@ -30,7 +32,9 @@ import {
   type PebbleKind,
 } from "../lib/pebbles";
 import { badProofs, readClaimRoot, ZERO_ROOT } from "../lib/claims";
-import { readAccount, setClaimRoot } from "../lib/session";
+import { readAccount, setClaimRootLegacy, setClaims } from "../lib/session";
+import { MAINNET_FREE_MINT_AT, MAINNET_PUBLIC_AT } from "../lib/launch";
+import { fmtUtc, fmtUtcRange, nowSec } from "../lib/stages";
 import type { Collection } from "../lib/market";
 import { PebbleIcon } from "../components/Pebble";
 import {
@@ -534,7 +538,9 @@ function WinnersEditor({ api, chainId }: { api: Api; chainId: number }) {
 function ClaimBuilder({ api, genesis, seasonChain }: { api: Api; genesis: Collection | null | undefined; seasonChain: number }) {
   const { reader, chain, run, busy, version } = useApp();
   const [top, setTop] = useState(String(CLAIM_TOP));
-  const [withEvent, setWithEvent] = useState(true);
+  // The Genesis plan: the top 111 of the season, no event list (event NFTs come from the
+  // team's event budget, handed out later).
+  const [withEvent, setWithEvent] = useState(false);
   const [building, setBuilding] = useState(false);
   const [snap, setSnap] = useState<ClaimSnapshot | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -566,7 +572,16 @@ function ClaimBuilder({ api, genesis, seasonChain }: { api: Api; genesis: Collec
   const fileText = snap
     ? JSON.stringify({ root: snap.root, claims: Object.fromEntries(snap.addresses.map((a) => [getAddress(a), snap.proofs[lc(a)] ?? []])) }, null, 2) + "\n"
     : "";
-  const sameRoot = !!snap && !!onchain && lc(onchain) === lc(snap.root);
+  // Collections with a free-mint window (claimStart / claimEnd) take setClaims(root, start, end);
+  // older ones (testnet v6) setClaimRoot(root).
+  const windowed = !!genesis && genesis.claimStart !== null;
+  const start = BigInt(MAINNET_FREE_MINT_AT);
+  const end = BigInt(MAINNET_PUBLIC_AT);
+  const sameWindow = !windowed || (genesis!.claimStart === start && genesis!.claimEnd === end);
+  const sameRoot = !!snap && !!onchain && lc(onchain) === lc(snap.root) && sameWindow;
+  // The window is final from its start on (also an earlier window already on chain).
+  const locked = windowed && ((genesis!.claimStart !== 0n && BigInt(nowSec()) >= genesis!.claimStart!) || BigInt(nowSec()) >= start);
+  const tooMany = !!snap && snap.count > CLAIM_TOP;
   // Every proof is checked here exactly as claimReserve checks it, so a faulty list from the
   // gateway can never be downloaded or put on chain.
   const broken = useMemo(() => (snap ? badProofs(snap.root, snap.addresses.map((a) => [a, snap.proofs[lc(a)] ?? []] as [string, Hex[]])) : []), [snap]);
@@ -579,7 +594,7 @@ function ClaimBuilder({ api, genesis, seasonChain }: { api: Api; genesis: Collec
         <span className="small faint">Season {SEASON} (chain {seasonChain})</span>
       </div>
       <p className="small muted">
-        The best N unbanned wallets of the season plus every wallet on the “event” list, each allowed one free Genesis (claimReserve). Building stores a draft snapshot on the gateway.
+        The best N unbanned wallets of the season (Genesis plan: top {fmtInt(CLAIM_TOP)}, no event list), each allowed one free Genesis (claimReserve) in the free mint, Fri {fmtUtcRange(MAINNET_FREE_MINT_AT, MAINNET_PUBLIC_AT)}. The list holds at most {fmtInt(CLAIM_TOP)} wallets. Building stores a draft snapshot on the gateway.
       </p>
       <div className="pba-grid">
         <Field label="Top N from the leaderboard" error={Number.isNaN(topN) ? "A whole number." : null}>
@@ -626,9 +641,34 @@ function ClaimBuilder({ api, genesis, seasonChain }: { api: Api; genesis: Collec
               { k: "Merkle root", v: <code className="mono small break">{snap.root}</code> },
               { k: "Snapshot", v: `#${snap.id} · ${snap.name}${snap.finalized ? " · final" : " · draft"}` },
               { k: "On-chain claimRoot", v: onchain === undefined ? "…" : onchain === ZERO_ROOT ? "not set" : <code className="mono small break">{onchain}</code> },
+              ...(genesis && windowed
+                ? [{ k: "On-chain window", v: genesis.claimStart ? fmtUtcRange(Number(genesis.claimStart), Number(genesis.claimEnd ?? 0n)) : "not set" }]
+                : genesis
+                  ? [{ k: "On-chain window", v: "none (older contract: claims follow the public mint)" }]
+                  : []),
               ...(genesis ? [{ k: "Genesis", v: <span className="mono small">{short(genesis.address)}</span> }] : []),
             ]}
           />
+          {tooMany && (
+            <Callout tone="danger" icon="alert">
+              {fmtInt(snap.count)} wallets: the free mint is for at most {fmtInt(CLAIM_TOP)} (the testnet winners). Build it again with a smaller top N and without extra lists.
+            </Callout>
+          )}
+          {windowed && genesis!.startTime !== end && (
+            <Callout tone="feet" icon="alert">
+              The public mint of this collection opens {fmtUtc(Number(genesis!.startTime))}, not at the end of the free mint ({fmtUtc(MAINNET_PUBLIC_AT)}). Check the times before sending.
+            </Callout>
+          )}
+          {windowed && !locked && genesis!.claimStart !== 0n && !sameWindow && (
+            <Callout tone="feet" icon="alert">
+              The window on chain ({fmtUtcRange(Number(genesis!.claimStart), Number(genesis!.claimEnd ?? 0n))}) differs from the plan: sending moves it to {fmtUtcRange(MAINNET_FREE_MINT_AT, MAINNET_PUBLIC_AT)}.
+            </Callout>
+          )}
+          {locked && (
+            <Callout tone="danger" icon="alert">
+              The free-mint window has started (or its start time has passed): the list can no longer change on chain.
+            </Callout>
+          )}
           {genesis && genesis.reserve > 0n && BigInt(snap.count) > genesis.reserve - genesis.reserveMinted && (
             <Callout tone="danger" icon="alert">
               {fmtInt(snap.count)} claims but only {fmtInt(genesis.reserve - genesis.reserveMinted)} reserve tokens are left: the last claimers would get SoldOut.
@@ -664,8 +704,8 @@ function ClaimBuilder({ api, genesis, seasonChain }: { api: Api; genesis: Collec
                 Finalize snapshot
               </Button>
             )}
-            <Button variant="gold" icon="send" disabled={!genesis || !isCosigner || sameRoot || !sound || !!busy} onClick={() => setConfirm(true)}>
-              {sameRoot ? "Root already on chain" : "Send setClaimRoot"}
+            <Button variant="gold" icon="send" disabled={!genesis || !isCosigner || sameRoot || !sound || tooMany || locked || !!busy} onClick={() => setConfirm(true)}>
+              {sameRoot ? "List already on chain" : windowed ? "Send setClaims" : "Send setClaimRoot"}
             </Button>
           </div>
           <p className="hint">
@@ -673,7 +713,7 @@ function ClaimBuilder({ api, genesis, seasonChain }: { api: Api; genesis: Collec
             {!isCosigner && (
               <>
                 {" "}
-                setClaimRoot is enabled only for the house account's cosigner{cosigner ? <> (<span className="mono">{short(cosigner)}</span>)</> : null}.
+                {windowed ? "setClaims" : "setClaimRoot"} is enabled only for the house account's cosigner{cosigner ? <> (<span className="mono">{short(cosigner)}</span>)</> : null}.
               </>
             )}
           </p>
@@ -682,18 +722,24 @@ function ClaimBuilder({ api, genesis, seasonChain }: { api: Api; genesis: Collec
       <Modal
         open={confirm && !!snap && !!genesis}
         onClose={() => setConfirm(false)}
-        title="Publish the claim root?"
-        description="This lets every wallet on the list claim one free reserve token from the public start. It replaces any earlier root; wallets that already claimed stay claimed."
+        title={windowed ? "Publish the free-mint list?" : "Publish the claim root?"}
+        description={
+          windowed
+            ? `Every wallet on the list can mint one free Genesis from ${fmtUtc(MAINNET_FREE_MINT_AT)} until ${fmtUtc(MAINNET_PUBLIC_AT)}. It replaces any earlier list until the window starts; from then on it is final. Whatever of the reserve is unminted at ${fmtUtc(MAINNET_PUBLIC_AT)} goes to the public mint automatically.`
+            : "This lets every wallet on the list claim one free reserve token from the public start. It replaces any earlier root; wallets that already claimed stay claimed."
+        }
         footer={
           <>
             <Button onClick={() => setConfirm(false)}>Cancel</Button>
             <Button
               variant="gold"
-              loading={busy === "Set claim root"}
+              loading={busy === "Set free-mint list"}
               disabled={!!busy}
               onClick={async () => {
-                if (!chain || !snap || !genesis || !sound) return;
-                const ok = await run("Set claim root", () => setClaimRoot(chain, genesis.address, snap.root as Hex));
+                if (!chain || !snap || !genesis || !sound || tooMany || locked) return;
+                const ok = await run("Set free-mint list", () =>
+                  windowed ? setClaims(chain, genesis.address, snap.root as Hex, start, end) : setClaimRootLegacy(chain, genesis.address, snap.root as Hex),
+                );
                 if (ok) setConfirm(false);
               }}
             >
@@ -705,9 +751,16 @@ function ClaimBuilder({ api, genesis, seasonChain }: { api: Api; genesis: Collec
         {snap && genesis && (
           <KeyValues
             rows={[
-              { k: "Collection", v: <span className="mono small">{genesis.address}</span> },
+              { k: "Collection", v: <span className="mono small break">{genesis.address}</span> },
               { k: "Root", v: <code className="mono small break">{snap.root}</code> },
-              { k: "Wallets", v: `${fmtInt(snap.count)} (${fmtInt(snap.params.fromBoard)} top + ${fmtInt(snap.params.winners)} event)` },
+              { k: "Wallets", v: `${fmtInt(snap.count)} of at most ${fmtInt(CLAIM_TOP)} (${fmtInt(snap.params.fromBoard)} top${snap.params.winners ? ` + ${fmtInt(snap.params.winners)} event` : ""})` },
+              ...(windowed
+                ? [
+                    { k: "Free mint opens", v: `${fmtUtc(MAINNET_FREE_MINT_AT)} (${MAINNET_FREE_MINT_AT})` },
+                    { k: "Free mint ends", v: `${fmtUtc(MAINNET_PUBLIC_AT)} (${MAINNET_PUBLIC_AT}) · public mint opens` },
+                    { k: "Call", v: <code className="mono small break">setClaims(root, {MAINNET_FREE_MINT_AT}, {MAINNET_PUBLIC_AT})</code> },
+                  ]
+                : []),
               { k: "Reserve left", v: fmtInt(genesis.reserve - genesis.reserveMinted) },
               { k: "From wallet", v: chain ? <span className="mono small">{short(chain.account)}</span> : "—" },
             ]}

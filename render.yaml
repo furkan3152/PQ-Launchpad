@@ -111,7 +111,7 @@ services:
       - key: NODE_VERSION
         value: "22"
       - key: COLLECTION
-        value: "0xCFfB2d008f76E758D48187ab71a15ad7DDaAe3a3"
+        value: "0xB37cECecCBAF76fD79ea6aEC5940D74720C0609f"
       - key: RPC_URL
         value: https://rpc.mainnet.chain.robinhood.com
       - key: EXPECT_CHAIN_ID

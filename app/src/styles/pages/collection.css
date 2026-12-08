@@ -190,7 +190,8 @@
 .cp-mint .progress-meta { font-size: var(--fs-13); }
 .cp-mint .progress-meta .tx { color: var(--text); font-weight: 600; }
 .cp-mint-act { display: flex; gap: 12px; }
-.cp-mint-act .grow { flex: 1; }
+.cp-mint-act .grow { flex: 1; min-width: 0; }
+@media (max-width: 439px) { .cp-mint-act .btn.grow { white-space: normal; text-align: center; line-height: 1.2; } }
 .cp-mint-act > .tip-wrap:has(> .grow) { flex: 1; display: flex; }
 .cp-mint-act > .tip-wrap > .btn { flex: 1; }
 .cp-mint-note { padding-top: 12px; border-top: 2px dashed var(--line-2); }

@@ -1,16 +1,17 @@
 /**
- * #/pebbles: Qwaddle's points. Season banner (testnet), my Pebbles, referral link, how to
- * earn (from GET /pebbles/config), the leaderboard and a fair-play note. Every block loads on
+ * #/pebbles: Qwaddle's points. Season banner (testnet), the leaderboard (right under it, with
+ * a sticky "Your rank" bar and the top-111 cut line), my Pebbles, referral link, how to earn
+ * (from GET /pebbles/config) and a fair-play note. Every block loads on
  * its own and shows a skeleton / retry when the Pebbles API cannot be reached.
  *
- * Wording: on the testnet the top 111 at the cutoff get a free Genesis claim on mainnet. On
+ * Wording: on the testnet the top 111 at the cutoff get a free Genesis mint on mainnet. On
  * mainnet Pebbles are only shown, with no promise of any kind.
  *
  * The copy follows the launch phase (lib/launch): season 1 running, closed (cutoff until the
  * mainnet launch: final standings) and live (mainnet launched; the testnet keeps counting
  * all-time Pebbles, with no new season announced).
  */
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { useApp } from "../state";
 import {
   CLAIM_TOP,
@@ -38,7 +39,8 @@ import { PebbleIcon } from "../components/Pebble";
 import { openTestEth } from "../components/Testnet";
 import { Badge, Button, Callout, Icon, Kicker, Qelvin, Skeleton, SkeletonRows, Table, Td, Th, Ticker, short, useLoad, useRefreshOnVisible, type IconName } from "../components/ui";
 
-const PAGE = 100;
+/** Rows per leaderboard page: the whole top 111 and the cut line fit on the first page. */
+const PAGE = 150;
 
 /** Which board the testnet page shows: season 1 (default) or all time (offered after the mainnet launch). */
 type View = "season" | "all";
@@ -66,6 +68,8 @@ export function Pebbles() {
 
       <SeasonBanner endTs={endTs} phase={phase} />
 
+      <Leaderboard phase={phase} view={view} setView={setPick} season={season} />
+
       <div className="pb-top">
         <MyPebbles rules={rules} phase={phase} season={season} />
         <ReferralCard rules={rules} season={season} />
@@ -84,12 +88,10 @@ export function Pebbles() {
         <EarnCards rules={rules} />
       </section>
 
-      <Leaderboard phase={phase} view={view} setView={setPick} season={season} />
-
       <div className="pb-fair">
         <Callout tone="feet" icon="shield">
           <b>Fair play.</b> Wash trading and sybil farms are excluded and can be banned.
-          {IS_TESTNET ? " The team reviews the final list before any free claim is given." : ""} Trades with yourself or between your own wallets earn nothing.
+          {IS_TESTNET ? " The team reviews the final list before any free mint is given." : ""} Trades with yourself or between your own wallets earn nothing.
         </Callout>
       </div>
     </div>
@@ -108,9 +110,9 @@ function SeasonBanner({ endTs, phase }: { endTs: number; phase: LaunchPhase }) {
           <h2 className="t-brand-md">Your Pebbles on mainnet</h2>
           <p className="muted small">Every vault, mint, listing, trade and launch on Qwaddle earns Pebbles. Your total and rank are below.</p>
           {IS_MAINNET && phase === "season" && (
-            <p className="small pb-season-note">Testnet season 1 ends Thu Dec 10, 20:00 UTC; the top {CLAIM_TOP} get a free Genesis claim here on Fri 13:30 UTC.</p>
+            <p className="small pb-season-note">Testnet season 1 ends Thu Dec 10, 20:00 UTC; the top {CLAIM_TOP} get a free Genesis mint here on Fri 13:30–14:30 UTC (public mint from 14:30 UTC).</p>
           )}
-          {IS_MAINNET && phase === "closed" && <p className="small pb-season-note">Winners: your free claim appears in the Genesis mint box from Fri 13:30 UTC.</p>}
+          {IS_MAINNET && phase === "closed" && <p className="small pb-season-note">Testnet winners: your free mint appears in the Genesis mint box Fri 13:30–14:30 UTC. Public mint from 14:30 UTC.</p>}
           {IS_MAINNET && (
             <a className="small pb-season-link" href={TESTNET_URL} target="_blank" rel="noreferrer noopener">
               Practice on the testnet <Icon name="ext" size="sm" />
@@ -135,12 +137,12 @@ function SeasonBanner({ endTs, phase }: { endTs: number; phase: LaunchPhase }) {
         <p className="muted small">
           {!over ? (
             <>
-              Cutoff {fmtUtc(endTs)}. Rank in the top {CLAIM_TOP} by then to claim one free Genesis on mainnet when the mint opens, Fri Dec 11, 13:30 UTC.
+              Cutoff {fmtUtc(endTs)}. Rank in the top {CLAIM_TOP} by then to mint one free Genesis on mainnet in the free mint, Fri Dec 11, 13:30–14:30 UTC.
               Testnet ETH is free: <button type="button" className="link-btn" onClick={openTestEth}>get test ETH</button>.
             </>
           ) : phase === "live" ? (
             <>
-              Season 1 is over; testnet Pebbles still count all-time, no new season announced. Winners claim their free Genesis in the Genesis mint box on{" "}
+              Season 1 is over; testnet Pebbles still count all-time, no new season announced. Winners mint their free Genesis in the Genesis mint box on{" "}
               <a href={MAINNET_URL} target="_blank" rel="noreferrer noopener">
                 qwaddle.app
               </a>
@@ -148,11 +150,11 @@ function SeasonBanner({ endTs, phase }: { endTs: number; phase: LaunchPhase }) {
             </>
           ) : (
             <>
-              The leaderboard below shows the final standings. The team reviews the final list; wallets on it can claim one free Genesis on{" "}
+              The leaderboard below shows the final standings. The team reviews the final list; wallets on it can mint one free Genesis on{" "}
               <a href={MAINNET_URL} target="_blank" rel="noreferrer noopener">
                 qwaddle.app
               </a>{" "}
-              from Fri Dec 11, 13:30 UTC.
+              Fri Dec 11, 13:30–14:30 UTC. The public mint opens at 14:30 UTC.
             </>
           )}
         </p>
@@ -241,16 +243,16 @@ function MyPebbles({ rules, phase, season }: { rules: PebblesRules; phase: Launc
         </div>
         {inZone && (
           <div className="pb-zone">
-            <Badge tone="gold">Genesis claim</Badge>
+            <Badge tone="gold">Free mint</Badge>
             <span className="small">
               {phase === "season"
                 ? `You are in the top ${CLAIM_TOP}. Hold your spot until the cutoff.`
-                : `You finished in the top ${CLAIM_TOP}. After the team's review, your free claim shows in the Genesis mint box on qwaddle.app from Fri 13:30 UTC.`}
+                : `You finished in the top ${CLAIM_TOP}. After the team's review, your free mint shows in the Genesis mint box on qwaddle.app, Fri 13:30–14:30 UTC.`}
             </span>
           </div>
         )}
         {seasonView && phase === "season" && !inZone && data.rank !== null && !data.banned && (
-          <p className="small faint">Rank {CLAIM_TOP} or better at the cutoff to get a free Genesis claim.</p>
+          <p className="small faint">Rank {CLAIM_TOP} or better at the cutoff to get a free Genesis mint on mainnet.</p>
         )}
         {kinds.length === 0 ? (
           <p className="small muted">
@@ -436,20 +438,115 @@ function EarnCards({ rules }: { rules: PebblesRules }) {
 
 // ------------------------------------------------------------------ leaderboard
 
+/** Rank moves seen between two refreshes of the same page: wallet -> "up" | "down". */
+type Moves = Map<string, "up" | "down">;
+
+/**
+ * Compares each refresh of a leaderboard page with the one before (same season and page) and
+ * returns the wallets whose rank changed, for a short highlight. Cleared after 2.5 s.
+ */
+function useRankMoves(rows: { wallet: string; rank: number }[] | undefined, key: string): Moves {
+  const prev = useRef<{ key: string; ranks: Map<string, number> } | null>(null);
+  const [moves, setMoves] = useState<Moves>(new Map());
+  useEffect(() => {
+    if (!rows) return;
+    const ranks = new Map(rows.map((r) => [r.wallet, r.rank]));
+    const before = prev.current;
+    prev.current = { key, ranks };
+    if (!before || before.key !== key) return;
+    const m: Moves = new Map();
+    for (const [w, r] of ranks) {
+      const old = before.ranks.get(w);
+      if (old !== undefined && old !== r) m.set(w, r < old ? "up" : "down");
+    }
+    if (m.size === 0) return;
+    setMoves(m);
+    const t = window.setTimeout(() => setMoves(new Map()), 2500);
+    return () => window.clearTimeout(t);
+  }, [rows, key]);
+  return moves;
+}
+
+/**
+ * The connected wallet's standing, kept in view while the board scrolls:
+ * "#37 · 1,240 Pebbles · in the top 111 ✓" or "#140 · 312 Pebbles · 58 to reach #111".
+ */
+function MyRankBar({ mine, seasonView, phase, cutPebbles, onJump }: { mine: WalletPebbles; seasonView: boolean; phase: LaunchPhase; cutPebbles: number | null; onJump: (() => void) | null }) {
+  const rank = mine.rank;
+  const inTop = seasonView && rank !== null && rank <= CLAIM_TOP && !mine.banned;
+  let note: ReactNode = null;
+  if (mine.banned) note = <span className="pb-myrank-note err">excluded from the leaderboard</span>;
+  else if (rank === null) note = <span className="pb-myrank-note">not ranked yet: open a vault and mint to get on the board</span>;
+  else if (inTop)
+    note = (
+      <span className="pb-myrank-note ok">
+        {phase === "season" ? `in the top ${CLAIM_TOP}` : `finished in the top ${CLAIM_TOP}`} <span aria-hidden>✓</span>
+      </span>
+    );
+  else if (seasonView && phase === "season" && cutPebbles !== null)
+    note = (
+      <span className="pb-myrank-note">
+        <b className="num">{fmtPebbles(Math.max(1, cutPebbles - mine.pebbles + 1))}</b> to reach #{CLAIM_TOP}
+      </span>
+    );
+  else if (seasonView) note = <span className="pb-myrank-note">outside the top {CLAIM_TOP}</span>;
+  return (
+    <div className={`pb-myrank px-frame ${inTop ? "is-in" : ""}`} role="status" aria-label="Your rank">
+      <span className="pb-myrank-k">Your rank</span>
+      <span className="pb-myrank-v">
+        <b className="num">{rank !== null ? `#${fmtPebbles(rank)}` : "—"}</b>
+        <span className="faint" aria-hidden>
+          ·
+        </span>
+        <span className="row tight">
+          <b className="num">{fmtPebbles(mine.pebbles)}</b> Pebbles
+        </span>
+        {note && (
+          <>
+            <span className="faint" aria-hidden>
+              ·
+            </span>
+            {note}
+          </>
+        )}
+      </span>
+      {onJump && (
+        <Button size="sm" variant="ghost" icon="user" onClick={onJump}>
+          Show me
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function Leaderboard({ phase, view, setView, season }: { phase: LaunchPhase; view: View; setView: (v: View) => void; season: string }) {
   const { chain } = useApp();
   const me = chain?.account.toLowerCase() ?? null;
   const [offset, setOffset] = useState(0);
   useEffect(() => setOffset(0), [season]);
+  // Re-read every 60 s while the tab is visible (and on return after 30 s away).
   const tick = useRefreshOnVisible(30_000, 60_000);
   const { data, error, retry } = useLoad(() => getLeaderboard(offset, PAGE, season), [offset, season, tick]);
   const { data: mine } = useMyWallet(season);
   const seasonView = IS_TESTNET && season !== "";
   const myRank = mine?.rank ?? null;
+  // Pebbles of rank #111, for "n to reach #111": from this page when it holds that row.
+  const cutRow = data?.rows.find((r) => r.rank === CLAIM_TOP);
+  const needCut = seasonView && phase === "season" && !!mine && myRank !== null && myRank > CLAIM_TOP && !cutRow;
+  const { data: cutPage } = useLoad(() => (needCut ? getLeaderboard(CLAIM_TOP - 1, 1, season) : null), [needCut, season, tick]);
+  const cutPebbles = cutRow?.pebbles ?? cutPage?.rows[0]?.pebbles ?? null;
+  const moves = useRankMoves(data?.rows, `${season}:${offset}`);
   const total = data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / PAGE));
   const page = Math.floor(offset / PAGE) + 1;
   const myPage = myRank ? Math.floor((myRank - 1) / PAGE) * PAGE : null;
+  const [jumpTo, setJumpTo] = useState(false);
+  useEffect(() => {
+    if (!jumpTo || !data || myPage !== offset) return;
+    setJumpTo(false);
+    document.querySelector(".pb-board tr.pb-me")?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [jumpTo, data, myPage, offset]);
+  const jump = myPage !== null ? () => (setOffset(myPage), setJumpTo(true)) : null;
   return (
     <section className="section pb-board" aria-labelledby="pb-board-h">
       <div className="section-head">
@@ -470,20 +567,18 @@ function Leaderboard({ phase, view, setView, season }: { phase: LaunchPhase; vie
               </button>
             </div>
           )}
-          {myPage !== null && myPage !== offset && (
-            <Button size="sm" variant="ghost" icon="user" onClick={() => setOffset(myPage)}>
-              Jump to my rank
-            </Button>
-          )}
         </div>
       </div>
       {seasonView && (
         <p className="small muted pb-board-note">
-          <Badge tone="gold">Genesis claim</Badge>{" "}
-          {phase === "season" ? `Top ${CLAIM_TOP} at the cutoff get a free Genesis mint on mainnet.` : `Final standings at the cutoff. The top ${CLAIM_TOP}, after the team's review, claim a free Genesis on mainnet.`}
+          <Badge tone="gold">Free mint</Badge>{" "}
+          {phase === "season"
+            ? `Top ${CLAIM_TOP} at the cutoff get a free Genesis mint on mainnet (Fri Dec 11, 13:30–14:30 UTC).`
+            : `Final standings at the cutoff. The top ${CLAIM_TOP}, after the team's review, get a free Genesis mint on mainnet (Fri Dec 11, 13:30–14:30 UTC).`}
         </p>
       )}
       {IS_TESTNET && !seasonView && <p className="small muted pb-board-note">All-time testnet Pebbles, including activity after the season 1 cutoff. No new season has been announced.</p>}
+      {mine && <MyRankBar mine={mine} seasonView={seasonView} phase={phase} cutPebbles={cutPebbles} onJump={jump} />}
       <div className="panel pb-board-panel">
         {!data ? (
           error ? (
@@ -512,36 +607,54 @@ function Leaderboard({ phase, view, setView, season }: { phase: LaunchPhase; vie
                 {data.rows.map((r) => {
                   const isMe = r.wallet === me;
                   const zone = seasonView && r.rank <= CLAIM_TOP;
+                  const move = moves.get(r.wallet);
+                  const cutAfter = seasonView && r.rank === CLAIM_TOP;
                   return (
-                    <tr key={r.wallet} className={`${isMe ? "pb-me" : ""} ${zone ? "pb-zone-row" : ""} ${r.rank === CLAIM_TOP ? "pb-cut" : ""}`} aria-current={isMe ? "true" : undefined}>
-                      <Td>
-                        <span className={`pb-rank ${r.rank <= 3 ? `top top${r.rank}` : ""}`}>#{fmtPebbles(r.rank)}</span>
-                      </Td>
-                      <Td>
-                        <span className="row tight wrap-row">
-                          <span className="mono" title={r.wallet}>
-                            {short(r.wallet)}
+                    <Fragment key={r.wallet}>
+                      <tr className={`${isMe ? "pb-me" : ""} ${zone ? "pb-zone-row" : ""} ${move ? `pb-move pb-move-${move}` : ""}`} aria-current={isMe ? "true" : undefined}>
+                        <Td>
+                          <span className={`pb-rank ${r.rank <= 3 ? `top top${r.rank}` : ""}`}>#{fmtPebbles(r.rank)}</span>
+                          {move && (
+                            <span className={`pb-arrow ${move}`} aria-label={move === "up" ? "moved up" : "moved down"}>
+                              {move === "up" ? "▲" : "▼"}
+                            </span>
+                          )}
+                        </Td>
+                        <Td>
+                          <span className="row tight wrap-row">
+                            <span className="mono" title={r.wallet}>
+                              {short(r.wallet)}
+                            </span>
+                            {isMe && <Badge tone="ice">You</Badge>}
+                            {zone && (
+                              <span className="hide-m">
+                                <Badge tone="gold">Free mint</Badge>
+                              </span>
+                            )}
+                            {zone && (
+                              <span className="show-m pb-zone-dot" title="Free mint" aria-label="Free mint">
+                                ★
+                              </span>
+                            )}
                           </span>
-                          {isMe && <Badge tone="ice">You</Badge>}
-                          {zone && (
-                            <span className="hide-m">
-                              <Badge tone="gold">Genesis claim</Badge>
+                        </Td>
+                        <Td num>
+                          <span className="row tight pb-pts">
+                            <b className="num">{fmtPebbles(r.pebbles)}</b>
+                            <PebbleIcon size={14} />
+                          </span>
+                        </Td>
+                      </tr>
+                      {cutAfter && (
+                        <tr className="pb-cutline" aria-label={`Top ${CLAIM_TOP} line: ranks 1 to ${CLAIM_TOP} get the free mint`}>
+                          <td colSpan={3}>
+                            <span className="pb-cutline-l">
+                              <span className="pb-cutline-t">Top {CLAIM_TOP} · free mint</span>
                             </span>
-                          )}
-                          {zone && (
-                            <span className="show-m pb-zone-dot" title="Genesis claim zone" aria-label="Genesis claim zone">
-                              ★
-                            </span>
-                          )}
-                        </span>
-                      </Td>
-                      <Td num>
-                        <span className="row tight pb-pts">
-                          <b className="num">{fmtPebbles(r.pebbles)}</b>
-                          <PebbleIcon size={14} />
-                        </span>
-                      </Td>
-                    </tr>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
                   );
                 })}
               </tbody>

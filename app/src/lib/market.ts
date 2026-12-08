@@ -9,6 +9,7 @@ import { logsUpToHead, type Reader } from "./chain";
 import { assertCollection, isOfficial, markCollections } from "./gate";
 import { ownerCacheFresh, scanStart } from "./resilience";
 import { scanLogs, type Counter, type EventStore } from "./logscan";
+import { nowSec } from "./stages";
 
 /** Runs `fn` over `items` with at most `n` calls in flight. */
 export async function pool<T, R>(items: readonly T[], n: number, fn: (t: T, i: number) => Promise<R>): Promise<R[]> {
@@ -77,18 +78,43 @@ export interface Collection {
    * deployment predates claims.
    */
   claimRoot: Hex;
+  /**
+   * Free-mint (claim) window [claimStart, claimEnd), unix seconds; 0n when none is set. null on
+   * collections whose contract has no window (testnet v6 and older, partner drops): claims there
+   * follow the public sale window, and the reserve is never released to the public.
+   */
+  claimStart: bigint | null;
+  claimEnd: bigint | null;
 }
 
-/** Supply the public mint sells: maxSupply minus the free team reserve. */
-export const publicSupply = (c: Collection) => (c.maxSupply > c.reserve ? c.maxSupply - c.reserve : 0n);
+/** The collection has a free-mint window on chain (claimEnd set; the contract supports it). */
+export const hasWindow = (c: Pick<Collection, "claimEnd" | "reserve">) => c.reserve > 0n && c.claimEnd !== null && c.claimEnd > 0n;
 
-/** Tokens the public mint has sold (team reserve mints left out). */
+/**
+ * True once the free-mint window has ended: the contract then releases every unminted reserve
+ * token to the public mint (publicCap() = maxSupply) and reserveMint / claims stop for good.
+ */
+export const released = (c: Pick<Collection, "claimEnd">, now: number = nowSec()) => c.claimEnd !== null && c.claimEnd > 0n && BigInt(now) >= c.claimEnd;
+
+/**
+ * Supply the public mint sells: maxSupply minus the reserve, and once the free-mint window
+ * has ended, maxSupply minus the reserve actually minted (the rest was released to the public).
+ */
+export const publicSupply = (c: Collection, now: number = nowSec()) => {
+  const held = released(c, now) ? c.reserveMinted : c.reserve;
+  return c.maxSupply > held ? c.maxSupply - held : 0n;
+};
+
+/** Tokens the public mint has sold (team reserve mints and free mints left out). */
 export const publicMinted = (c: Collection) => (c.totalMinted > c.reserveMinted ? c.totalMinted - c.reserveMinted : 0n);
 
-/** Tokens the public can still mint: the unminted reserve is never sold. */
-export const publicLeft = (c: Collection) => {
-  const left = c.maxSupply - c.totalMinted - (c.reserve - c.reserveMinted);
-  return left > 0n ? left : 0n;
+/**
+ * Tokens the public can still mint, as the contract's publicCap() counts them: the unminted
+ * reserve is held back until the free-mint window ends, then it is for sale too.
+ */
+export const publicLeft = (c: Collection, now: number = nowSec()) => {
+  const cap = released(c, now) ? c.maxSupply : c.maxSupply - (c.reserve - c.reserveMinted);
+  return cap > c.totalMinted ? cap - c.totalMinted : 0n;
 };
 
 const fmtN = (n: bigint) => Number(n).toLocaleString("en-US");
@@ -98,8 +124,15 @@ const fmtN = (n: bigint) => Number(n).toLocaleString("en-US");
  * (null without one), so a public count like "0 / 3,183" is not read as the whole supply.
  * With `reserveMinted`, the reserve part also says how much of it is minted.
  */
-export function supplyText(c: Collection, opts: { reserveMinted?: boolean } = {}): string | null {
+export function supplyText(c: Collection, opts: { reserveMinted?: boolean; now?: number } = {}): string | null {
   if (c.reserve === 0n) return null;
+  const now = opts.now ?? nowSec();
+  if (hasWindow(c)) {
+    // Team + free mint share the reserve; whatever of it is unminted when the free mint ends
+    // joins the public supply on chain.
+    if (released(c, now)) return `${fmtN(c.maxSupply)} total · ${fmtN(c.reserveMinted)} team + free mint · ${fmtN(publicSupply(c, now))} public`;
+    return `${fmtN(c.maxSupply)} total · ${fmtN(c.reserve)} team + free mint${opts.reserveMinted ? ` (${fmtN(c.reserveMinted)} minted)` : ""} · ${fmtN(publicSupply(c, now))} public + unminted free-mint spots`;
+  }
   const res = opts.reserveMinted ? ` (${fmtN(c.reserveMinted)} minted)` : "";
   return `${fmtN(c.maxSupply)} total · ${fmtN(c.reserve)} team reserve${res} · ${fmtN(publicSupply(c))} public`;
 }
@@ -121,7 +154,9 @@ type ColFn =
   | "sealed_"
   | "reserve"
   | "reserveMinted"
-  | "claimRoot";
+  | "claimRoot"
+  | "claimStart"
+  | "claimEnd";
 
 /**
  * Reads a collection. Checks that the factory created it (cached), so a crafted link to
@@ -155,11 +190,14 @@ export async function readCollection(r: Reader, address: Address): Promise<Colle
       read<bigint>("reserve").catch(() => 0n),
       read<bigint>("reserveMinted").catch(() => 0n),
       read<Hex>("claimRoot").catch(() => ZERO32),
+      // Missing on contracts without a free-mint window (testnet v6, partner drops): null.
+      read<bigint>("claimStart").then(BigInt, () => null),
+      read<bigint>("claimEnd").then(BigInt, () => null),
     ]);
   // A failed read of a non-collection must not hide the "not a collection" verdict.
   reads.catch(() => {});
   await check;
-  const [name, symbol, description, price, maxSupply, totalMinted, maxPerWallet, royaltyBps, creatorAccountId, creator, startTime, endTime, onchainTraits, sealed, official, payout, reserve, reserveMinted, claimRoot] =
+  const [name, symbol, description, price, maxSupply, totalMinted, maxPerWallet, royaltyBps, creatorAccountId, creator, startTime, endTime, onchainTraits, sealed, official, payout, reserve, reserveMinted, claimRoot, claimStart, claimEnd] =
     await reads;
   return {
     address,
@@ -182,6 +220,8 @@ export async function readCollection(r: Reader, address: Address): Promise<Colle
     reserve,
     reserveMinted,
     claimRoot,
+    claimStart,
+    claimEnd: claimStart === null ? null : claimEnd,
   };
 }
 
@@ -203,9 +243,9 @@ export async function listCollections(r: Reader): Promise<Collection[]> {
   return pool(addrs, READS_AT_ONCE, (a) => readCollection(r, a));
 }
 
-export function mintState(c: Collection, now = BigInt(Math.floor(Date.now() / 1000))) {
+export function mintState(c: Collection, now = BigInt(nowSec())) {
   if (!c.sealed) return "setup" as const;
-  if (publicLeft(c) === 0n) return "soldout" as const;
+  if (publicLeft(c, Number(now)) === 0n) return "soldout" as const;
   if (now < c.startTime) return "soon" as const;
   if (c.endTime !== 0n && now > c.endTime) return "ended" as const;
   return "live" as const;

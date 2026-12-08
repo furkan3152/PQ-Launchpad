@@ -834,6 +834,9 @@ button.chip:hover { --fr: var(--frame-2); }
   position: relative;
   z-index: var(--z-sheet);
   width: 100%;
+  /* a grid item: never wider than the screen, whatever its content's min width */
+  min-width: 0;
+  max-width: 100vw;
   max-height: 88vh;
   display: flex;
   flex-direction: column;

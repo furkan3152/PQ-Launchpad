@@ -2,6 +2,7 @@
 pragma solidity 0.8.28;
 
 import {QwaddleCollection} from "./QwaddleCollection.sol";
+import {QwaddleCollectionDeployer} from "./QwaddleCollectionDeployer.sol";
 import {IQwaddleVault} from "./interfaces/IQwaddleVault.sol";
 import {QwaddleRenderer} from "./QwaddleRenderer.sol";
 
@@ -41,6 +42,11 @@ import {QwaddleRenderer} from "./QwaddleRenderer.sol";
  *
  * Deployed before the vault with the vault's precomputed address; the vault constructor
  * checks that the address matches.
+ *
+ * Size: the collection's creation code lives in QwaddleCollectionDeployer, which this
+ * contract creates in its constructor (one transaction, so the deployer's nonce and the
+ * predicted vault address are unchanged). Only this factory can call it, and the factory
+ * still runs every check and alone records isCollection / isOfficial.
  */
 contract QwaddleFactory {
     uint256 internal constant HOUSE_ACCOUNT = 1;
@@ -48,6 +54,7 @@ contract QwaddleFactory {
 
     address public immutable vault;
     QwaddleRenderer public immutable renderer;
+    QwaddleCollectionDeployer public immutable collectionDeployer;
     address[] private _collections;
     mapping(address => bool) public isCollection;
     mapping(address => bool) public isOfficial;
@@ -87,6 +94,7 @@ contract QwaddleFactory {
         if (protocolPayout_ == address(0) || protocolPayout_ == vault_) revert BadConfig();
         vault = vault_;
         renderer = renderer_;
+        collectionDeployer = new QwaddleCollectionDeployer();
         admin = msg.sender;
         protocolPayout = protocolPayout_;
         emit AdminTransferred(address(0), msg.sender);
@@ -174,15 +182,15 @@ contract QwaddleFactory {
         if (c.endTime != 0 && c.endTime <= c.startTime) revert BadConfig();
 
         // Text fields are validated by the collection constructor.
-        QwaddleCollection col = new QwaddleCollection(v, renderer, msg.sender, c);
-        isCollection[address(col)] = true;
-        if (msg.sender == admin && c.creatorAccountId == HOUSE_ACCOUNT) isOfficial[address(col)] = true;
-        _collections.push(address(col));
-        emit CollectionCreated(address(col), c.creatorAccountId, c.name, c.symbol);
-        return address(col);
+        address col = collectionDeployer.deploy(v, renderer, msg.sender, c);
+        isCollection[col] = true;
+        if (msg.sender == admin && c.creatorAccountId == HOUSE_ACCOUNT) isOfficial[col] = true;
+        _collections.push(col);
+        emit CollectionCreated(col, c.creatorAccountId, c.name, c.symbol);
+        return col;
     }
 
-    /// One copy of the two deletes (bytecode size: this contract embeds QwaddleCollection).
+    /// One copy of the two deletes.
     function _clearPendingPayout() private {
         delete pendingProtocolPayout;
         delete protocolPayoutReadyAt;

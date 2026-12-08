@@ -120,10 +120,27 @@ export function badProofs(root: Hex, claims: Iterable<[string, readonly Hex[]]>)
 
 /** Friendly text for the claim errors (also added to chain.ts error texts). */
 export const CLAIM_ERRORS: Record<string, string> = {
-  ClaimClosed: "Free claims are not open on this collection.",
-  AlreadyClaimed: "This wallet already claimed its free Genesis.",
-  BadProof: "This wallet is not on the free claim list (the proof was refused).",
-  SoldOut: "All free claims are taken.",
-  MintClosed: "Free claims are not open yet. They open with the public mint.",
-  NotSealed: "The collection is not sealed yet, so claims have not opened.",
+  ClaimClosed: "The free mint is not open right now. You can still mint in the public phase.",
+  AlreadyClaimed: "This wallet already minted its free Genesis.",
+  BadProof: "This wallet is not on the free mint list (the proof was refused).",
+  SoldOut: "All free-mint spots are taken.",
+  MintClosed: "The free mint is not open yet.",
+  NotSealed: "The collection is not sealed yet, so the free mint has not opened.",
+  ReserveReleased: "The free mint has ended. You can still mint in the public phase.",
 };
+
+/**
+ * How many wallets of the claim list have minted their free token: claimed(wallet) for every
+ * wallet in the claims file, read together (one multicall). Exact, needs no event scan, and
+ * works on any RPC. null when there is no claims file matching the on-chain root.
+ */
+export async function claimProgress(r: Reader, collection: Address, claimRoot: Hex): Promise<{ list: number; minted: number } | null> {
+  if (!claimRoot || claimRoot.toLowerCase() === ZERO_ROOT) return null;
+  const file = await loadClaimsFile(r.chainId, collection).catch(() => null);
+  if (!file || file.root !== claimRoot.toLowerCase()) return null;
+  const wallets = [...file.claims.keys()] as Address[];
+  const flags = await Promise.all(
+    wallets.map((w) => r.publicClient.readContract({ address: collection, abi: collectionAbi, functionName: "claimed", args: [w] }) as Promise<boolean>),
+  );
+  return { list: wallets.length, minted: flags.filter(Boolean).length };
+}

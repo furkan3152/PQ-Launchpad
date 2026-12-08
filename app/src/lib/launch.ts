@@ -5,8 +5,11 @@
  * ribbon, intro, cards and Pebbles notes change without a reload.
  *
  *   "season": before the testnet Pebbles season 1 cutoff (Thu Dec 10, 20:00 UTC)
- *   "closed": cutoff until the mainnet Genesis public mint + winner claims (Fri Dec 11, 13:30 UTC)
- *   "live":   after the mainnet launch; the testnet keeps running for practice
+ *   "closed": cutoff until the mainnet Genesis free mint for testnet winners (Fri Dec 11, 13:30 UTC)
+ *   "live":   from the free mint start on (public mint at 14:30 UTC); the testnet keeps running for practice
+ *
+ * Mainnet Genesis schedule (Fri Dec 11 2026, all UTC): Team 13:00, Free mint · Testnet winners
+ * 13:30–14:30, Public from 14:30.
  */
 import { useSyncExternalStore } from "react";
 import { msUntil, nowSec, onClockChange } from "./stages";
@@ -15,8 +18,12 @@ import { msUntil, nowSec, onClockChange } from "./stages";
 export const SEASON1_CUTOFF = 1796932800;
 /** Mainnet Genesis team stage: 2026-12-11 13:00 UTC (published schedule). */
 export const MAINNET_TEAM_AT = 1796994000;
-/** Mainnet Genesis public mint and winner claims: 2026-12-11 13:30 UTC (the collection's startTime). */
-export const MAINNET_LAUNCH = 1796995800;
+/** Mainnet Genesis free mint for the testnet winners: 2026-12-11 13:30 UTC (claimStart on chain). */
+export const MAINNET_FREE_MINT_AT = 1796995800;
+/** End of the free mint and start of the public mint: 2026-12-11 14:30 UTC (claimEnd = startTime on chain). */
+export const MAINNET_PUBLIC_AT = 1796999400;
+/** Start of the "live" launch phase: the free mint start. */
+export const MAINNET_LAUNCH = MAINNET_FREE_MINT_AT;
 
 export const MAINNET_URL = "https://qwaddle.app";
 export const TESTNET_URL = "https://qwaddle-testnet.onrender.com";
