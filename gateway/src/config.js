@@ -33,6 +33,7 @@ export function loadConfig(env = process.env) {
     host: env.HOST || "0.0.0.0",
     allowedOrigins: list(env.ALLOWED_ORIGINS, DEFAULT_ORIGINS),
     upstreams,
+    upstreamOrigin: env.UPSTREAM_ORIGIN === "" ? "" : env.UPSTREAM_ORIGIN || "https://qwaddle.app",
     upstreamTimeoutMs: num(env.UPSTREAM_TIMEOUT_MS, 8000),
     upstreamConcurrency: Math.max(1, num(env.UPSTREAM_CONCURRENCY, 64)),
     upstreamQueueMax: num(env.UPSTREAM_QUEUE_MAX, 5000),

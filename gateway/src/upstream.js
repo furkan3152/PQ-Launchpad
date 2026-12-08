@@ -89,6 +89,8 @@ export class UpstreamPool {
       // fetch() refuses URLs with user:pass@; move them into an Authorization header.
       const u = new URL(raw);
       const headers = { "content-type": "application/json", accept: "application/json" };
+      // Providers with a domain allowlist (e.g. Alchemy) check Origin; send the site's origin.
+      if (cfg.upstreamOrigin) headers.origin = cfg.upstreamOrigin;
       if (u.username || u.password) {
         headers.authorization = "Basic " + Buffer.from(`${decodeURIComponent(u.username)}:${decodeURIComponent(u.password)}`).toString("base64");
         u.username = "";

@@ -95,3 +95,5 @@ may hold a key. If it is left empty, the gateway uses the public Robinhood Chain
 NODE_PATH=$(npm root -g) node loadtest/capture.mjs https://qwaddle.app 50 > loadtest/captured.json  # needs Playwright
 node loadtest/run.mjs http://127.0.0.1:8080 500 20 120 5   # users, poll s, duration s, ramp s
 ```
+
+`UPSTREAM_ORIGIN` (default `https://qwaddle.app`, empty to disable): sent as the `Origin` header on upstream requests, so a provider key restricted to the site's domain (Alchemy domain allowlist) accepts the gateway's server-side calls.
