@@ -1,82 +1,108 @@
-# Qwaddle: a post-quantum home for your NFTs on Robinhood Chain 🐧
+<!--
+Headline options:
+1. Qwaddle: a post-quantum NFT launchpad on Robinhood Chain
+2. Post-quantum vaults on Robinhood Chain: how Qwaddle signs with hash-based keys
+3. Genesis mints Friday: inside Qwaddle, the post-quantum NFT launchpad on Robinhood Chain
+-->
 
-Qwaddle is an NFT marketplace and launchpad on Robinhood Chain where everything you hold inside the vault needs a post-quantum signature to move. Genesis, our first collection, mints on mainnet on **Fri Dec 11**. Here is what we built, how it works, and what it does and does not protect.
+# Qwaddle: a post-quantum NFT launchpad on Robinhood Chain 🐧
 
-## Why we built Qwaddle
+Last week the NSA told the owners of US national security systems to [immediately accelerate their move to post-quantum cryptography](https://www.csoonline.com/article/4256210/nsa-urges-immediate-post-quantum-shift-after-ai-labs-report-cryptography-breakthroughs.html). The same day, nine Bitcoin developers, including Pieter Wuille and Matt Corallo, [called post-quantum signatures their top priority](https://forklog.com/en/bitcoin-developers-to-draft-post-quantum-security-proposals-by-january-2027/), with draft proposals targeted for the end of January 2027.
 
-Every normal crypto wallet signs with ECDSA. A large enough quantum computer running Shor's algorithm could, in theory, work out an ECDSA private key from its public key, and every wallet that has ever sent a transaction has published its public key. Nobody knows when such a machine will exist. We did not want to wait to find out.
+To be clear: ECDSA is not broken today. A joint US statement the same day said the recent advances are not an immediate and widespread threat, and the details behind the advisory are not public. But the direction is obvious, and I've spent the last months building for it.
 
-Hash-based signatures such as LMS (RFC 8554) rest only on the security of a hash function (SHA-256). The best known quantum attack on hashes gives only a limited speed-up, which a 256-bit hash is sized to absorb. No system can promise protection against every future attack, but LMS removes the specific weakness Shor's algorithm targets.
+Qwaddle is an NFT launchpad and marketplace on Robinhood Chain where anything inside your vault needs a quantum-resistant, hash-based signature to move. Genesis, our first collection, mints on mainnet this **Friday, Dec 11**. Here is how it works, what it protects, and what it doesn't.
 
-## How it works: two keys, one vault
+## The problem with ECDSA
 
-Qwaddle does not replace your wallet. It adds a second key next to it.
+Every EVM wallet, including every wallet on Robinhood Chain, signs with ECDSA on the secp256k1 curve. Your public key becomes visible on-chain the moment you send your first transaction. Today that's fine: no classical computer can work backwards from a public key to a private key.
 
-- **Your wallet** sends every transaction and pays gas, so everything stays compatible with normal EVM tools.
-- **Your PQ key** is an LMS key made in your browser. It never leaves your browser, and it is stored encrypted with your password. One key gives you 1,024 one-time signatures, and you can rotate to a fresh set at any time.
+Shor's algorithm changes that on a large enough quantum computer. A [March 2026 Google Quantum AI paper](https://research.google/blog/safeguarding-cryptocurrency-by-disclosing-quantum-vulnerabilities-responsibly/) (co-authored with Justin Drake of the Ethereum Foundation and Dan Boneh of Stanford) estimates that breaking 256-bit elliptic curves like secp256k1 takes roughly 1,200 to 1,450 logical qubits. Published demonstrations are still in the tens: IBM and UChicago reported a 70-logical-qubit run in July.
+
+So Q-day isn't here, and nobody knows its date. The issue is that exposed keys stay exposed. A public key you publish in 2026 will still be on-chain whenever that machine shows up.
+
+## What hash-based signatures change
+
+Qwaddle uses LMS (RFC 8554, standardised by NIST in SP 800-208), a hash-based signature scheme built on SHA-256. Its security rests only on the hash function. Shor's algorithm doesn't apply to hashes. The best known quantum attack on them, Grover's algorithm, gives a square-root speed-up, and a 256-bit hash is sized to absorb that.
+
+The trade-off is that each LMS key can only sign a fixed number of times. Our parameters (H10/W4) give **1,024 one-time signatures** per key, and you can rotate to a fresh key whenever you want.
+
+Last week, after new research from Anthropic on lattice-based schemes, [NIST said](https://www.nist.gov/node/1924576) it remains confident in its post-quantum standards. Hash-based signatures are still the most conservative option in that family: they ask you to trust the least new math.
+
+## How the vault works: two keys
+
+Qwaddle doesn't replace your wallet. It adds a second key next to it.
+
+- **Your wallet (ECDSA)** sends transactions and pays gas, so normal EVM tools keep working.
+- **Your PQ key (LMS)** is generated in your browser and never sent to a server. It's stored encrypted with your password (AES-256-GCM, PBKDF2 with 600,000 iterations).
 - **Your vault account** (PQ #1, PQ #2, ...) holds your NFTs, your ETH balance and your listings.
 
-Putting things in (minting, buying, depositing) needs only your wallet. Taking anything out (listing, sending, withdrawing, burning) needs **both** your wallet and a fresh LMS signature. A stolen or broken wallet key alone cannot move what is in your vault, and neither can a stolen key file alone.
+Putting things in (minting, buying, depositing) needs only your wallet. Anything that leaves the vault (listing, sending, withdrawing, burning) needs **both** your wallet and a fresh LMS signature. A stolen or quantum-broken wallet key alone can't move what's inside. Neither can a stolen key file alone.
 
-Lost your wallet or your key? A recovery code moves the account to a new wallet and key after a **3-day** waiting period, so you can stop a recovery you did not start.
+Lost your wallet or your key? Your recovery code is a second LMS key. It moves the account to a new wallet and key after a **3-day delay**, and you can cancel any recovery you didn't start.
 
-## Qwaddle Genesis: our first drop
+## Genesis mint: Friday, Dec 11
 
-Genesis is a collection of **3,333** pixel penguins, drawn on a 32x32 grid and stored fully on-chain. Traits are drawn from a future block, so nobody (us included) can pick or preview them.
+Genesis is **3,333 pixel penguins**, with art and metadata stored fully on-chain and 10 trait categories. Traits come from the next block hash, so we can't hand-pick them (that part does rely on trusting the chain's sequencer). Price is **0.0014 ETH**, max **3 per wallet**, with a 5% royalty on Qwaddle resales.
 
-**Supply.** 333 of the 3,333 are a reserve: 222 for the team (111 team + 111 event budget, handed out over time through several community events, not in one go) and 111 for the free mint of our testnet winners. The other 3,000 are for the public mint, plus every free-mint spot that is not minted in time (more on that below).
+The schedule, all times UTC:
 
-**Schedule (Fri Dec 11, all times UTC):**
-
-| Phase | When | Supply | Price |
-|---|---|---|---|
-| Team | 13:00 | 222 (111 team + 111 event budget), minted into the house account PQ #1 | free |
-| Free mint · Testnet winners | 13:30–14:30 | 111, one per winner | free, gas only |
-| Public | from 14:30 | 3,000 + unminted free-mint spots | 0.0014 ETH, max 3 per wallet |
-
-**Unminted spots go to the public, automatically.** The free-mint window is written into the contract. When it ends at 14:30 UTC, the contract releases every reserve item not minted by then to the public mint, with no extra transaction: those items are sold like any other public item, at the same price and with the same limit of 3 per wallet. If only 50 winners mint, the public mint can sell 3,061. The total never goes above 3,333, and the mint page shows the exact public number once the free mint is over.
-
-**What our keys can still change.** The free-mint list is set by our house account's cosigner wallet, which is a normal (ECDSA) key. Until the free mint starts at 13:30 UTC that key can still set, replace or cancel the list and the window (with no window, nothing would be released to the public). From 13:30 the list and the window are final, and nobody can change them. The contract caps team mints plus free mints at 333 but does not enforce the 222 / 111 split; we mint exactly 222 at 13:00 and keep that key offline. Every change is public on-chain.
+- **13:00 · Team:** 222 minted to the treasury account. 111 for the team and 111 as an event budget, handed out over time through several community events.
+- **13:30–14:30 · Free mint · Testnet winners:** the top 111 wallets of testnet Pebbles season 1 each mint 1 Genesis for free (gas only).
+- **From 14:30 · Public:** 3,000, plus every free-mint spot not minted in the window. The contract releases those automatically when the window closes. Total supply never goes above 3,333.
 
 ## Utility: burn to launch
 
-Genesis is the key to the launchpad. To launch a collection on Qwaddle, a creator burns **10 Genesis** from their vault (one launch credit each, signed with their PQ key). Burned items are gone for good and their ids are never minted again.
+Genesis is the key to the launchpad. Burn 1 Genesis from your vault and you get 1 launch credit. **10 credits launch your own collection**, and there's a pixel editor built in, so you can draw the layers right in the app. Creator payouts go straight to the creator's wallet. Burned items are gone for good.
 
-## The launchpad
+## Pebbles 🪨: our XP system
 
-Creators upload a palette and 32x32 pixel layers, set supply, price, per-wallet limit, start time and royalty, and launch. Every collection mints straight into buyers' vaults and has no owner once it is live. At launch, the launchpad opens step by step: we start with Genesis, and other creators can launch when we open it.
+Pebbles are Qwaddle's points (penguins gift each other pebbles). They aren't a token, and you can't send or sell them. They come only from on-chain actions, counted by Qwaddle's server:
 
-## The marketplace
+- Open a vault: +50
+- Mint: +10 per item (up to 30 items a day)
+- List: +2 (up to 10 a day)
+- Buy or sell: +15 each
+- Launch a collection: +200 (your first 3)
+- Other wallets mint your collection: +2 per item (up to 500)
+- Burn a Genesis for a launch credit: +20
+- Referral: +100 for you (first 25 friends), +25 for your friend
 
-List, buy and send items between vault accounts. The market fee is 1% of the sale price, and Genesis carries a 5% creator royalty. Fees, mint revenue and royalties are paid straight to normal wallets in the same transaction: the vault holds no revenue. Only your own sale proceeds stay in the vault, in your own account.
+Trades have anti-wash rules: no self trades, a 0.0001 ETH minimum, at most 3 rewarded trades per wallet pair per day and 300 trade Pebbles per wallet per day. The team can also exclude wash trading and sybil farms.
 
-## The treasury: in public
+Testnet season 1 closes **Thu Dec 10, 20:00 UTC**, and the top 111 get the free mint above. On mainnet, Pebbles keep counting. No use for them has been announced.
 
-Our plan is to use about **half of the fee revenue** to buy Genesis items into the house account PQ #1. Every purchase into PQ #1 and every sale by it is listed on the public Treasury page, read straight from the chain, so anyone can check it. The contracts do not enforce this plan: it is our current team policy and it can change. It is not an investment or a promise of any price or return.
+## Testnet, in short
+
+The testnet runs on Robinhood Chain testnet with test ETH from faucets: the same PQ vaults, a Genesis test mint, open launches and two independent partner drops, Frostbite Crabs and Aurora Seals. After launch it stays up at qwaddle-testnet.onrender.com for anyone who wants to practice first.
+
+## Marketplace and treasury
+
+On the NFT marketplace the fee is 1%, the primary fee on launchpad mints is 2.5%, and royalties are set per collection.
+
+The team plans to use about half of fee revenue to buy Genesis with the house account (PQ #1). Every purchase shows up on the public Treasury page, read straight from the chain. The contracts don't enforce this: it's our current policy, not a promise and not an investment.
 
 ## What it protects, and what it doesn't
 
-**Protected:** everything inside the vault. Your NFTs, your ETH balance and your listings need both your wallet and a valid LMS signature to move.
+**Protected:** everything inside the vault. Your NFTs, ETH balance and listings need both your wallet and a valid LMS signature to move.
 
-**Not protected:**
+**Not protected** (these still use classical cryptography):
 
-- your wallet itself, and anything you hold in it (including NFTs you withdraw from the vault);
-- Robinhood Chain, its bridge and its sequencer, which use classical cryptography;
-- the website: a tampered front-end could ask you to approve something else, so use the official site;
-- admin and payout keys, which are normal ECDSA keys (the admin cannot touch user funds or NFTs).
+- your wallet itself, and anything you hold in it, including NFTs you withdraw
+- Robinhood Chain, its bridge and its sequencer
+- the website: a tampered front-end could ask you to approve something else, so use the official site
+- our admin and payout keys (the admin can't touch user funds or NFTs)
 
-Qwaddle is an unaudited beta, with deposit caps while it is young. It is designed to reduce specific risks, not to remove all risk. Only use amounts you can afford to lose.
-
-## Pebbles 🪨
-
-Pebbles are our points: penguins gift each other pebbles. You earn them by opening a vault, minting, listing, trading, launching and bringing friends. They are not a token and cannot be sold or sent.
-
-Testnet season 1 runs until **Thu Dec 10, 20:00 UTC**. The **top 111** wallets on the leaderboard at that moment get the free Genesis mint on mainnet (Fri 13:30–14:30 UTC). After the launch, mainnet Pebbles keep counting; no use for them has been announced.
+Qwaddle is an **unaudited beta**. It removes one specific weakness that Shor's algorithm targets; it doesn't remove all risk. Only use amounts you can afford to lose. You won't see us call it quantum-proof, because nothing honestly is.
 
 ## Get started
 
-1. Practice on the testnet with free test ETH: qwaddle-testnet.onrender.com
-2. On Fri Dec 11, open qwaddle.app, connect your wallet and create your PQ account (the key is made in your browser).
-3. Testnet winners: mint your free Genesis between 13:30 and 14:30 UTC. Everyone: the public mint opens at 14:30 UTC.
+1. Practice on the testnet: qwaddle-testnet.onrender.com
+2. On Friday, open **qwaddle.app**, connect your wallet and create your PQ account. The key is made in your browser.
+3. Testnet winners mint free from 13:30 UTC, with the same wallet that is on the list. Public mint opens at 14:30 UTC.
 
-Read the full docs at qwaddle.app/#/docs.
+Full docs, including the contract details and every limit: **qwaddle.app/#/docs**
+
+I'm 16 and built Qwaddle alone, mostly in the hours after school. If something here looks wrong to you, reply and tell me; I read every one. 🧊
+
+Furkan
