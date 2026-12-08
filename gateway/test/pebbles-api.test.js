@@ -264,11 +264,14 @@ for (const S of STORES) {
     assert.equal(snap.root, tree.root);
     for (const a of snap.addresses) assert.ok(StandardMerkleTree.verify(snap.root, ["address"], [getAddress(a)], snap.proofs[a]));
 
-    // A list labelled "event" is included by default (top N by Pebbles + event winners), deduplicated.
+    // The default adds no list: top N only. A list labelled "event" is added when asked, deduplicated.
     const ev1 = "0x" + "e1".repeat(20);
     r = await c.api("/pebbles/admin/lists", { method: "POST", token, body: { chain: CHAIN, label: "event", addresses: [w3, w5, ev1] } });
     assert.equal(r.status, 200);
-    r = await c.api("/pebbles/admin/claimlist", { method: "POST", token, body: { top: 2, name: "default-event" } });
+    r = await c.api("/pebbles/admin/claimlist", { method: "POST", token, body: { top: 2, name: "default-top-only" } });
+    assert.equal(r.status, 200);
+    assert.deepEqual((await r.json()).params.labels, [], "default: no event list");
+    r = await c.api("/pebbles/admin/claimlist", { method: "POST", token, body: { top: 2, name: "default-event", labels: ["event"] } });
     assert.equal(r.status, 200);
     let def = await r.json();
     // event winners w3 and ev1 (w5 is banned), then the 2 best leaderboard wallets not already in: w4, w2
@@ -278,7 +281,7 @@ for (const S of STORES) {
     assert.equal(def.params.winners, 2);
     assert.deepEqual(def.params.labels, ["event"]);
     // excludeLabels still applies to the leaderboard part
-    r = await c.api("/pebbles/admin/claimlist", { method: "POST", token, body: { top: 2, name: "default-event-skip", excludeLabels: ["art contest"] } });
+    r = await c.api("/pebbles/admin/claimlist", { method: "POST", token, body: { top: 2, name: "default-event-skip", labels: ["event"], excludeLabels: ["art contest"] } });
     def = await r.json();
     assert.deepEqual(new Set(def.addresses), new Set([w3, ev1, w2, w1]), "w4 is on the excluded list");
     // labels: [] turns the default off

@@ -273,18 +273,12 @@ export function createPebbles({ cfg, store, fetchImpl = fetch, log = (l) => cons
       for (const l of v) if (!known.includes(l)) throw bad(`unknown list ${l.slice(0, 64)}`);
       return [...new Set(v)];
     };
-    // labels: event lists ADDED to the claim list. Default: the "event" list when it exists
-    // (the mainnet Genesis plan is top 111 by testnet Pebbles + 111 event winners, each
-    // claiming one reserve token with claimReserve). excludeLabels: lists whose wallets are
-    // skipped when taking the top N.
+    // labels: event lists ADDED to the claim list. Default: none. The mainnet Genesis plan is
+    // top 111 by testnet Pebbles claiming with claimReserve; event winners are minted by the team
+    // (reserveMint) and are not in the claim list. excludeLabels: lists whose wallets are skipped
+    // when taking the top N.
     const excludeLabels = labelList(body.excludeLabels, "excludeLabels");
-    // The default never adds a list the caller excluded (excludeLabels: ["event"] means "no event winners").
-    const labels =
-      body.labels === undefined
-        ? known.includes(DEFAULT_EVENT_LABEL) && !excludeLabels.includes(DEFAULT_EVENT_LABEL)
-          ? [DEFAULT_EVENT_LABEL]
-          : []
-        : labelList(body.labels, "labels");
+    const labels = body.labels === undefined ? [] : labelList(body.labels, "labels");
     const both = labels.filter((l) => excludeLabels.includes(l));
     if (both.length) throw bad(`list ${both[0].slice(0, 64)} is in both labels and excludeLabels`);
     const name = body.name === undefined ? `${season || "all"}-${new Date(now()).toISOString().slice(0, 16)}` : String(body.name);
