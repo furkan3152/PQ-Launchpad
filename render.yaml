@@ -17,6 +17,8 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22"
+      # Until Thu Dec 10 20:00 UTC (testnet Pebbles season 1 cutoff) qwaddle.app serves the TESTNET build;
+      # the env values below are set in the Render dashboard and switched back to mainnet at the cutoff.
       - key: VITE_CHAIN_ID
         value: "4663"
       - key: VITE_CHAIN_NAME
@@ -48,7 +50,7 @@ services:
         value: max-age=31536000; includeSubDomains
       - path: /*
         name: Content-Security-Policy
-        value: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://rpc.qwaddle.app https://rpc.mainnet.chain.robinhood.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+        value: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://rpc.qwaddle.app https://rpc.mainnet.chain.robinhood.com https://rpc.testnet.chain.robinhood.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
       - path: /deployments/*
         name: Cache-Control
         value: no-store
