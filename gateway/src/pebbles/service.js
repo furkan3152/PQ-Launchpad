@@ -163,15 +163,19 @@ export function createPebbles({ cfg, store, fetchImpl = fetch, log = (l) => cons
     const [bd, recent, info] = await Promise.all([store.breakdown(chainId, cutoff, [wallet]), store.recentAwards(chainId, wallet, 20), store.walletInfo(chainId, wallet)]);
     const openedAt = info?.openedAt ?? null;
     const bindDeadline = openedAt === null ? null : openedAt + RULES.referralBindWindowSec;
+    // The total comes from the same uncached read as the breakdown, so a fresh award never shows
+    // as "0 Pebbles" next to a filled breakdown while the leaderboard totals cache is still warm.
+    const breakdown = bd.get(wallet) ?? {};
+    const sum = Object.values(breakdown).reduce((a, v) => a + Number(v || 0), 0);
     return {
       chainId,
       wallet,
       season: season || "all",
-      pebbles: mine?.pebbles ?? 0,
+      pebbles: Object.keys(breakdown).length ? sum : mine?.pebbles ?? 0,
       rank: idx >= 0 ? idx + 1 : null,
       ranked: rows.length,
       banned: mine?.banned ?? false,
-      breakdown: bd.get(wallet) ?? {},
+      breakdown,
       referralCode: referralCode(wallet),
       referredBy: info?.referredBy ?? null,
       referralPaid: info?.paid ?? false,
