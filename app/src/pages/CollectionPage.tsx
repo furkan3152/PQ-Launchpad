@@ -29,6 +29,8 @@ import { addPendingReveal, clearPendingReveal } from "../lib/pendingReveal";
 import { useDocTitle } from "../lib/title";
 import { fmtUtc } from "../lib/stages";
 import { Countdown, MintStages, NextStageCompact, useGenesisStages, useStageNow } from "../components/MintStages";
+import { FreeClaim } from "../components/FreeClaim";
+import { LowBalanceHint } from "../components/Testnet";
 import type { GenesisStages } from "../lib/chain";
 import { parseEthInput, priceRangeCheck } from "../lib/ethText";
 import {
@@ -330,6 +332,8 @@ function CollectionView({
               <Stat label="Creator earnings" value={`${col.royaltyBps / 100}%`} />
             </div>
             <ReserveNote col={col} />
+            {/* Public mint over (sold out / ended) but free claims may still be open. */}
+            {!showMint && <FreeClaim col={col} />}
           </div>
           {showMint && <MintBox col={col} state={state} stages={stages} />}
         </section>
@@ -586,6 +590,7 @@ function MintBody({ col, state, stages, onDone }: { col: Collection; state: "liv
         ]}
       />
       <ReserveNote col={col} />
+      <FreeClaim col={col} />
       {state === "live" && minted && (
         <div className="cp-minted" role="status">
           <Celebrate key={minted.at} qelvin size={80} />
@@ -671,6 +676,7 @@ function MintBody({ col, state, stages, onDone }: { col: Collection; state: "liv
           )}
         </div>
       )}
+      {state === "live" && !minted && <LowBalanceHint />}
       <div className="hint cp-mint-note">
         {info?.mine != null && (
           <>

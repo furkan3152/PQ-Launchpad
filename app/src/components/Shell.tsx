@@ -12,9 +12,11 @@ import { Icon, Seal } from "./Icon";
 import { CollectionAvatar } from "./NftCard";
 import { Menu, Sheet, type MenuItem } from "./Overlay";
 import { Qelvin } from "./Qelvin";
+import { PebbleIcon } from "./Pebble";
+import { fmtPebbles, useMyPebbles } from "../lib/pebbles";
 import { colLink, eth, itemLink, short, useLoad } from "./core";
 
-type NavId = "explore" | "create" | "vault" | "docs" | "admin";
+type NavId = "explore" | "create" | "vault" | "pebbles" | "docs" | "admin";
 
 function activeNav(route: Route): NavId | null {
   switch (route.page) {
@@ -28,6 +30,8 @@ function activeNav(route: Route): NavId | null {
       return "vault";
     case "docs":
       return "docs";
+    case "pebbles":
+      return "pebbles";
     case "admin":
     case "treasury-keys":
       return "admin";
@@ -233,6 +237,7 @@ async function switchWallet() {
 function accountItems(isAdmin: boolean, disconnect: () => void): (MenuItem | "sep")[] {
   return [
     { label: "Vault", icon: "vault", href: "/me" },
+    { label: "Pebbles", icon: "star", href: "/pebbles" },
     { label: "Docs", icon: "info", href: "/docs" },
     ...(isAdmin ? [{ label: "Admin", icon: "settings" as const, href: "/admin" }] : []),
     "sep",
@@ -287,6 +292,19 @@ export function AccountPill() {
   );
 }
 
+/** Compact "🪨 1,234" chip for the connected wallet; hidden until the Pebbles API answered. */
+function PebblesChip({ active }: { active: boolean }) {
+  const { chain } = useApp();
+  const total = useMyPebbles(chain?.account);
+  if (!chain || total === null) return null;
+  return (
+    <a className="pb-chip px-frame" href="#/pebbles" aria-current={active ? "page" : undefined} aria-label={`${fmtPebbles(total)} Pebbles`} title="Your Pebbles">
+      <PebbleIcon size={16} />
+      <span className="num">{fmtPebbles(total)}</span>
+    </a>
+  );
+}
+
 // ---------------------------------------------------------------- header
 
 /** Shell sheets stay mounted across routes: close them when the page changes under them. */
@@ -330,6 +348,10 @@ export function Header({ route, query, setQuery }: { route: Route; query: string
           <a href="#/me" aria-current={cur("vault")}>
             Vault
           </a>
+          <a href="#/pebbles" aria-current={cur("pebbles")}>
+            <PebbleIcon size={16} />
+            Pebbles
+          </a>
           <a href="#/docs" aria-current={cur("docs")}>
             Docs
           </a>
@@ -341,6 +363,7 @@ export function Header({ route, query, setQuery }: { route: Route; query: string
         </nav>
         <div className="hdr-right">
           <IconButton className="show-m" icon="search" label="Search" onClick={() => setSearchOpen(true)} />
+          <PebblesChip active={nav === "pebbles"} />
           <AccountPill />
         </div>
       </div>
@@ -379,6 +402,10 @@ export function BottomTabBar({ route }: { route: Route }) {
         <a href="#/me" aria-current={cur("vault")}>
           <Icon name="vault" />
           Vault
+        </a>
+        <a href="#/pebbles" aria-current={cur("pebbles")}>
+          <PebbleIcon size={18} />
+          Pebbles
         </a>
         <button type="button" onClick={() => setOpen(true)}>
           <Icon name="user" />

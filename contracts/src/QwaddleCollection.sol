@@ -3,6 +3,7 @@ pragma solidity 0.8.28;
 
 import {ERC721} from "@openzeppelin/contracts/token/ERC721/ERC721.sol";
 import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
+import {MerkleProof} from "@openzeppelin/contracts/utils/cryptography/MerkleProof.sol";
 import {IQwaddleVault} from "./interfaces/IQwaddleVault.sol";
 import {PixelLayers, SSTORE2} from "./PixelLayers.sol";
 import {QwaddleRenderer} from "./QwaddleRenderer.sol";
@@ -62,6 +63,13 @@ import {QwaddleRenderer} from "./QwaddleRenderer.sol";
  * it burns it for a launch credit (QwaddleVault OP_BURN_NFT). maxSupply counts every id ever
  * minted, so a burned id is never minted again.
  *
+ * Reserve claims: the creator account's cosigner may publish a Merkle root of wallets
+ * (setClaimRoot, any time, also after the seal) that may each mint ONE token of the unminted
+ * reserve free, themselves, with claimReserve. Claims share the reserve counter with
+ * reserveMint, so team mints plus claims never exceed `reserve`, and the public mint keeps
+ * leaving room for whatever is left. Leaves follow the OpenZeppelin merkle-tree package's
+ * StandardMerkleTree for ["address"]: keccak256(bytes.concat(keccak256(abi.encode(wallet)))).
+ *
  * Tokens enter the vault only by minting or through QwaddleVault.depositNFT; a plain
  * transfer to the vault reverts, because the vault could not credit it to any account.
  */
@@ -106,16 +114,16 @@ contract QwaddleCollection is ERC721 {
     }
 
     uint256 public constant MAX_BATCH = 20;
-    uint256 public constant MAX_CATEGORIES = 16;
-    uint256 public constant MAX_TRAITS = 64;
-    uint256 public constant MAX_NAME = 32;
-    uint256 public constant MAX_WEIGHT = 10_000;
+    uint256 internal constant MAX_CATEGORIES = 16;
+    uint256 internal constant MAX_TRAITS = 64;
+    uint256 internal constant MAX_NAME = 32;
+    uint256 internal constant MAX_WEIGHT = 10_000;
     /// L2 blocks served by ArbSys.arbBlockHash (and by blockhash on the dev chain).
-    uint256 public constant HASH_WINDOW = 256;
-    address public constant ARB_SYS = 0x0000000000000000000000000000000000000064;
+    uint256 internal constant HASH_WINDOW = 256;
+    address internal constant ARB_SYS = 0x0000000000000000000000000000000000000064;
 
     IQwaddleVault public immutable vault;
-    QwaddleRenderer public immutable renderer;
+    QwaddleRenderer internal immutable renderer;
     address public immutable factory;
     address public immutable creator;
     uint256 public immutable maxSupply;
@@ -148,6 +156,10 @@ contract QwaddleCollection is ERC721 {
     /// unminted part.
     uint256 public reserve;
     uint256 public reserveMinted;
+    /// Merkle root of the wallets that may each claim one reserve token (0 = no claims).
+    bytes32 public claimRoot;
+    /// Wallets that have claimed their reserve token. A root change never resets this.
+    mapping(address => bool) public claimed;
     Commit[] private _commits;
     mapping(uint256 => bytes32) private _batchSeed;
     /// Commits [0, revealedBatches) are settled: seed stored, or window missed (seed 0).
@@ -159,6 +171,8 @@ contract QwaddleCollection is ERC721 {
     event TraitsSealed(uint256 categories);
     event ReserveSet(uint256 reserve);
     event ReserveMinted(uint256 firstId, uint256 quantity);
+    event ClaimRootSet(bytes32 root);
+    event ReserveClaimed(address indexed wallet, uint256 indexed tokenId, uint256 accountId);
     /// sourceBlock is the L2 block whose hash fixed the seed (the batch's target block), or
     /// 0 when the batch missed its window and uses the fallback traits.
     event Revealed(uint256 indexed batch, uint256 firstId, uint256 sourceBlock);
@@ -176,6 +190,9 @@ contract QwaddleCollection is ERC721 {
     error NotRevealed();
     error NoDirectDeposit();
     error NotVault();
+    error ClaimClosed();
+    error AlreadyClaimed();
+    error BadProof();
 
     constructor(IQwaddleVault vault_, QwaddleRenderer renderer_, address creator_, Config memory c)
         ERC721(c.name, c.symbol)
@@ -203,10 +220,12 @@ contract QwaddleCollection is ERC721 {
 
     // ------------------------------------------------------------ trait setup
 
-    modifier setup() {
-        _onlyCosigner();
+    /// Setup calls: the creator account's current cosigner, before seal. A private function,
+    /// not a modifier, so its code is not copied into every setup function (size limit: this
+    /// contract's creation code lives inside QwaddleFactory). Returns the creator account id.
+    function _setup() private view returns (uint256 id) {
+        id = _onlyCosigner();
         if (sealed_) revert Sealed();
-        _;
     }
 
     /// Setup and reserve rights follow the creator account's current cosigner. Returns the
@@ -217,14 +236,16 @@ contract QwaddleCollection is ERC721 {
     }
 
     /// RGB bytes, 3 per colour, 1..255 colours. Can be set once, before any trait.
-    function setPalette(bytes calldata rgb) external setup {
+    function setPalette(bytes calldata rgb) external {
+        _setup();
         if (_palette.length != 0 || rgb.length == 0 || rgb.length % 3 != 0 || rgb.length / 3 > PixelLayers.MAX_PALETTE) {
             revert BadTraits();
         }
         _palette = rgb;
     }
 
-    function addCategory(string calldata name) external setup {
+    function addCategory(string calldata name) external {
+        _setup();
         if (_categories.length >= MAX_CATEGORIES) revert BadTraits();
         _checkText(bytes(name), 1, MAX_NAME);
         _categories.push().name = name;
@@ -232,8 +253,8 @@ contract QwaddleCollection is ERC721 {
 
     function addTraits(uint256 categoryIndex, string[] calldata names, uint16[] calldata weights, bytes[] calldata layers)
         external
-        setup
     {
+        _setup();
         if (categoryIndex >= _categories.length || _palette.length == 0) revert BadTraits();
         if (names.length != weights.length || names.length != layers.length) revert BadTraits();
         Category storage cat = _categories[categoryIndex];
@@ -254,15 +275,15 @@ contract QwaddleCollection is ERC721 {
     /// Only collections of the house account (PQ #1, QwaddleFactory.HOUSE_ACCOUNT) may have
     /// one: other creators cannot give themselves a free, fee-less share.
     function setReserve(uint256 n) external {
-        if (_onlyCosigner() != 1) revert NotCreator();
-        if (sealed_) revert Sealed();
+        if (_setup() != 1) revert NotCreator();
         if (n > maxSupply) revert SoldOut();
         reserve = n;
         emit ReserveSet(n);
     }
 
     /// Freezes the traits forever and opens minting.
-    function seal() external setup {
+    function seal() external {
+        _setup();
         uint256 n = _categories.length;
         if (n == 0) revert BadTraits();
         for (uint256 i = 0; i < n; ++i) {
@@ -284,9 +305,14 @@ contract QwaddleCollection is ERC721 {
 
     // ------------------------------------------------------------------ mint
 
-    function mint(uint256 quantity, uint256 toAccountId) external payable {
+    /// Reverts unless sealed and inside the sale window (public mints and reserve claims).
+    function _checkOpen() private view {
         if (!sealed_) revert NotSealed();
         if (block.timestamp < startTime || (endTime != 0 && block.timestamp > endTime)) revert MintClosed();
+    }
+
+    function mint(uint256 quantity, uint256 toAccountId) external payable {
+        _checkOpen();
         if (quantity == 0 || quantity > MAX_BATCH) revert BadQuantity();
         // The unminted team reserve is never sold.
         // reserveMinted <= reserve <= maxSupply, so neither side can overflow.
@@ -299,18 +325,63 @@ contract QwaddleCollection is ERC721 {
 
     /// @notice Mints from the team reserve, free, always into the creator account (PQ #1).
     ///         Only that account's current cosigner; ignores the sale window and
-    ///         maxPerWallet. Handing a reserve token to anyone else is an LMS-signed vault
-    ///         transfer from PQ #1, so the classical cosigner key alone cannot move the
-    ///         reserve out of the PQ account. Tokens join the same commit-reveal batches as
+    ///         maxPerWallet. Handing a minted reserve token to anyone else is an LMS-signed
+    ///         vault transfer from PQ #1. Tokens join the same commit-reveal batches as
     ///         public mints, so their traits are drawn the same way and cannot be chosen.
+    ///         Note: the unminted reserve is NOT protected by the LMS key. The same cosigner
+    ///         (a classical key) can publish any claim root (setClaimRoot), and every wallet
+    ///         on it can claim one unminted reserve token into any account.
     function reserveMint(uint256 quantity) external {
         uint256 house = _onlyCosigner();
         if (!sealed_) revert NotSealed();
         if (quantity == 0 || quantity > MAX_BATCH) revert BadQuantity();
+        emit ReserveMinted(_mintReserve(quantity, house), quantity);
+    }
+
+    /// @notice Sets (or replaces, or with 0 turns off) the list of wallets that may each claim
+    ///         one reserve token. Only the creator account's current cosigner, any time,
+    ///         and only on a collection with a reserve. A wallet that already claimed stays
+    ///         claimed under any later root. Trust: this is a classical-key (ECDSA) right
+    ///         over the whole unminted reserve, so keep the cosigner key cold and mint the
+    ///         team share with reserveMint early; tokens already minted into PQ #1 are out
+    ///         of its reach.
+    function setClaimRoot(bytes32 root) external {
+        _onlyCosigner();
+        if (reserve == 0) revert SoldOut();
+        claimRoot = root;
+        emit ClaimRootSet(root);
+    }
+
+    /// @notice Mints one reserve token, free, into `toAccountId` for a wallet on the claim
+    ///         list (once per wallet). Opens with the public sale window (startTime /
+    ///         endTime). Like mint(), anyone may mint into any existing vault account; the
+    ///         vault refuses an account that does not exist. Not counted in mintedBy.
+    ///         Not payable: any value is refused.
+    function claimReserve(bytes32[] calldata proof, uint256 toAccountId) external {
+        _checkOpen();
+        bytes32 root = claimRoot;
+        if (root == 0) revert ClaimClosed();
+        if (claimed[msg.sender]) revert AlreadyClaimed();
+        // leaf = keccak256(bytes.concat(keccak256(abi.encode(msg.sender)))), hashed in scratch
+        // space (bytes 0..31) instead of allocating memory, to keep the bytecode small.
+        bytes32 leaf;
+        assembly ("memory-safe") {
+            mstore(0, caller())
+            mstore(0, keccak256(0, 32))
+            leaf := keccak256(0, 32)
+        }
+        if (!MerkleProof.verifyCalldata(proof, root, leaf)) revert BadProof();
+        claimed[msg.sender] = true;
+        emit ReserveClaimed(msg.sender, _mintReserve(1, toAccountId), toAccountId);
+    }
+
+    /// Shared by reserveMint and claimReserve: one reserve counter, so team mints plus
+    /// claims never exceed `reserve`. Returns the first minted id.
+    function _mintReserve(uint256 quantity, uint256 toAccountId) private returns (uint256 first) {
         if (reserveMinted + quantity > reserve || totalMinted + quantity > maxSupply) revert SoldOut();
         reserveMinted += quantity;
-        emit ReserveMinted(totalMinted + 1, quantity);
-        _mintBatch(quantity, house);
+        first = totalMinted + 1;
+        _mintBatch(quantity, toAccountId);
     }
 
     /// Mints ids totalMinted+1 .. +quantity into the vault for `toAccountId` and forwards

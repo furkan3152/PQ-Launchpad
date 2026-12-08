@@ -1,0 +1,719 @@
+/**
+ * Admin > Pebbles (lazy chunk of #/admin). Talks to /pebbles/admin/* with a token from an
+ * admin-wallet signature (kept in memory only: a reload signs in again).
+ *
+ * - wallets table: search, sort, breakdown, ban / unban, manual adjust (each with a reason)
+ * - event winners list editor (label "event" by default)
+ * - claim list builder: top N of season testnet1 + the event list -> counts, root, the claims
+ *   JSON for app/public/claims/<chainId>-<genesis>.json, and setClaimRoot(root) on Genesis
+ *   from the house account's cosigner (enabled for that wallet only, after a confirm)
+ * - CSV export
+ */
+import { useEffect, useMemo, useState } from "react";
+import { getAddress, isAddress, type Address, type Hex } from "viem";
+import { useApp } from "../state";
+import {
+  APP_CHAIN,
+  CLAIM_TOP,
+  KIND_LABEL,
+  PebblesError,
+  SEASON,
+  TESTNET_CHAIN,
+  adminApi,
+  adminLogin,
+  adminMessage,
+  download,
+  fmtPebbles,
+  getConfig,
+  type AdminWalletRow,
+  type ClaimSnapshot,
+  type PebbleKind,
+} from "../lib/pebbles";
+import { badProofs, readClaimRoot, ZERO_ROOT } from "../lib/claims";
+import { readAccount, setClaimRoot } from "../lib/session";
+import type { Collection } from "../lib/market";
+import { PebbleIcon } from "../components/Pebble";
+import {
+  Badge,
+  Button,
+  Callout,
+  Checkbox,
+  CopyAddress,
+  Field,
+  Input,
+  KeyValues,
+  Modal,
+  Select,
+  SkeletonRows,
+  Table,
+  Td,
+  Textarea,
+  Th,
+  fmtInt,
+  short,
+  useLoad,
+} from "../components/ui";
+
+const lc = (a: string) => a.toLowerCase();
+const errText = (e: unknown) => (e instanceof PebblesError ? (e.status === 401 ? "Signed out: the admin token expired or is not valid. Sign in again." : e.message) : e instanceof Error ? e.message : String(e));
+
+interface Session {
+  token: string;
+  admin: string;
+  expiresAt: number;
+}
+
+export default function PebblesAdmin({ genesis }: { genesis: Collection | null | undefined }) {
+  const { chain } = useApp();
+  const [sess, setSess] = useState<Session | null>(null);
+  const [signing, setSigning] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const { data: config } = useLoad(() => getConfig(), []);
+  const seasonChain = config?.seasons?.[SEASON]?.chainId ?? TESTNET_CHAIN;
+  const api = useMemo(() => (sess ? adminApi(sess.token) : null), [sess]);
+
+  // The token lives in memory only; drop it when it expires or the wallet changes.
+  useEffect(() => {
+    if (!sess) return;
+    const t = window.setTimeout(() => setSess(null), Math.max(0, sess.expiresAt * 1000 - Date.now()));
+    return () => window.clearTimeout(t);
+  }, [sess]);
+  useEffect(() => {
+    if (sess && chain && lc(chain.account) !== lc(sess.admin)) setSess(null);
+  }, [chain, sess]);
+
+  const signIn = async () => {
+    if (!chain) return;
+    setSigning(true);
+    setErr(null);
+    try {
+      const message = adminMessage();
+      const signature = await chain.walletClient.signMessage({ account: chain.account, message });
+      const r = await adminLogin(message, signature);
+      setSess({ token: r.token, admin: r.admin, expiresAt: r.expiresAt });
+    } catch (e) {
+      const declined = (e as { code?: number }).code === 4001 || /reject|denied|declined/i.test(String((e as Error)?.message ?? ""));
+      setErr(declined ? "You declined the signature." : e instanceof PebblesError && e.status === 401 ? `Sign-in refused: ${e.message}. Use a wallet listed in ADMIN_WALLETS and check your clock.` : errText(e));
+    } finally {
+      setSigning(false);
+    }
+  };
+
+  return (
+    <section id="ad-pebbles" tabIndex={-1} className="panel ad-panel ad-anchor pba" aria-labelledby="ad-h-pebbles">
+      <div className="panel-h">
+        <PebbleIcon size={20} className="ad-panel-ic" />
+        <h2 id="ad-h-pebbles">Pebbles</h2>
+        <div className="ad-panel-aside row tight">
+          {sess ? (
+            <>
+              <Badge tone="pq">Signed in</Badge>
+              <span className="mono small faint hide-m">{short(sess.admin)}</span>
+              <Button size="sm" variant="ghost" icon="logout" onClick={() => setSess(null)}>
+                Sign out
+              </Button>
+            </>
+          ) : (
+            <Badge>Signed out</Badge>
+          )}
+        </div>
+      </div>
+      {!sess || !api ? (
+        <div className="panel-b stack">
+          <p className="small muted">
+            Sign a login message with an admin wallet (listed in the gateway's ADMIN_WALLETS). No transaction, no gas. The session token is kept in this tab's memory for 30 minutes and never stored.
+          </p>
+          {err && (
+            <Callout tone="danger" icon="alert">
+              {err}
+            </Callout>
+          )}
+          <div>
+            <Button variant="gold" icon="key" loading={signing} disabled={!chain} onClick={() => void signIn()}>
+              Sign in with admin wallet
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="panel-b stack loose">
+          <WalletsTable api={api} chains={config?.chains ?? [{ chainId: APP_CHAIN, name: String(APP_CHAIN) }]} seasonChain={seasonChain} onAuthError={() => setSess(null)} />
+          <hr />
+          <WinnersEditor api={api} chainId={seasonChain} />
+          <hr />
+          <ClaimBuilder api={api} genesis={genesis} seasonChain={seasonChain} />
+        </div>
+      )}
+    </section>
+  );
+}
+
+type Api = ReturnType<typeof adminApi>;
+
+// ------------------------------------------------------------------ wallets
+
+function WalletsTable({ api, chains, seasonChain, onAuthError }: { api: Api; chains: { chainId: number; name: string }[]; seasonChain: number; onAuthError: () => void }) {
+  const [chainId, setChainId] = useState(seasonChain);
+  const [season, setSeason] = useState<string>(SEASON);
+  const [q, setQ] = useState("");
+  const [query, setQuery] = useState("");
+  const [banned, setBanned] = useState<"include" | "exclude" | "only">("include");
+  const [sort, setSort] = useState<"desc" | "asc">("desc");
+  const [offset, setOffset] = useState(0);
+  const [nonce, setNonce] = useState(0);
+  const [ban, setBan] = useState<AdminWalletRow | null>(null);
+  const [adjust, setAdjust] = useState<AdminWalletRow | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const limit = 50;
+  const effSeason = chainId === seasonChain ? season : "";
+  useEffect(() => setOffset(0), [chainId, effSeason, query, banned]);
+  useEffect(() => {
+    const t = window.setTimeout(() => setQuery(q.trim().toLowerCase()), 300);
+    return () => window.clearTimeout(t);
+  }, [q]);
+  const badQuery = query !== "" && !/^(0x)?[0-9a-f]{1,40}$/.test(query);
+  const { data, error, retry } = useLoad(
+    () => (badQuery ? null : api.wallets({ chain: chainId, season: effSeason, q: query || undefined, banned, limit, offset })),
+    [api, chainId, effSeason, query, banned, offset, nonce, badQuery],
+    { maxRetries: 1 },
+  );
+  useEffect(() => {
+    if (error && /admin token/i.test(error)) onAuthError();
+  }, [error, onAuthError]);
+  const rows = useMemo(() => {
+    const r = [...(data?.rows ?? [])];
+    return sort === "desc" ? r : r.reverse();
+  }, [data, sort]);
+
+  const unban = async (w: string) => {
+    if (!window.confirm(`Unban ${w}?`)) return;
+    try {
+      await api.unban(w);
+      setNote(`Unbanned ${short(w)}.`);
+      setNonce((n) => n + 1);
+    } catch (e) {
+      setNote(errText(e));
+    }
+  };
+
+  return (
+    <div className="stack">
+      <div className="row between wrap-row">
+        <h3 className="h-sm">Wallets</h3>
+        <Button
+          size="sm"
+          icon="download"
+          loading={exporting}
+          onClick={async () => {
+            setExporting(true);
+            try {
+              download(`pebbles-${chainId}-${effSeason || "all"}.csv`, await api.exportCsv(chainId, effSeason), "text/csv");
+            } catch (e) {
+              setNote(errText(e));
+            } finally {
+              setExporting(false);
+            }
+          }}
+        >
+          Export CSV
+        </Button>
+      </div>
+      <div className="pba-filters">
+        <Input icon="search" mono placeholder="Search by (part of) address" value={q} onChange={(e) => setQ(e.target.value)} invalid={badQuery} aria-label="Search wallets" />
+        <Select size="sm" aria-label="Chain" value={String(chainId)} onChange={(v) => setChainId(Number(v))} options={chains.map((c) => ({ value: String(c.chainId), label: `${c.name} (${c.chainId})` }))} />
+        {chainId === seasonChain && (
+          <Select size="sm" aria-label="Season" value={season} onChange={setSeason} options={[{ value: SEASON, label: "Season testnet1" }, { value: "", label: "All time" }]} />
+        )}
+        <Select size="sm" aria-label="Banned" value={banned} onChange={setBanned} options={[{ value: "include", label: "All wallets" }, { value: "exclude", label: "Not banned" }, { value: "only", label: "Banned only" }]} />
+        <Select size="sm" aria-label="Sort" value={sort} onChange={setSort} options={[{ value: "desc", label: "Most Pebbles first" }, { value: "asc", label: "Fewest first (this page)" }]} />
+      </div>
+      {note && <p className="small muted" role="status">{note}</p>}
+      {!data ? (
+        error ? (
+          <Callout tone="danger" icon="alert">
+            {error}{" "}
+            <Button size="sm" variant="ghost" icon="refresh" onClick={retry}>
+              Retry
+            </Button>
+          </Callout>
+        ) : (
+          <SkeletonRows rows={5} />
+        )
+      ) : rows.length === 0 ? (
+        <p className="small muted">No wallets match.</p>
+      ) : (
+        <>
+          <Table compact caption="Pebbles wallets">
+            <thead>
+              <tr>
+                <Th>Rank</Th>
+                <Th>Wallet</Th>
+                <Th num>Pebbles</Th>
+                <Th hideM>Breakdown</Th>
+                <Th num>Actions</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.wallet} className={r.banned ? "pba-banned" : ""}>
+                  <Td>{r.rank ? `#${r.rank}` : "—"}</Td>
+                  <Td>
+                    <span className="row tight">
+                      <CopyAddress address={r.wallet} />
+                      {r.banned && <Badge tone="danger">Banned</Badge>}
+                      {chainId === seasonChain && effSeason === SEASON && r.rank !== null && r.rank <= CLAIM_TOP && !r.banned && <Badge tone="gold">Top {CLAIM_TOP}</Badge>}
+                    </span>
+                  </Td>
+                  <Td num>
+                    <b className="num">{fmtPebbles(r.pebbles)}</b>
+                  </Td>
+                  <Td hideM>
+                    <span className="pba-bd">
+                      {(Object.entries(r.breakdown) as [PebbleKind, number][])
+                        .filter(([, v]) => v)
+                        .map(([k, v]) => (
+                          <span key={k} className="pba-bd-i" title={KIND_LABEL[k]}>
+                            {k} <b className="num">{v > 0 ? `+${v}` : v}</b>
+                          </span>
+                        ))}
+                    </span>
+                  </Td>
+                  <Td num>
+                    <span className="row tight end">
+                      <Button size="sm" variant="ghost" onClick={() => setAdjust(r)}>
+                        Adjust
+                      </Button>
+                      {r.banned ? (
+                        <Button size="sm" variant="ghost" onClick={() => void unban(r.wallet)}>
+                          Unban
+                        </Button>
+                      ) : (
+                        <Button size="sm" variant="danger-ghost" onClick={() => setBan(r)}>
+                          Ban
+                        </Button>
+                      )}
+                    </span>
+                  </Td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+          <div className="pb-pager">
+            <span className="small faint">
+              {fmtInt(offset + 1)}–{fmtInt(offset + rows.length)} of {fmtInt(data.total)}
+            </span>
+            <div className="row tight">
+              <Button size="sm" variant="ghost" icon="left" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - limit))}>
+                Prev
+              </Button>
+              <Button size="sm" variant="ghost" iconRight="right" disabled={offset + limit >= data.total} onClick={() => setOffset(offset + limit)}>
+                Next
+              </Button>
+            </div>
+          </div>
+        </>
+      )}
+      <BanModal row={ban} api={api} onClose={(changed) => { setBan(null); if (changed) setNonce((n) => n + 1); }} />
+      <AdjustModal row={adjust} api={api} chainId={chainId} canSeason={chainId === seasonChain} onClose={(changed) => { setAdjust(null); if (changed) setNonce((n) => n + 1); }} />
+    </div>
+  );
+}
+
+function BanModal({ row, api, onClose }: { row: AdminWalletRow | null; api: Api; onClose: (changed: boolean) => void }) {
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    setReason("");
+    setErr(null);
+  }, [row]);
+  const ok = reason.trim().length >= 1 && reason.trim().length <= 200;
+  return (
+    <Modal
+      open={!!row}
+      onClose={() => onClose(false)}
+      title="Ban wallet"
+      description={row ? `Bans apply on every chain: ${row.wallet} leaves the leaderboard, CSV and claim lists. Its ledger rows stay.` : undefined}
+      footer={
+        <>
+          <Button onClick={() => onClose(false)}>Cancel</Button>
+          <Button
+            variant="danger"
+            loading={busy}
+            disabled={!ok}
+            onClick={async () => {
+              if (!row) return;
+              setBusy(true);
+              try {
+                await api.ban(row.wallet, reason.trim());
+                onClose(true);
+              } catch (e) {
+                setErr(errText(e));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Ban
+          </Button>
+        </>
+      }
+    >
+      <Field label="Reason (shown in the audit log)" error={err}>
+        {(id, d) => <Input id={id} aria-describedby={d} value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} placeholder="Wash trading between own wallets" data-autofocus />}
+      </Field>
+    </Modal>
+  );
+}
+
+function AdjustModal({ row, api, chainId, canSeason, onClose }: { row: AdminWalletRow | null; api: Api; chainId: number; canSeason: boolean; onClose: (changed: boolean) => void }) {
+  const [raw, setRaw] = useState("");
+  const [reason, setReason] = useState("");
+  const [inSeason, setInSeason] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    setRaw("");
+    setReason("");
+    setErr(null);
+  }, [row]);
+  const pts = /^[+-]?\d{1,7}$/.test(raw.trim()) ? Number(raw.trim()) : NaN;
+  const ptsErr = raw.trim() && (!Number.isSafeInteger(pts) || pts === 0 || Math.abs(pts) > 1_000_000) ? "A non-zero whole number up to ±1,000,000." : null;
+  const ok = !ptsErr && raw.trim() !== "" && reason.trim().length >= 1;
+  return (
+    <Modal
+      open={!!row}
+      onClose={() => onClose(false)}
+      title="Adjust Pebbles"
+      description={row ? `${row.wallet} · ${fmtPebbles(row.pebbles)} Pebbles now` : undefined}
+      footer={
+        <>
+          <Button onClick={() => onClose(false)}>Cancel</Button>
+          <Button
+            variant="gold"
+            loading={busy}
+            disabled={!ok}
+            onClick={async () => {
+              if (!row) return;
+              setBusy(true);
+              try {
+                await api.adjust(chainId, row.wallet, pts, reason.trim(), canSeason && inSeason);
+                onClose(true);
+              } catch (e) {
+                setErr(errText(e));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Apply {Number.isFinite(pts) && pts ? (pts > 0 ? `+${pts}` : pts) : ""}
+          </Button>
+        </>
+      }
+    >
+      <div className="stack">
+        <Field label="Points (negative to remove)" error={ptsErr}>
+          {(id, d) => <Input id={id} aria-describedby={d} mono inputMode="numeric" value={raw} onChange={(e) => setRaw(e.target.value)} placeholder="+50 or -20" data-autofocus invalid={!!ptsErr} />}
+        </Field>
+        <Field label="Reason" error={err}>
+          {(id, d) => <Input id={id} aria-describedby={d} value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} placeholder="Community event winner" />}
+        </Field>
+        {canSeason && (
+          <Checkbox checked={inSeason} onChange={setInSeason}>
+            Count it in season testnet1 (even after the cutoff)
+          </Checkbox>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------------ event winners
+
+/** Every 0x address in pasted text (one per line, commas, CSV...), checked and deduplicated. */
+function parseAddresses(text: string): { ok: string[]; bad: string[]; dupes: number } {
+  const tokens = text.split(/[\s,;]+/).map((t) => t.trim().replace(/^["']|["']$/g, "")).filter(Boolean);
+  const seen = new Set<string>();
+  const ok: string[] = [];
+  const bad: string[] = [];
+  let dupes = 0;
+  for (const t of tokens) {
+    if (!/^0x/i.test(t)) continue;
+    if (!isAddress(t, { strict: false })) {
+      bad.push(t);
+      continue;
+    }
+    const a = lc(t);
+    if (seen.has(a)) dupes++;
+    else {
+      seen.add(a);
+      ok.push(a);
+    }
+  }
+  return { ok, bad, dupes };
+}
+
+function WinnersEditor({ api, chainId }: { api: Api; chainId: number }) {
+  const [label, setLabel] = useState("event");
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const [nonce, setNonce] = useState(0);
+  const { data: lists, error, retry } = useLoad(() => api.lists(chainId), [api, chainId, nonce], { maxRetries: 1 });
+  const current = lists?.find((l) => l.label === label);
+  const parsed = useMemo(() => parseAddresses(text), [text]);
+  const labelOk = /^[A-Za-z0-9 _.:-]{1,64}$/.test(label);
+  return (
+    <div className="stack">
+      <div className="row between wrap-row">
+        <h3 className="h-sm">Event winners list</h3>
+        <span className="small faint">
+          Chain {chainId} · {lists ? `${lists.length} list${lists.length === 1 ? "" : "s"}: ${lists.map((l) => `${l.label} (${l.addresses.length})`).join(", ") || "none"}` : error ? "" : "loading…"}
+        </span>
+      </div>
+      {error && !lists && (
+        <Callout tone="danger" icon="alert">
+          {error}{" "}
+          <Button size="sm" variant="ghost" icon="refresh" onClick={retry}>
+            Retry
+          </Button>
+        </Callout>
+      )}
+      <div className="pba-grid">
+        <Field label="Label" hint="Claim lists include the list labelled “event” by default.">
+          {(id, d) => <Input id={id} aria-describedby={d} mono value={label} onChange={(e) => setLabel(e.target.value)} invalid={!labelOk} />}
+        </Field>
+        <div className="stack tight">
+          <span className="label">Saved now</span>
+          <span className="small">{current ? `${current.addresses.length} wallets` : "Not saved yet"}</span>
+          {current && (
+            <Button size="sm" variant="ghost" icon="download" onClick={() => setText(current.addresses.join("\n"))}>
+              Load into editor
+            </Button>
+          )}
+        </div>
+      </div>
+      <Field
+        label="Addresses (paste one per line, or comma separated)"
+        error={parsed.bad.length ? `${parsed.bad.length} not valid: ${parsed.bad.slice(0, 3).join(", ")}${parsed.bad.length > 3 ? "…" : ""}` : null}
+        hint={`${parsed.ok.length} valid${parsed.dupes ? ` · ${parsed.dupes} duplicates dropped` : ""}. Saving replaces the whole list; an empty list deletes it.`}
+      >
+        {(id, d) => <Textarea id={id} aria-describedby={d} rows={6} className="mono" value={text} onChange={(e) => setText(e.target.value)} placeholder={"0x1234…\n0xabcd…"} spellCheck={false} />}
+      </Field>
+      {msg && <p className={`small ${msg.kind}`} role="status">{msg.text}</p>}
+      <div>
+        <Button
+          variant="gold"
+          icon="check"
+          loading={busy}
+          disabled={!labelOk || parsed.bad.length > 0 || parsed.ok.length > 5000}
+          onClick={async () => {
+            if (parsed.ok.length === 0 && !window.confirm(`Delete the list “${label}”?`)) return;
+            setBusy(true);
+            setMsg(null);
+            try {
+              const r = await api.setList(chainId, label, parsed.ok);
+              setMsg({ kind: "ok", text: `Saved “${label}”: ${r.count} wallets.` });
+              setNonce((n) => n + 1);
+            } catch (e) {
+              setMsg({ kind: "err", text: errText(e) });
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          Save list ({parsed.ok.length})
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ claim list
+
+function ClaimBuilder({ api, genesis, seasonChain }: { api: Api; genesis: Collection | null | undefined; seasonChain: number }) {
+  const { reader, chain, run, busy, version } = useApp();
+  const [top, setTop] = useState(String(CLAIM_TOP));
+  const [withEvent, setWithEvent] = useState(true);
+  const [building, setBuilding] = useState(false);
+  const [snap, setSnap] = useState<ClaimSnapshot | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  const [finalizing, setFinalizing] = useState(false);
+  const topN = /^\d{1,5}$/.test(top.trim()) ? Number(top.trim()) : NaN;
+  const { data: lists } = useLoad(() => api.lists(seasonChain), [api, seasonChain]);
+  const hasEvent = !!lists?.some((l) => l.label === "event");
+  const { data: onchain } = useLoad(() => (genesis && reader ? readClaimRoot(reader, genesis.address) : null), [genesis, reader, version]);
+  const { data: cosigner } = useLoad(
+    () => (genesis && chain ? readAccount(chain, genesis.creatorAccountId).then((a) => a.cosigner as Address).catch(() => null) : null),
+    [genesis, chain, version],
+  );
+  const isCosigner = !!chain && !!cosigner && lc(cosigner) === lc(chain.account);
+
+  const build = async () => {
+    setBuilding(true);
+    setErr(null);
+    try {
+      setSnap(await api.claimlist({ season: SEASON, top: topN, labels: withEvent && hasEvent ? ["event"] : [] }));
+    } catch (e) {
+      setErr(errText(e));
+    } finally {
+      setBuilding(false);
+    }
+  };
+
+  const fileName = genesis && reader ? `${reader.chainId}-${lc(genesis.address)}.json` : "claims.json";
+  const fileText = snap
+    ? JSON.stringify({ root: snap.root, claims: Object.fromEntries(snap.addresses.map((a) => [getAddress(a), snap.proofs[lc(a)] ?? []])) }, null, 2) + "\n"
+    : "";
+  const sameRoot = !!snap && !!onchain && lc(onchain) === lc(snap.root);
+  // Every proof is checked here exactly as claimReserve checks it, so a faulty list from the
+  // gateway can never be downloaded or put on chain.
+  const broken = useMemo(() => (snap ? badProofs(snap.root, snap.addresses.map((a) => [a, snap.proofs[lc(a)] ?? []] as [string, Hex[]])) : []), [snap]);
+  const sound = !!snap && snap.addresses.length === snap.count && broken.length === 0;
+
+  return (
+    <div className="stack">
+      <div className="row between wrap-row">
+        <h3 className="h-sm">Claim list builder</h3>
+        <span className="small faint">Season {SEASON} (chain {seasonChain})</span>
+      </div>
+      <p className="small muted">
+        The best N unbanned wallets of the season plus every wallet on the “event” list, each allowed one free Genesis (claimReserve). Building stores a draft snapshot on the gateway.
+      </p>
+      <div className="pba-grid">
+        <Field label="Top N from the leaderboard" error={Number.isNaN(topN) ? "A whole number." : null}>
+          {(id, d) => <Input id={id} aria-describedby={d} mono inputMode="numeric" value={top} onChange={(e) => setTop(e.target.value)} />}
+        </Field>
+        <div className="stack tight pba-check">
+          <Checkbox checked={withEvent && hasEvent} disabled={!hasEvent} onChange={setWithEvent}>
+            Include the “event” list{lists ? (hasEvent ? ` (${lists.find((l) => l.label === "event")?.addresses.length ?? 0})` : " (none saved)") : ""}
+          </Checkbox>
+        </div>
+      </div>
+      <div>
+        <Button variant="gold" icon="layers" loading={building} disabled={Number.isNaN(topN)} onClick={() => void build()}>
+          Build claim list
+        </Button>
+      </div>
+      {err && (
+        <Callout tone="danger" icon="alert">
+          {err}
+        </Callout>
+      )}
+      {snap && (
+        <div className="pba-snap px-frame stack">
+          <div className="pba-counts">
+            <div>
+              <b className="num">{fmtInt(snap.count)}</b>
+              <span className="faint small">wallets in total</span>
+            </div>
+            <div>
+              <b className="num">{fmtInt(snap.params.fromBoard)}</b>
+              <span className="faint small">from the leaderboard</span>
+            </div>
+            <div>
+              <b className="num">{fmtInt(snap.params.winners)}</b>
+              <span className="faint small">event winners</span>
+            </div>
+            <div>
+              <b className="num">{fmtInt(snap.params.excluded.length)}</b>
+              <span className="faint small">left out (banned)</span>
+            </div>
+          </div>
+          <KeyValues
+            rows={[
+              { k: "Merkle root", v: <code className="mono small break">{snap.root}</code> },
+              { k: "Snapshot", v: `#${snap.id} · ${snap.name}${snap.finalized ? " · final" : " · draft"}` },
+              { k: "On-chain claimRoot", v: onchain === undefined ? "…" : onchain === ZERO_ROOT ? "not set" : <code className="mono small break">{onchain}</code> },
+              ...(genesis ? [{ k: "Genesis", v: <span className="mono small">{short(genesis.address)}</span> }] : []),
+            ]}
+          />
+          {genesis && genesis.reserve > 0n && BigInt(snap.count) > genesis.reserve - genesis.reserveMinted && (
+            <Callout tone="danger" icon="alert">
+              {fmtInt(snap.count)} claims but only {fmtInt(genesis.reserve - genesis.reserveMinted)} reserve tokens are left: the last claimers would get SoldOut.
+            </Callout>
+          )}
+          {!sound && (
+            <Callout tone="danger" icon="alert">
+              The list does not check out: {broken.length ? `${fmtInt(broken.length)} proof${broken.length === 1 ? "" : "s"} do not lead to the root` : "the wallet count does not match"}. Do not publish it; rebuild it and report this.
+            </Callout>
+          )}
+          <div className="row tight wrap-row">
+            <Button icon="download" disabled={!sound} onClick={() => download(fileName, fileText, "application/json")}>
+              Download {fileName}
+            </Button>
+            {!snap.finalized && (
+              <Button
+                variant="ghost"
+                icon="lock"
+                loading={finalizing}
+                onClick={async () => {
+                  if (!window.confirm("Finalize this snapshot? It can never change afterwards.")) return;
+                  setFinalizing(true);
+                  try {
+                    await api.finalize(snap.id);
+                    setSnap({ ...snap, finalized: true });
+                  } catch (e) {
+                    setErr(errText(e));
+                  } finally {
+                    setFinalizing(false);
+                  }
+                }}
+              >
+                Finalize snapshot
+              </Button>
+            )}
+            <Button variant="gold" icon="send" disabled={!genesis || !isCosigner || sameRoot || !sound || !!busy} onClick={() => setConfirm(true)}>
+              {sameRoot ? "Root already on chain" : "Send setClaimRoot"}
+            </Button>
+          </div>
+          <p className="hint">
+            Put the file at app/public/claims/{fileName} and deploy the site before or right after the root goes on chain: the mint box only offers a claim when the file's root equals the on-chain claimRoot.
+            {!isCosigner && (
+              <>
+                {" "}
+                setClaimRoot is enabled only for the house account's cosigner{cosigner ? <> (<span className="mono">{short(cosigner)}</span>)</> : null}.
+              </>
+            )}
+          </p>
+        </div>
+      )}
+      <Modal
+        open={confirm && !!snap && !!genesis}
+        onClose={() => setConfirm(false)}
+        title="Publish the claim root?"
+        description="This lets every wallet on the list claim one free reserve token from the public start. It replaces any earlier root; wallets that already claimed stay claimed."
+        footer={
+          <>
+            <Button onClick={() => setConfirm(false)}>Cancel</Button>
+            <Button
+              variant="gold"
+              loading={busy === "Set claim root"}
+              disabled={!!busy}
+              onClick={async () => {
+                if (!chain || !snap || !genesis || !sound) return;
+                const ok = await run("Set claim root", () => setClaimRoot(chain, genesis.address, snap.root as Hex));
+                if (ok) setConfirm(false);
+              }}
+            >
+              Send transaction
+            </Button>
+          </>
+        }
+      >
+        {snap && genesis && (
+          <KeyValues
+            rows={[
+              { k: "Collection", v: <span className="mono small">{genesis.address}</span> },
+              { k: "Root", v: <code className="mono small break">{snap.root}</code> },
+              { k: "Wallets", v: `${fmtInt(snap.count)} (${fmtInt(snap.params.fromBoard)} top + ${fmtInt(snap.params.winners)} event)` },
+              { k: "Reserve left", v: fmtInt(genesis.reserve - genesis.reserveMinted) },
+              { k: "From wallet", v: chain ? <span className="mono small">{short(chain.account)}</span> : "—" },
+            ]}
+          />
+        )}
+      </Modal>
+    </div>
+  );
+}

@@ -13,8 +13,41 @@ const TreasuryOnly = lazy(() => import("./pages/Admin").then((m) => ({ default: 
 const Treasury = lazy(() => import("./pages/Treasury").then((m) => ({ default: m.Treasury })));
 const Docs = lazy(() => import("./pages/Docs").then((m) => ({ default: m.Docs })));
 const TreasuryKeys = lazy(() => import("./pages/TreasuryKeys").then((m) => ({ default: m.TreasuryKeys })));
+const Pebbles = lazy(() => import("./pages/Pebbles").then((m) => ({ default: m.Pebbles })));
+// Pebbles toasts / referral prompt and the testnet intro load after the first paint.
+const PebblesLayer = lazy(() => import("./components/PebblesLayer"));
+const TestnetIntro = lazy(() => import("./components/TestnetIntro").then((m) => ({ default: m.TestnetIntro })));
 import { BottomTabBar, Footer, Header } from "./components/Shell";
 import { ToastRegion } from "./components/Toasts";
+import { TestEthHost, TestnetRibbon } from "./components/Testnet";
+import { captureRef, IS_TESTNET } from "./lib/pebbles";
+
+// A referral link (#/?ref=CODE) is remembered for 7 days and taken out of the address bar.
+captureRef();
+
+const INTRO_SEEN = "qwaddle:testnet-intro";
+function introSeen() {
+  try {
+    return sessionStorage.getItem(INTRO_SEEN) === "1";
+  } catch {
+    return true;
+  }
+}
+
+/** True once the browser is idle after the first paint (or after 2 s at the latest). */
+function useAfterFirstPaint() {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const w = window as Window & { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
+    if (w.requestIdleCallback) {
+      const id = w.requestIdleCallback(() => setReady(true), { timeout: 2000 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const id = window.setTimeout(() => setReady(true), 1200);
+    return () => window.clearTimeout(id);
+  }, []);
+  return ready;
+}
 import { Backdrop, Button, ButtonLink, EmptyState, Loading } from "./components/ui";
 
 /** Key that changes when the page (not just a tab) changes; drives the page-in transition. */
@@ -46,7 +79,7 @@ function AdminGate() {
   return <Admin />;
 }
 
-const RESET_KEY = "qwaddle:notice:testnet-reset-v5";
+const RESET_KEY = "qwaddle:notice:testnet-reset-v6";
 
 /** One-time notice after the testnet contracts were replaced; dismissed per browser. */
 function ResetNotice() {
@@ -55,7 +88,7 @@ function ResetNotice() {
   return (
     <div className="strip" role="status">
       <span>
-        Testnet was upgraded again on Dec 7 (direct payouts, burn-to-launch, team reserve and security fixes). Vaults and NFTs from the earlier test contracts stay on those contracts and are not shown here; open a new vault to keep testing.
+        Testnet was redeployed with the new contracts (free Genesis claims for winners, launches open to everyone). Vaults and NFTs from the earlier test contracts stay on those contracts and are not shown here; open a new vault to keep testing.
       </span>
       <button
         type="button"
@@ -76,6 +109,8 @@ export function App() {
   const route = useRoute();
   const [query, setQuery] = useState("");
   const key = pageKey(route);
+  const idle = useAfterFirstPaint();
+  const [intro, setIntro] = useState(() => IS_TESTNET && !introSeen());
 
   // Each page gets its own tab title (a layout effect, so pages that load their name later
   // can refine it in their own effects). After an in-app navigation the remounted page
@@ -102,6 +137,7 @@ export function App() {
       <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>
         Skip to content
       </a>
+      <TestnetRibbon />
       <Header route={route} query={query} setQuery={setQuery} />
       <ResetNotice />
       {/* The treasury key page works offline and before a deployment exists; network errors are noise there. */}
@@ -136,6 +172,7 @@ export function App() {
           {route.page === "treasury-keys" && <TreasuryKeys />}
           {route.page === "treasury" && <Treasury />}
           {route.page === "docs" && <Docs section={route.section} />}
+          {route.page === "pebbles" && <Pebbles />}
           {route.page === "notfound" && <NotFound />}
         </div>
         </Suspense>
@@ -144,6 +181,13 @@ export function App() {
       <Footer />
       <BottomTabBar route={route} />
       <ToastRegion />
+      <TestEthHost />
+      {idle && (
+        <Suspense fallback={null}>
+          <PebblesLayer />
+          {intro && route.page !== "treasury-keys" && <TestnetIntro onClose={() => setIntro(false)} />}
+        </Suspense>
+      )}
     </div>
   );
 }

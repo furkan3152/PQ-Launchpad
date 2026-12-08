@@ -14,6 +14,8 @@ import { hasKeyFile } from "../lib/keystore";
 import { MILESTONE_TITLES, launchMilestones } from "../lib/milestones";
 import { go } from "../router";
 import { Countdown, MintStages, NextStageCompact, useGenesisStages, useStageNow, useTick } from "../components/MintStages";
+import { FreeClaim } from "../components/FreeClaim";
+import { LowBalanceHint } from "../components/Testnet";
 import {
   Badge,
   Button,
@@ -324,6 +326,7 @@ function Hero({ col, data }: { col: Collection; data?: HomeData }) {
                 <MintControls col={col} state={state} showView onMinted={onMinted} />
               </>
             )}
+            <FreeClaim col={col} />
             {party && <MintParty key={party.key} n={party.n} first={party.first} col={col} onClose={() => setParty(null)} />}
           </div>
         </div>
@@ -359,6 +362,7 @@ function Hero({ col, data }: { col: Collection; data?: HomeData }) {
               <Progress value={Number(col.totalMinted)} max={Number(col.maxSupply)} label={`${col.name} minted`} variant="thin" />
               {state === "soon" && <MintStages col={col} stages={stages} />}
               <MintControls col={col} state={state} onDone={() => setSheet(false)} onMinted={onMinted} />
+              <FreeClaim col={col} />
               <p className="hint">Minted straight into your vault.</p>
             </div>
           </Sheet>
@@ -499,6 +503,7 @@ function MintControls({
           You minted {fmtInt(mine)} of {fmtInt(col.maxPerWallet)} allowed per wallet.
         </div>
       )}
+      {live && <LowBalanceHint />}
     </div>
   );
 }

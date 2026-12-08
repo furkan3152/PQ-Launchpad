@@ -2,7 +2,7 @@
   "name": "qwaddle-rpc-gateway",
   "version": "1.0.0",
   "private": true,
-  "description": "Read-only caching JSON-RPC gateway for the Qwaddle dapp (Robinhood Chain).",
+  "description": "Read-only caching JSON-RPC gateway for the Qwaddle dapp (Robinhood Chain), plus the Pebbles XP API.",
   "type": "module",
   "main": "server.js",
   "engines": {
@@ -10,6 +10,12 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "test:pg": "node --test --test-concurrency=1 test/*.test.js"
+  },
+  "dependencies": {
+    "@openzeppelin/merkle-tree": "^1.0.8",
+    "pg": "^8.23.1",
+    "viem": "^2.58.10"
   }
 }

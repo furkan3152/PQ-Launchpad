@@ -7,7 +7,7 @@ export class Stats {
   }
 
   static zero() {
-    return { requests: 0, items: 0, hits: 0, misses: 0, coalesced: 0, swr: 0, stale: 0, upstreamCalls: 0, upstreamErrors: 0, lagRetries: 0, rateLimited: 0, rejected: 0 };
+    return { requests: 0, items: 0, hits: 0, misses: 0, coalesced: 0, swr: 0, stale: 0, upstreamCalls: 0, upstreamErrors: 0, lagRetries: 0, rateLimited: 0, rejected: 0, pebbles: 0 };
   }
 
   inc(name, by = 1) {

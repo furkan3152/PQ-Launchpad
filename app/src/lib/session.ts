@@ -865,6 +865,27 @@ export async function mint(c: Chain, collection: Address, quantity: bigint, toAc
 }
 
 /**
+ * Claims one free reserve token for the connected wallet (collection.claimReserve) into
+ * `toAccountId`, with the wallet's Merkle proof from the claim list. Free: no ETH is sent.
+ * Simulated first, so a refused claim (not open, already claimed, bad proof) fails before
+ * the wallet opens. The token joins the same commit-reveal draw as a mint.
+ */
+export async function claimReserve(c: Chain, collection: Address, proof: readonly Hex[], toAccountId: bigint) {
+  await assertCollection(c, collection);
+  const args = [proof, toAccountId] as const;
+  await c.publicClient.simulateContract({ address: collection, abi: collectionAbi, functionName: "claimReserve", args, account: c.account });
+  return wait(c, await c.walletClient.writeContract({
+    address: collection,
+    abi: collectionAbi,
+    functionName: "claimReserve",
+    args,
+    account: c.account,
+    chain: c.walletClient.chain,
+    gas: await collectionGas(c, { address: collection, abi: collectionAbi, functionName: "claimReserve", args, account: c.account } as never),
+  }));
+}
+
+/**
  * Mints `quantity` free from the collection's team reserve, always into the creator account
  * (PQ #1 for Genesis). Only that account's current cosigner may call it; handing reserve
  * items to anyone else is an LMS-signed transfer from PQ #1. The tokens join the same
@@ -880,6 +901,17 @@ export async function reserveMint(c: Chain, collection: Address, quantity: bigin
     chain: c.walletClient.chain,
     gas: await collectionGas(c, { address: collection, abi: collectionAbi, functionName: "reserveMint", args: [quantity], account: c.account } as never),
   }));
+}
+
+/**
+ * Publishes (or replaces, or with 0 turns off) the Merkle root of the free-claim list of a
+ * collection with a reserve. Only the creator account's current cosigner (the house account
+ * for Genesis) may call it. Simulated first so a refusal costs nothing.
+ */
+export async function setClaimRoot(c: Chain, collection: Address, root: Hex) {
+  await assertCollection(c, collection);
+  const { request } = await c.publicClient.simulateContract({ address: collection, abi: collectionAbi, functionName: "setClaimRoot", args: [root], account: c.account });
+  return wait(c, await c.walletClient.writeContract({ ...request, account: c.account, chain: c.walletClient.chain }));
 }
 
 /**

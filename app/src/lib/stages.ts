@@ -58,7 +58,7 @@ export function msUntil(at: number): number {
 
 // ------------------------------------------------------------------ stages
 
-export type StageKey = "team" | "public";
+export type StageKey = "team" | "winners" | "public";
 export type StageStatus = "upcoming" | "live" | "ended" | "soldout";
 
 export interface Stage {
@@ -89,7 +89,7 @@ export function teamStageAt(col: Collection, stages: GenesisStages | undefined):
 /**
  * The stage rows at time `now`. `priceText` formats the mint price ("0.01 ETH" or "Free").
  */
-export function mintStages(col: Collection, stages: GenesisStages | undefined, now: number, priceText: string): Stage[] {
+export function mintStages(col: Collection, stages: GenesisStages | undefined, now: number, priceText: string, winners?: { count: number | null }): Stage[] {
   const out: Stage[] = [];
   const start = Number(col.startTime);
   const teamAt = teamStageAt(col, stages);
@@ -99,11 +99,29 @@ export function mintStages(col: Collection, stages: GenesisStages | undefined, n
     out.push({
       key: "team",
       name: "Team",
-      sub: `${fmt(col.reserve)} free · team reserve`,
+      // With a claim list, part of the reserve goes to the winners: the team share is the rest.
+      sub: `${fmt(teamShare(col, winners))} free · team reserve`,
       status,
       startsAt: teamAt,
       endsAt: start,
       detail: status === "upcoming" ? null : done ? `${fmt(col.reserve)} minted` : `${fmt(col.reserveMinted)} / ${fmt(col.reserve)} minted`,
+      active: false,
+    });
+  }
+  // Winners: wallets on the claim list (claimRoot set) claim one free reserve token each,
+  // from the public start (claimReserve uses the same sale window as mint).
+  if (hasClaims(col)) {
+    const allTaken = col.reserveMinted >= col.reserve;
+    const closed = col.endTime !== 0n && now > Number(col.endTime);
+    const status: StageStatus = !col.sealed || now < start ? "upcoming" : allTaken || closed ? "ended" : "live";
+    out.push({
+      key: "winners",
+      name: "Winners",
+      sub: winners?.count ? `${fmt(BigInt(winners.count))} free claims` : "Free claims for listed wallets",
+      status,
+      startsAt: start,
+      endsAt: col.endTime !== 0n ? Number(col.endTime) : null,
+      detail: status === "ended" && allTaken ? "All claimed" : null,
       active: false,
     });
   }
@@ -139,6 +157,17 @@ export function nextBoundary(col: Collection, stages: GenesisStages | undefined,
   let best: number | null = null;
   for (const t of ts) if (t !== null && t > now && (best === null || t < best)) best = t;
   return best;
+}
+
+/** Reserve tokens the team mints itself: the reserve minus the free claims, when both are known. */
+function teamShare(col: Collection, winners?: { count: number | null }): bigint {
+  const n = hasClaims(col) && winners?.count ? BigInt(winners.count) : 0n;
+  return col.reserve > n ? col.reserve - n : col.reserve;
+}
+
+/** The collection has a free-claim list on chain (claimRoot != 0). */
+export function hasClaims(col: Pick<Collection, "claimRoot" | "reserve">): boolean {
+  return col.reserve > 0n && !!col.claimRoot && !/^0x0*$/.test(col.claimRoot);
 }
 
 // ------------------------------------------------------------------ text

@@ -30,6 +30,8 @@ export function titleFor(route: Route): string {
       return docTitle("Treasury");
     case "docs":
       return docTitle("Docs");
+    case "pebbles":
+      return docTitle("Pebbles");
     case "notfound":
       return docTitle("Nothing here");
   }

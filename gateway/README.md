@@ -1,13 +1,18 @@
 # qwaddle-rpc: read-only JSON-RPC gateway
 
-A small Node 22 server with no runtime dependencies (`node:http`, global `fetch`). It sits
+A small Node 22 server (`node:http`, global `fetch`). It sits
 between the Qwaddle site and the Robinhood Chain RPC (chain 4663). It answers reads from a
 short cache. When many users send the same request at the same time, it makes one upstream
 call and shares the answer, so the number of upstream calls stays about the same as the
 number of users grows.
 
+The same server also hosts the **Pebbles** XP API under `/pebbles/*` (see [Pebbles](#pebbles-xp) below).
+The RPC proxy itself needs no dependencies; `pg`, `viem` and `@openzeppelin/merkle-tree` are
+loaded only when `DATABASE_URL` is set.
+
 ```
-npm test               # unit tests (node:test)
+npm ci
+npm test               # unit tests (node:test), no database needed
 node server.js         # PORT=8080 by default; listens on 0.0.0.0
 ```
 
@@ -16,6 +21,7 @@ node server.js         # PORT=8080 by default; listens on 0.0.0.0
 - `POST /`: JSON-RPC 2.0, single requests or batches (1 to 50 items). Body limit 256 KB. Answers keep the request ids and order.
 - `GET /health`: always 200. Returns upstream status (host only), chain head, cache size, totals and memory.
 - `OPTIONS`: CORS preflight.
+- `/pebbles/*`: the Pebbles XP API (below).
 
 Only these read methods are allowed: `eth_chainId net_version eth_blockNumber eth_call eth_getLogs
 eth_getBalance eth_getCode eth_getStorageAt eth_getTransactionCount eth_getTransactionByHash
@@ -72,7 +78,7 @@ keys, so logs and `/health` show only the host.
 - **Sizes:** an upstream answer larger than `UPSTREAM_MAX_BYTES` (10 MB) and a client answer larger than `RESPONSE_MAX_BYTES` (10 MB) are replaced with error -32005, so a huge log scan cannot exhaust the 512 MB instance.
 - **Slow clients:** request headers must arrive within 10 s and the whole request within 20 s; idle keep-alive connections close after 65 s.
 - **Malformed bodies** (parse errors, empty or oversized batches) also use the client's rate-limit tokens.
-- **CORS:** `ALLOWED_ORIGINS` is a comma-separated list. Default: `https://qwaddle.app,https://www.qwaddle.app,http://localhost:*,http://127.0.0.1:*`. `:*` matches any port. Allowed origins are reflected back with `Vary: Origin`. Any other browser origin gets 403. Requests without an `Origin` header, such as tools and curl, are allowed but still rate-limited.
+- **CORS:** `ALLOWED_ORIGINS` is a comma-separated list. Default: `https://qwaddle.app,https://www.qwaddle.app,https://qwaddle-testnet.onrender.com,http://localhost:*,http://127.0.0.1:*`. `:*` matches any port. Allowed origins are reflected back with `Vary: Origin`. Any other browser origin gets 403. Requests without an `Origin` header, such as tools and curl, are allowed but still rate-limited.
 
 ## Logs
 
@@ -84,8 +90,9 @@ and exits within 10 s.
 
 ## Deploy on Render
 
-Create a web service with runtime Node, root directory `gateway`, build command `npm ci || true` and
-start command `node server.js`. Set the health check path to `/health`. Render sets `PORT` itself.
+Create a web service with runtime Node, root directory `gateway`, build command `npm ci` and
+start command `node server.js`. (`npm ci` now installs the Pebbles dependencies; the old
+`npm ci || true` would hide a failed install, so change it in `/render.yaml` too.) Set the health check path to `/health`. Render sets `PORT` itself.
 See `render-snippet.yaml` for the blueprint entry. Set `UPSTREAM_URLS` in the dashboard, since it
 may hold a key. If it is left empty, the gateway uses the public Robinhood Chain RPC.
 
@@ -97,3 +104,129 @@ node loadtest/run.mjs http://127.0.0.1:8080 500 20 120 5   # users, poll s, dura
 ```
 
 `UPSTREAM_ORIGIN` (default `https://qwaddle.app`, empty to disable): sent as the `Origin` header on upstream requests, so a provider key restricted to the site's domain (Alchemy domain allowlist) accepts the gateway's server-side calls.
+
+## Pebbles XP
+
+Pebbles (penguins gift pebbles to each other) are Qwaddle's points. The gateway indexes the vault and
+factory events of each configured chain into Postgres and awards Pebbles per wallet. A wallet
+is the **cosigner** of a PQ account (the ordinary ECDSA wallet that sends its transactions),
+lowercased; Pebbles are kept per `(chainId, wallet)`. Every award is one row in `pebbles_ledger`
+(wallet, chain, kind, points, ref = `txHash:logIndex` / `referral:<wallet>` / `admin:<uuid>`,
+event time, block), so every total is an auditable `SUM`. The admin panel stores and manages
+these wallets (bans, adjustments, claim lists for the mainnet allowlist).
+
+### Environment
+
+| Variable | Meaning |
+|---|---|
+| `DATABASE_URL` | Postgres connection string (Neon). Unset: `/pebbles/*` answers 503, the RPC proxy works as before. TLS with a verified certificate is used unless the host is `localhost` (`PEBBLES_DB_SSL=0/1` forces it off/on); a `sslmode` in the URL is ignored. |
+| `PEBBLES_CHAINS` | JSON list of chains to index (exact production value below). Each entry needs `vault`, `factory` and `deployBlock`, or a `deployment` URL of the site's `deployments/<chainId>.json` (inline values win, and an entry with all three inline is never re-checked). Optional `startBlock`. The `rpc` may hold a key: logs show its host only. Unset: no indexing (the API still serves what is stored). The chain named `testnet` is the season chain; the first entry is the default `chain` of the API. |
+| `PEBBLES_TESTNET_CUTOFF` | End of season `testnet1`, unix seconds. Default `1796932800` (2026-12-10 20:00 UTC). |
+| `ADMIN_WALLETS` | Comma list of admin wallet addresses. |
+| `ADMIN_TOKEN_SECRET` | HMAC key for admin tokens, at least 32 characters. Unset, short, or no `ADMIN_WALLETS`: every `/pebbles/admin/*` route answers 503. |
+| `PEBBLES_CHUNK_BLOCKS` (2000), `PEBBLES_CONFIRMATIONS` (20), `PEBBLES_POLL_MS` (15000), `PEBBLES_CHUNK_PAUSE_MS` (300), `PEBBLES_CURSOR_FLUSH_MS` (600000), `PEBBLES_DEPLOYMENT_RECHECK_MS` (600000), `PEBBLES_RPC_TIMEOUT_MS` (15000), `PEBBLES_CACHE_MS` (10000), `PEBBLES_DB_POOL_MAX` (4), `PEBBLES_SEASON_CHAIN` | Tuning. |
+
+**`PEBBLES_CHAINS` to use in production** (one line; both chains read their addresses from the
+site's deployment file and re-read it every `PEBBLES_DEPLOYMENT_RECHECK_MS`, so a redeploy is
+followed without changing the env):
+
+```
+[{"chainId":46630,"name":"testnet","rpc":"https://rpc.testnet.chain.robinhood.com","deployment":"https://qwaddle-testnet.onrender.com/deployments/46630.json"},{"chainId":4663,"name":"mainnet","rpc":"https://rpc.mainnet.chain.robinhood.com","deployment":"https://qwaddle.app/deployments/4663.json"}]
+```
+
+### Rules (`src/pebbles/rules.js`, one place to tune)
+
+| Action (event) | Pebbles | Limits |
+|---|---|---|
+| Open a PQ account (`AccountOpened`) | +50 | once per wallet per chain |
+| Mint (`NftMinted`, any collection, any price) | +10 per item | 30 items per wallet per UTC day; reserve mints (team `reserveMint` and Merkle `claimReserve`, seen by their `ReserveMinted` / `ReserveClaimed` log in the same tx) never count |
+| List (`Listed`) | +2 | 10 listings per wallet per UTC day |
+| Buy / sell (`Sold`) | +15 buyer, +15 seller | nothing if both sides are the same account or the same wallet, or the seller's wallet paid; price ≥ 0.0001 ETH; 3 earning trades per wallet pair per UTC day; 300 trade Pebbles per wallet per UTC day |
+| Launch a collection (`CollectionCreated`) | +200 | first 3 launches per wallet per chain |
+| Your collection minted by another wallet | +2 per item | 500 Pebbles per collection |
+| Burn a launch pass for a credit (`LaunchCreditEarned`) | +20 | |
+| Referral | referrer +100, referred +25 | once per referred wallet, when it has an open PQ account **and** a mint or an earning trade; a referrer is paid for its first 25 qualifying referred wallets per chain only (`referralsPaidPerReferrer`), later ones still get their own +25 |
+
+Days are UTC days of the block time. The wallet of an account is its cosigner at the time of
+the event (`AccountOpened`, then `CosignerChanged`). A mint earns for the cosigner of the
+account the items were minted into. Banned wallets keep their rows but are left out of the
+leaderboard, the CSV export and claim lists.
+
+**Referrals.** Every wallet has an 8-character code (Crockford base32 of `keccak256("qwaddle-referral:" + wallet)`);
+a code works once its wallet has opened a PQ account on that chain. A wallet binds one referrer,
+once, before opening its account or within 24 h after, by signing (EIP-191 `personal_sign`):
+
+```
+Qwaddle referral
+Chain: 46630
+Wallet: 0x…            (the signing wallet)
+Referrer: ABCD1234
+Issued: 2026-12-08T12:00:00.000Z   (at most 10 min old, 2 min in the future)
+```
+
+Self-referrals and cycles are refused. A replay of the same signed message is harmless (the
+bind is already set). The window is checked again at payout: a bind accepted while the indexer
+had not yet seen the account, but made more than 24 h after the account opened, never pays.
+
+### Indexer
+
+One loop per chain: `eth_getLogs` over the vault and factory (all needed event topics in one call)
+in chunks of `PEBBLES_CHUNK_BLOCKS`, only up to `head - PEBBLES_CONFIRMATIONS`, so a reorg of the
+last blocks never reaches the database. For mints it also reads `ReserveMinted` and `ReserveClaimed` of the minted
+collections. Blocks with events get their timestamp (`eth_getBlockByNumber`, 4 at a time). A
+chunk with events is one database transaction together with the cursor, and every event is
+applied at most once (`pebbles_seen` on `chainId, txHash, logIndex`), so a crash or two instances
+running at once during a deploy never double count. Empty chunks only move the cursor in memory;
+it is written every `PEBBLES_CURSOR_FLUSH_MS` and at shutdown. A refused range is halved (down to
+50 blocks); errors back off from 5 s to 5 min. It talks to the chain RPC directly, one request
+at a time, so it does not load the gateway's own upstream. The chain id is checked at start.
+
+There is one cursor per deployment (`vault|factory`) of a chain. With a `deployment` URL the file
+is re-read every `PEBBLES_DEPLOYMENT_RECHECK_MS`; when the testnet is redeployed (new vault or
+factory) the indexer switches to it and scans it from its own `deployBlock`, even if that is below
+the old deployment's cursor. Awards from the old deployment stay in the ledger (Pebbles are per
+wallet and chain, so a wallet that already opened an account or used its 3 counted launches
+there does not earn them again).
+
+To re-index from scratch, stop the service and drop the `pebbles_*` tables (they are recreated at
+boot); bans, lists and snapshots are lost with them, so export first.
+
+### Public API
+
+All JSON, same CORS and per-IP rate limit as the RPC (1 token per request); no IPs are logged.
+`chain` defaults to the first chain in `PEBBLES_CHAINS`; `season=testnet1` counts only events before
+`PEBBLES_TESTNET_CUTOFF` (later events still earn Pebbles, all-time totals include them).
+
+- `GET /pebbles/config`: rules, chains, seasons (with the cutoff), message templates.
+- `GET /pebbles/status`: indexer cursor, head and lag per chain.
+- `GET /pebbles/leaderboard?chain=46630&season=testnet1&limit=100&offset=0` → `[{rank, wallet, pebbles}]` (limit ≤ 500; total in `X-Total-Count`). Order: Pebbles, then whoever got there first (older last award), then address.
+- `GET /pebbles/wallet/:address?chain=&season=` → `{pebbles, rank, breakdown, referralCode, referredBy, referralPaid, openedAt, canBindReferral, bindDeadline, banned, recent}`.
+- `POST /pebbles/referral` `{message, signature}` → binds (see above). 400 bad/stale/self/cycle, 401 wrong signer, 404 unknown code, 409 already bound or window passed.
+- `GET /pebbles/claim/:snapshotId/:address` → `{root, eligible, proof}` for a **finalized** snapshot.
+
+### Admin API (`/pebbles/admin/*`)
+
+Log in by signing `Qwaddle admin\nIssued: <ISO time>\nNonce: <16-128 random chars [A-Za-z0-9_-]>`
+with a wallet in `ADMIN_WALLETS` and `POST /pebbles/admin/login {message, signature}`. The answer
+holds a token valid for 30 min (`Authorization: Bearer <token>`); nonces are single-use, messages
+at most 10 min old. A token stops working when its wallet leaves `ADMIN_WALLETS`. Every change
+is written to `pebbles_audit`.
+
+- `GET me`, `GET status`, `GET audit?limit=`
+- `GET wallets?chain=&season=&q=<part of address>&banned=include|exclude|only&limit=&offset=` → totals and breakdowns
+- `GET wallet/:address`, `GET export.csv?chain=&season=` (banned left out)
+- `GET bans`, `POST ban {wallet, reason}`, `POST unban {wallet}` (bans apply on every chain)
+- `POST adjust {chain, wallet, points (±), reason, inSeason?}`: a ledger row of kind `admin`; `inSeason: true` dates it inside season testnet1 even after the cutoff
+- `GET lists?chain=`, `POST lists {chain, label, addresses}`: set or replace an event winners list (empty list deletes it)
+- `POST claimlist {chain?, season = "testnet1", top = 111, labels? (default ["event"] when a list labelled `event` exists on that chain and is not in `excludeLabels`, else none), excludeLabels? (default none; a list cannot be in both), name?}`: every unbanned address of the `labels` lists (taken first), plus the best `top` unbanned leaderboard wallets with Pebbles > 0 that are not already in, skipping every wallet on an `excludeLabels` list; deduplicated, so the list has exactly `top` leaderboard wallets plus the unbanned winners. The Genesis plan (222 claims = top 111 by testnet Pebbles + 111 event winners) is: `POST lists {chain: 46630, label: "event", addresses: [...111]}`, then `POST claimlist {}`; check `count` (222 when the winners are 111 distinct unbanned wallets), `params.fromBoard` (111) and `params.winners`. Send `labels: []` for the top N only. Returns the addresses, the Merkle root and every proof, computed exactly like OpenZeppelin `StandardMerkleTree.of(addresses.map(a => [a]), ["address"])` (on-chain: `MerkleProof.verify(proof, root, keccak256(bytes.concat(keccak256(abi.encode(account)))))`), and stores it as a draft snapshot.
+- `GET snapshots?chain=`, `GET snapshots/:id?proofs=1`, `POST snapshots/:id/finalize` (immutable afterwards; a database trigger refuses any change), `POST snapshots/:id/delete` (drafts only)
+
+### Tests against Postgres
+
+`npm test` runs every Pebbles test against an in-memory store. To run them against a real Postgres
+too (the same tests, the same assertions), point `PEBBLES_TEST_DATABASE_URL` at a **throwaway**
+database (its `pebbles_*` tables are dropped) and run them one file at a time:
+
+```
+PEBBLES_TEST_DATABASE_URL=postgres://user@127.0.0.1:5432/pebblestest npm run test:pg
+```

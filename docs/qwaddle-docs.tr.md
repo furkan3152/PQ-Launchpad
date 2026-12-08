@@ -4,7 +4,7 @@ Qwaddle, Robinhood Chain üzerinde çalışan bir NFT pazar yeri ve launchpad'di
 
 > **Denetlenmemiş beta.** Kontratlar harici bir güvenlik incelemesinden geçmedi. Yalnızca kaybetmeyi göze alabileceğiniz tutarlar kullanın. Testnet'te (zincir kimliği 46630) yalnızca test fonları kullanın.
 
-Bu belge önce koleksiyonerler, sonra yaratıcılar, sonra teknik okuyucular için yazıldı. Aşağıdaki her sayı kontratlardan ve uygulama kodundan alındı. Dağıtım sırasında belirlenen değerler için uygulamadaki Docs sayfası (İngilizce) zincirden canlı okunan değeri de gösterir. Bu dosya `docs/qwaddle-docs.md` ile aynı yapıdadır.
+Bu belge önce koleksiyonerler, sonra yaratıcılar, sonra teknik okuyucular için yazıldı. Aşağıdaki her sayı kontratlardan, uygulama kodundan veya (Pebbles için) Qwaddle sunucusunun kurallarından alındı. Dağıtım sırasında belirlenen değerler için uygulamadaki Docs sayfası (İngilizce) zincirden canlı okunan değeri de gösterir. Bu dosya `docs/qwaddle-docs.md` ile aynı yapıdadır.
 
 ## İçindekiler
 
@@ -12,15 +12,17 @@ Bu belge önce koleksiyonerler, sonra yaratıcılar, sonra teknik okuyucular iç
 2. [Tek resimde nasıl çalışır](#2-tek-resimde-nasıl-çalışır)
 3. [Başlarken](#3-başlarken)
 4. [Genesis](#4-genesis)
-5. [Pazar yeri](#5-pazar-yeri)
-6. [Fayda, hazine ve launchpad](#6-fayda-hazine-ve-launchpad)
-7. [Güvenlik modeli](#7-güvenlik-modeli)
-8. [Teknik başvuru](#8-teknik-başvuru)
-9. [SSS](#9-sss)
+5. [Pebbles](#5-pebbles)
+6. [Testnet](#6-testnet)
+7. [Pazar yeri](#7-pazar-yeri)
+8. [Fayda, hazine ve launchpad](#8-fayda-hazine-ve-launchpad)
+9. [Güvenlik modeli](#9-güvenlik-modeli)
+10. [Teknik başvuru](#10-teknik-başvuru)
+11. [SSS](#11-sss)
 
 ## 1. Qwaddle nedir
 
-Qwaddle, bir EVM zinciri olan Robinhood Chain üzerinde piksel sanatı NFT'ler için bir pazar yeri ve launchpad'dir. Ürün basabilir (mint), listeleyebilir, satın alabilir ve gönderebilirsiniz; onaylı yaratıcılar kendi koleksiyonlarını başlatabilir.
+Qwaddle, bir EVM zinciri olan Robinhood Chain üzerinde piksel sanatı NFT'ler için bir pazar yeri ve launchpad'dir. Ürün basabilir (mint), listeleyebilir, satın alabilir ve gönderebilirsiniz; yaratıcılar kendi koleksiyonlarını başlatabilir (bkz. [Launchpad durumu](#launchpad-durumu)).
 
 **Neden var.** Normal kripto cüzdanları ECDSA ile imzalar. Shor algoritmasını çalıştıran yeterince büyük bir kuantum bilgisayar, teoride bir ECDSA özel anahtarını açık anahtarından çıkarabilir; işlem göndermiş her cüzdan da açık anahtarını yayımlamış olur. LMS (RFC 8554) gibi hash tabanlı imzalar yalnızca bir hash fonksiyonunun (burada SHA-256) güvenliğine dayanır. Hash fonksiyonlarına karşı bilinen en iyi kuantum saldırısı olan Grover algoritması yalnızca sınırlı (karekök düzeyinde) bir hızlanma sağlar ve 256 bitlik bir hash bunu karşılayacak boyuttadır. Hiçbir sistem gelecekteki her saldırıya karşı koruma vaat edemez; LMS, Shor algoritmasının hedef aldığı belirli zayıflığı ortadan kaldırır.
 
@@ -60,7 +62,7 @@ Satın alma, mint ve yatırma yalnızca cüzdan ister, çünkü bunlar kasaya ya
 
 1. Uygulamayı açın ve **Connect wallet**'a tıklayın. EVM zincirlerini destekleyen her tarayıcı cüzdanı çalışır.
 2. Uygulama cüzdandan Robinhood Chain'e geçmesini ister (zincir kimliği 4663; testnet 46630). Cüzdan ağı tanımıyorsa uygulama, herkese açık RPC ile (`https://rpc.mainnet.chain.robinhood.com`, testnet `https://rpc.testnet.chain.robinhood.com`) ağı eklemesini ister.
-3. Gas için Robinhood Chain üzerinde biraz ETH'ye ihtiyacınız var.
+3. Gas için Robinhood Chain üzerinde biraz ETH'ye ihtiyacınız var. Testnet'te ücretsiz test ETH'sini bir faucet'ten alın (bkz. [Testnet](#6-testnet)).
 
 ### PQ hesabı oluşturun
 
@@ -97,15 +99,37 @@ Genesis (Qwaddle Genesis, sembol QWG) ana (house) koleksiyondur: 32x32 ızgarada
 
 | Kural | Değer |
 |---|---|
-| Arz | Toplam 3.333: halka açık mint için 3.183 ve 150'lik ekip rezervi |
-| Ekip rezervi | 150 ürün, ana hesabın cosigner'ı tarafından ücretsiz (ödeme olmadan), her zaman ana hesap PQ #1'e basılır. Birine vermek, PQ #1'den LMS imzalı sıradan bir transferdir; bu yüzden cosigner cüzdanı tek başına rezervi dışarı taşıyamaz. Yalnızca ana hesabın koleksiyonlarında rezerv olabilir. 3.333'ün içindendir, cüzdan başına limite sayılmaz ve halka açık mint, rezervin henüz basılmamış kısmına her zaman yer bırakır; bu yüzden halk en fazla 3.183 basabilir. Rezerv ürünleri özelliklerini herkesle aynı açığa çıkarma adımından (mint'ten sonraki blok) alır; ekip bunları seçemez veya önceden göremez. Rezerv miktarı koleksiyon mühürlenmeden önce sabitlenir ve sonra değiştirilemez. |
-| Fiyat | Koleksiyon oluşturulurken ETH cinsinden sabitlenir: lansmanda yaklaşık 2 USD'nin ETH karşılığı. ETH cinsinden sabit olduğu için USD değeri ETH fiyatıyla değişir. Uygulamadaki Docs sayfası gerçek fiyatı zincirden okur. |
-| Limit | Cüzdan başına 3 (gönderen cüzdan adresine göre sayılır). Tek bir mint işlemi en fazla 20 ürün taşıyabilir. |
+| Arz | Toplam 3.333: halka açık mint için 3.000 ve 333'lük rezerv |
+| Rezerv | 333 ürün, ücretsiz: 111'i ekip için, 222'si kazananların ücretsiz talebi (claim) için (111'i testnet Pebbles sıralamasında ilk 111 cüzdan, 111'i etkinlik kazananları). Bkz. [Rezerv ve ücretsiz talepler](#rezerv-ve-ücretsiz-talepler-claim). |
+| Fiyat | Ürün başına 0,0014 ETH; koleksiyon oluşturulurken ETH cinsinden sabitlenir. USD değeri ETH fiyatıyla değişir. Uygulamadaki Docs sayfası gerçek fiyatı zincirden okur. |
+| Limit | Halka açık mint'te cüzdan başına 3 (gönderen cüzdan adresine göre sayılır). Ücretsiz talep bu limite sayılmaz. Tek bir mint işlemi en fazla 20 ürün taşıyabilir. |
 | Telif (royalty) | Qwaddle pazar yerindeki her yeniden satışın %5'i |
-| Mint penceresi | Özellikler mühürlendiğinde açılır, bitiş zamanı yoktur |
+| Mint penceresi | Koleksiyonun başlangıç zamanında açılır, bitiş zamanı yoktur |
 | Resmi rozet | Genesis, fabrika yöneticisi (admin) tarafından ana hesap (PQ #1) için oluşturulur; bu onu resmi yapar. |
 
 Basılan ürünler doğrudan kasa hesabınıza gider; bu yüzden mint için bir PQ hesabına (ve kilidi açık bir kasaya) ihtiyacınız var.
+
+### Mainnet lansman takvimi
+
+Mainnet Genesis koleksiyonu yukarıdaki kurallarla yeniden dağıtılıyor. Halka açık mint'in ve taleplerin 13:30 başlangıcı kontratın başlangıç zamanıdır ve koleksiyon dağıtıldıktan sonra değiştirilemez; 13:00'teki ekip mint'i ekibin planıdır (kontrat, eş imzacının rezervi mühürden sonra herhangi bir zamanda basmasına izin verir).
+
+| Ne zaman (UTC) | Ne olur |
+|---|---|
+| Perşembe 10 Aralık, 20:00 | Testnet Pebbles 1. sezonu biter (bkz. [Pebbles](#5-pebbles)). O andaki ilk 111 cüzdan talep listesine girer. |
+| Cuma 11 Aralık, 13:00 | Ekip 111 rezerv ürününü ana hesap PQ #1'e basar. |
+| Cuma 11 Aralık, 13:30 | 3.000'lik halka açık mint açılır (0,0014 ETH, cüzdan başına en fazla 3) ve 222 kazanan ücretsiz ürününü talep edebilir. |
+
+### Rezerv ve ücretsiz talepler (claim)
+
+Rezerv, 3.333 ürünün 333'üdür. Toplam arzın içindendir ve halka açık mint, rezervin henüz basılmamış kısmına her zaman yer bırakır; bu yüzden halk en fazla 3.000 basabilir. Yalnızca ana hesabın koleksiyonlarında rezerv olabilir; miktarı koleksiyon mühürlenmeden önce sabitlenir ve sonra asla değiştirilemez.
+
+- **Ekip payı (111):** ana hesabın eş imzacı (cosigner) cüzdanı tarafından `reserveMint` ile ücretsiz basılır, her zaman ana hesap PQ #1'e. Bunlardan birini daha sonra birine vermek, PQ #1'den sıradan bir kasa transferidir; eş imzacı cüzdanının yanında PQ #1'in LMS imzasını da gerektirir.
+- **Kazananlar (222):** 1. sezon sonunda testnet Pebbles'ı en yüksek 111 cüzdan ve 111 etkinlik kazananı. Listedeki her cüzdan, iki listede birden olsa bile, **bir** ürünü ücretsiz ve bir kez talep edebilir.
+- **Talep nasıl çalışır:** talep listesi, cüzdan adreslerinden oluşan bir Merkle ağacıdır. Ana hesabın eş imzacısı bunun kökünü (root) `setClaimRoot` ile koleksiyona yayımlar. 13:30 UTC'den itibaren (halka açık mint ile aynı başlangıç zamanı) listedeki bir cüzdan kendi Merkle kanıtıyla (proof) `claimReserve(proof, accountId)` çağırır; bağlı cüzdanınız listedeyse qwaddle.app'teki Genesis mint kutusu kanıtınızı bulur ve "Claim 1 free Genesis" butonunu gösterir; Qwaddle sunucusu da her kanıtı yayımlar (`https://rpc.qwaddle.app/pebbles/claim/<snapshot>/<wallet>`). Kontrat, gönderen cüzdanın listede olduğunu ve daha önce talep etmediğini kontrol eder, ardından seçtiğiniz PQ hesabına bir ürün basar. Ürünü almak için mainnet'te bir PQ hesabınız olmalı ve listedeki cüzdan adresiyle talep etmelisiniz (testnet Pebbles listesi için: testnet hesabınızın işlemlerini gönderen cüzdan). Talep ücretsizdir (ETH gönderilirse reddeder, yalnızca gas ödersiniz) ve cüzdan başına 3 limitine sayılmaz; yani bir kazanan halka açık mint'te yine 3 basabilir.
+- **Aynı özellik çekilişi:** ekip ve talep ürünleri özelliklerini diğer her mint'le aynı açığa çıkarma adımından (mint'ten sonraki blok) alır; kimse bunları seçemez veya önceden göremez.
+- **Kontratta son tarih yok.** Talep edilmeyen rezerv ürünleri rezervde kalır; halka açık mint onlara asla ulaşamaz.
+
+**Güven ödünleşimi, açıkça.** PQ #1'e basılmış ürünlerin taşınması LMS imzalı bir transfer gerektirir. Rezervin **basılmamış** kısmı farklıdır: ana hesabın eş imzacı cüzdanı sıradan bir ECDSA anahtarıdır ve talep kökünü `setClaimRoot` ile her an tek başına yayımlayabilir veya değiştirebilir. Bu anahtarı kontrol eden kişi listeye istediği cüzdanları koyabilir ve bunların her biri basılmamış rezervden bir ürün talep edebilir. Talep etmiş bir cüzdan sonraki her kökte talep etmiş sayılır ve talep edilmiş ürünler asla geri alınmaz. Bu riski küçük ve kısa tutmak için ekip kendi payını erken basar (13:00 UTC, talepler açılmadan önce) ve eş imzacı anahtarını soğuk (çevrimdışı) tutar. Kontrat 111 / 222 bölüşümünü de zorunlu kılmaz: yalnızca ekip mint'leri ile taleplerin toplamını 333 ile sınırlar; yani aynı anahtar PQ #1'e 111'den fazla basıp taleplere daha az ürün bırakabilir. Her kök değişikliği `ClaimRootSet` olayı, her ekip mint'i `ReserveMinted` olayı, her talep de `ReserveClaimed` olayı olarak herkese açıktır.
 
 ### Zincir üstü piksel özellikleri
 
@@ -142,7 +166,59 @@ Her kategorideki en nadir özellik (`brand/genesis/traits.json`, dağıtımın y
 
 Yedek özellikler: Aurora Night, Emperor, Plain, Orange, None, None, Bright, Classic, None, None (yukarıdaki sırayla).
 
-## 5. Pazar yeri
+## 5. Pebbles
+
+Pebbles 🪨 Qwaddle'ın puanlarıdır (penguenler birbirine çakıl taşı hediye eder). Bir token değildir: yalnızca Qwaddle sunucusunun veritabanında tutulur, gönderilemez veya satılamaz ve kendi başına bir değeri yoktur.
+
+### Pebbles nasıl hesaplanır
+
+Qwaddle sunucusu zincirdeki kasa ve fabrika olaylarını okur ve Pebbles'ı yalnızca bu olaylardan verir. Yalnızca web sitesinde yaptığınız hiçbir şey (tıklama, ziyaret, oturum açma) Pebbles kazandırmaz. Pebbles bir cüzdana aittir: olay anında PQ hesabının eş imzacı cüzdanına. Günler, blok zamanının UTC günleridir.
+
+| İşlem | Pebbles | Sınırlar |
+|---|---|---|
+| PQ hesabı açma | +50 | cüzdan başına bir kez |
+| Mint | ürün başına +10 | cüzdan başına günde 30 ürün; ücretsiz rezerv mint'leri ve talepler asla sayılmaz |
+| Ürün listeleme | +2 | cüzdan başına günde 10 listeleme |
+| Alım veya satım | alıcıya +15, satıcıya +15 | aşağıdaki wash trading karşıtı kurallara bakın |
+| Koleksiyon başlatma | +200 | ilk 3 launch'ınız |
+| Koleksiyonunuzun başka bir cüzdan tarafından mint edilmesi | ürün başına +2 | koleksiyon başına 500 Pebbles |
+| Launch kredisi için Genesis ürünü yakma | +20 | |
+| Davet (referral) | davet edene +100, davet edilen cüzdana +25 | aşağıya bakın |
+
+**Wash trading karşıtı kurallar.** Alıcı ile satıcı aynı hesap veya aynı cüzdan olduğunda (kendi kendine işlem), fiyat 0,0001 ETH'nin altında olduğunda veya alımı satıcının cüzdanı ödediğinde satış hiçbir şey kazandırmaz. Bir cüzdan çifti arasında (her iki yönde) günde en fazla 3 satış Pebbles kazandırır ve bir cüzdan günde en fazla 300 işlem Pebbles'ı kazanır.
+
+**Davetler.** Her cüzdanın bir davet kodu vardır. Yeni bir cüzdan, PQ hesabını açmadan önce veya açtıktan sonraki 24 saat içinde, cüzdanıyla bir mesaj imzalayarak (işlem yok, gas yok) bir kez ve bir davet edene bağlanır. Davet edilen cüzdan bir PQ hesabı açıp **ve** bir mint (ücretsiz rezerv mint'leri ve talepler sayılmaz) ya da yıkama karşıtı kurallardan geçen bir alım satım yaptığında davet eden +100, davet edilen +25 alır. Bir davet edene en fazla 25 davet edilen cüzdan için ödeme yapılır; sonrakiler yine kendi +25'lerini alır. Kendi kendini davet ve döngüler reddedilir.
+
+**Hariç tutma.** Ekip, wash trading yaptığını veya sybil çiftliği (tek kişinin birçok cüzdanı) işlettiğini tespit ettiği cüzdanları sıralamadan ve talep listelerinden çıkarabilir.
+
+### Testnet 1. sezon ve ücretsiz Genesis talebi
+
+1. sezon, testnet'te **Perşembe 10 Aralık, 20:00 UTC**'ye kadar kazanılan Pebbles'ı sayar. O anda 1. sezon Pebbles'ı en yüksek 111 cüzdanın her biri, Cuma 11 Aralık 13:30 UTC'den itibaren mainnet'te ücretsiz bir Genesis talebi alır (bkz. [Rezerv ve ücretsiz talepler](#rezerv-ve-ücretsiz-talepler-claim)). Eşitlikte o toplama önce ulaşan öne geçer. Bitişten sonraki testnet etkinliği tüm zamanların toplamlarında görünür ama 1. sezonu değiştirmez.
+
+### Mainnet'te Pebbles
+
+Mainnet işlemleri de aynı kurallarla Pebbles kazandırır. Mainnet Pebbles'ı için duyurulmuş bir kullanım yoktur.
+
+Pebbles sıralaması ve her cüzdanın toplamı Qwaddle sunucusu tarafından `https://rpc.qwaddle.app/pebbles/` adresinde sunulur.
+
+## 6. Testnet
+
+Robinhood Chain testnet'i (zincir kimliği 46630) kontratların güncel sürümünü çalıştırır ve kendi uygulaması [qwaddle-testnet.onrender.com](https://qwaddle-testnet.onrender.com) adresindedir. Qwaddle'ı denemek ve 1. sezon Pebbles'ı kazanmak için kullanın.
+
+- **Genesis test mint'i:** şu anda açık, mainnet ile aynı kurallar (3.333 arz, 0,0014 test ETH, cüzdan başına en fazla 3). 333'lük testnet rezervi zaten basıldı.
+- **Launch'lar:** herkese açık. Bir launch 10 Genesis ürünü yakmaya mal olur (bkz. [Yakarak launch](#yakarak-launch-burn-to-launch)).
+- **Partner koleksiyonlar:** Qwaddle ekibi tarafından değil, bağımsız yaratıcılar tarafından yapılmış koleksiyonlar.
+
+**Test ETH'si almak.** Testnet ETH'si bir faucet'ten ücretsiz alınır:
+
+- [Resmi Robinhood Chain faucet'i](https://faucet.testnet.chain.robinhood.com/)
+- [Alchemy](https://www.alchemy.com/faucets/robinhood-testnet) (24 saatte 0,1 ETH; cüzdanda en az 0,001 mainnet ETH bakiyesi gerekir)
+- [QuickNode](https://faucet.quicknode.com/robinhood/testnet)
+- [Chainstack](https://faucet.chainstack.com/robinhood-chain-testnet-faucet)
+
+**Testnet ETH'sinin değeri yoktur** ve testnet'teki hiçbir şey (ürünler, bakiyeler, testnet Genesis) mainnet'e taşınmaz. İkisi arasındaki tek bağlantı yukarıda anlatılan 1. sezon talep listesidir. Bir testnet adresine asla gerçek fon göndermeyin ve asla testnet ETH'si satın almayın.
+
+## 7. Pazar yeri
 
 Tüm alım satımlar kasanın içinde, PQ hesapları arasında olur. Aşağıdaki her işlem kaç tek kullanımlık imza kullandığını gösterir.
 
@@ -197,7 +273,7 @@ Hesap bakiyeniz yatırdığınız ETH'yi ve satış gelirlerinizi tutar. **Withd
 - **Kasa gelir tutmaz.** Ücretler, mint geliri ve telifler aynı mint veya satış işleminin içinde doğrudan normal cüzdanlara gönderilir. Yalnızca satıcının payı kasada, satıcının kendi hesabında kalır.
 - Bir ödeme cüzdanı bir satış ödemesini reddederse o tutar satıcıya yazılır; böylece hiçbir ödeme adresi satışları engelleyemez. Protokol cüzdanı bir mint ücretini reddederse ücret koleksiyonun ödeme cüzdanına gider. Koleksiyonun ödeme cüzdanı reddederse o koleksiyonun mint'leri başarısız olur.
 
-## 6. Fayda, hazine ve launchpad
+## 8. Fayda, hazine ve launchpad
 
 ### Launchpad durumu
 
@@ -228,7 +304,7 @@ PQ #1 ana (house) kasa hesabıdır. Genesis koleksiyonunun yaratıcı hesabıdı
 - kasanın `Payout` olaylarından ödenen gelir (Genesis mint geliri, birincil ücret, pazar ücreti, Genesis telifleri) ve reddedilen ödemeler ile nereye gittikleri;
 - PQ #1'in tuttukları, PQ #1'e yapılan satın almalar, PQ #1'in satışları ve net gelirleri, ve ondan yapılan çekimler.
 
-Ana hesap, her hesap gibi pazarda ürün alıp satabilir; PQ #1'e yapılan her satın alma ve onun her satışı Treasury sayfasında listelenir. Bu, ekibin mevcut politikasıdır ve değişebilir. Bir teklif, gelecekteki satın almalar için bir söz veya bir yatırım değildir.
+Ana hesap, her hesap gibi pazarda ürün alıp satabilir. Ekibin planı, ücret gelirinin yaklaşık yarısını PQ #1'e Genesis ürünleri almak için kullanmaktır; PQ #1'e yapılan her satın alma ve onun her satışı Treasury sayfasında listelenir, böylece herkes kontrol edebilir. Kontratlar bu planı zorunlu kılmaz; ekibin mevcut politikasıdır ve değişebilir. Bir teklif, herhangi bir fiyat veya getiri için bir söz ya da bir yatırım değildir.
 
 ### Protokol ödeme cüzdanını değiştirme
 
@@ -242,7 +318,7 @@ Yalnızca fabrika yöneticisi değiştirebilir ve yalnızca iki adımda: bir ön
 - **Ödemeler:** mint geliri (birincil ücret düşülerek) ve telifler doğrudan koleksiyonu oluşturan cüzdana gönderilir. Hesabın mevcut eş imzacısı onları başka bir cüzdana yönlendirebilir. Ödeme adresi olarak normal bir cüzdan kullanın.
 - **İsim kuralları:** isim en fazla 64 karakter, sembol en fazla 16, açıklama en fazla 1.000; `"` ve `\` içermeyen yazdırılabilir ASCII.
 
-## 7. Güvenlik modeli
+## 9. Güvenlik modeli
 
 ### Post-kuantum imzanın korudukları
 
@@ -256,6 +332,7 @@ Kasanın içindeki her şey: NFT'leriniz, ETH bakiyeniz ve listelemeleriniz. Bet
 - **Sıralayıcı (sequencer).** İşlemleri sıralar ve blokları üretir. Özelliklerin çekildiği blok hash'lerini etkileyebilir; etkilemeyeceğine güvenilir.
 - **Web sitesi.** Uygulama işlemlerinizi tarayıcınızda oluşturur ve imzalar. Şifrenize sahip, kurcalanmış bir ön yüz sizden başka bir şeyi onaylamanızı isteyebilir ve cüzdanınız PQ anahtarının ne imzaladığını çözümleyemez. Resmi siteyi kullanın.
 - **Yönetici ve ödeme anahtarları.** Fabrika yöneticisi anahtarı, ödeme cüzdanları ve dağıtıcı ECDSA anahtarlarıdır. Yönetici kullanıcı fonlarına, NFT'lere, listelemelere veya mevcut koleksiyonlara dokunamaz; launch kapısını, yaratıcı izin listesini, yakarak launch ayarlarını (launch pass ve launch başına yakma, 0 ile 100 arası) ve (48 saatlik gecikmeyle) protokol ödeme cüzdanını kontrol eder.
+- **Ana hesabın eş imzacı cüzdanı** (bir ECDSA anahtarı) Genesis talep kökünü her an yayımlayabilir veya değiştirebilir; bu yüzden rezervin basılmamış kısmını kimin talep edebileceğini tek başına o belirler (bkz. [Rezerv ve ücretsiz talepler](#rezerv-ve-ücretsiz-talepler-claim)). PQ #1'deki veya başka birinin hesabındaki ürünleri taşıyamaz.
 
 ### Tek kullanımlık yapraklar ve uygulamanın onları neden izlediği
 
@@ -296,9 +373,9 @@ Değişikliği mevcut cüzdandan PQ anahtarınızla imzalayın; ardından yeni c
 
 ### Kontratları kendiniz doğrulayın
 
-[Bölüm 8](#dağıtımlar)'deki adresleri explorer'da açın (mainnet: `https://robinhoodchain.blockscout.com`, testnet: `https://explorer.testnet.chain.robinhood.com`). Kaynak kod orada doğrulanmışsa depodaki `contracts/src` ile karşılaştırın. Kontratlar Solidity 0.8.28 ile, optimizer açık ve 200 run, EVM sürümü cancun ile derlenir.
+[Bölüm 10](#dağıtımlar)'deki adresleri explorer'da açın (mainnet: `https://robinhoodchain.blockscout.com`, testnet: `https://explorer.testnet.chain.robinhood.com`). Kaynak kod orada doğrulanmışsa depodaki `contracts/src` ile karşılaştırın. Kontratlar Solidity 0.8.28 ile, optimizer açık ve 200 run, EVM sürümü cancun ile derlenir.
 
-## 8. Teknik başvuru
+## 10. Teknik başvuru
 
 ### Kontratlar
 
@@ -365,7 +442,7 @@ Bu nedenle bir imza başka bir zincirde, başka bir kasa dağıtımında, başka
 |---|---|
 | `QwaddleVault` | `AccountOpened`, `Deposited`, `Withdrawn`, `Credited`, `NftDeposited`, `NftMinted`, `NftMoved`, `NftUnvaulted`, `Listed`, `ListingClosed`, `Sold`, `Payout`, `PayoutFailed`, `CollectionPayoutChanged`, `LeafUsed`, `KeyRotated`, `CosignerProposed`, `CosignerChanged`, `RecoveryKeyRotated`, `OpFailed`, `RecoveryStarted`, `RecoveryCancelled`, `RecoveryFinalized`, `LaunchCreditEarned`, `LaunchArmed`, `LaunchCreditsUsed`, `LaunchPassSet`, `LaunchBurnCostChanged` |
 | `QwaddleFactory` | `CollectionCreated`, `CreatorAllowed`, `LaunchesOpened`, `AdminTransferStarted`, `AdminTransferred`, `ProtocolPayoutProposed`, `ProtocolPayoutCancelled`, `ProtocolPayoutChanged` |
-| `QwaddleCollection` | ERC-721 `Transfer` / `Approval` / `ApprovalForAll`, `TraitsSealed`, `Revealed` |
+| `QwaddleCollection` | ERC-721 `Transfer` / `Approval` / `ApprovalForAll`, `TraitsSealed`, `Revealed`, `ReserveSet`, `ReserveMinted`, `ClaimRootSet`, `ReserveClaimed` |
 
 `Payout` türleri: 1 mint geliri, 2 birincil ücret, 3 pazar ücreti, 4 telif. `Credited` nedenleri: 1 satış geliri, 5 satıcıya yazılan reddedilmiş bir ücret veya telif.
 
@@ -373,10 +450,12 @@ Bu nedenle bir imza başka bir zincirde, başka bir kasa dağıtımında, başka
 
 | Ağ | Zincir kimliği | Vault | Factory | Dağıtım bloğu |
 |---|---|---|---|---|
-| Robinhood Chain | 4663 | henüz dağıtılmadı | henüz dağıtılmadı | |
-| Robinhood Chain testnet | 46630 | `0x36868f9f9ec643f7a4164896493bb5bb502dbba5` | `0x89479411ead06bf77ffc9b1a426e45ffbe7368b5` | 162016784 |
+| Robinhood Chain | 4663 | yeniden dağıtılıyor (Genesis lansmanından önce yeni adresler) | | |
+| Robinhood Chain testnet | 46630 | `0xe5b97f1965675396013f85b3981834671ea613e0` | `0xa8355ccd4bef22884b4dd6d81d09ac2a173fa612` | 162695430 |
 
-Uygulama bunları `app/public/deployments/<chainId>.json` dosyasından okur. Yukarıdaki testnet dağıtımı, ücretlerin, mint gelirinin ve teliflerin ödeme cüzdanlarına gönderilmek yerine kasa hesaplarına yazıldığı ve yakarak launch'ın olmadığı daha eski bir kontrat sürümünü çalıştırır. Bu belge güncel kontratları anlatır.
+Testnet Genesis: `0x2A72481Eb6ede67186C68eceeB96685352bF30AC`.
+
+Uygulama bunları `app/public/deployments/<chainId>.json` dosyasından okur; uygulamadaki Docs sayfası kullandığı adresleri [Kontratları kendiniz doğrulayın](#kontratları-kendiniz-doğrulayın) bölümünde gösterir. Yukarıdaki testnet dağıtımı bu belgede anlatılan güncel kontratları çalıştırır. Mainnet kontratları, Cuma 11 Aralık'taki lansmandan önce aynı sürümle (3.000 + 333 bölünmesi ve ücretsiz taleplerle Genesis) yeniden dağıtılıyor.
 
 ### Bir imzayı kendiniz doğrulayın
 
@@ -389,7 +468,7 @@ RPC_URL=<rpc url> npx tsx scripts/verify-user-tx.ts <txHash> [...]
 
 `RPC_URL` olmadan herkese açık testnet RPC'sini kullanır.
 
-## 9. SSS
+## 11. SSS
 
 **Şifremi kaybettim.**
 Anahtar dosyası şifre olmadan çözülemez ve kimse şifreyi sıfırlayamaz. Hesabı yeni bir anahtara taşımak için kurtarma kodunu kullanın (Vault, Security sekmesi, Recover an account). Kurtarma gecikmesinden sonra tamamlanır.
@@ -415,8 +494,14 @@ Yalnızca kasanın dışında. NFT'yi cüzdanınıza çekin; o zaman Robinhood C
 **Bir launch kredisinin değeri var mı?**
 Hayır. Krediler yalnızca bir PQ hesabının Qwaddle'da koleksiyon başlatmasını sağlar. Satılamaz, taşınamaz, ETH'ye veya ürüne geri çevrilemez ve yönetici bir launch'ın kaç kredi gerektirdiğini değiştirebilir.
 
+**Ücretsiz Genesis talep listesinde miyim?**
+Cüzdanınız Perşembe 10 Aralık 20:00 UTC'de testnet Pebbles'ı en yüksek 111 cüzdan arasındaysa veya bir etkinlik kazandıysanız, evet. Cuma 11 Aralık 13:30 UTC'den itibaren aynı cüzdanı mainnet'te bağlayın, yoksa bir PQ hesabı açın ve talep edin. Listedeki her cüzdan bir ürünü, bir kez, yalnızca gas ödeyerek talep edebilir.
+
+**Pebbles'ın bir değeri var mı?**
+Hayır. Qwaddle sunucusunun tuttuğu puanlardır, token değildir; satılamaz ve gönderilemez. Testnet 1. sezon Pebbles'ı ilk 111 talep listesini belirler; mainnet Pebbles'ı için duyurulmuş bir kullanım yoktur.
+
 **Qwaddle kuantuma karşı tam güvenli (quantum-proof) mi?**
-Hiçbir sistem bunu vaat edemez. Qwaddle, kasanızdan bir şey çıkaran her işlem için hash tabanlı bir LMS imzası ister; bu yüzden cüzdanınızın ECDSA anahtarını tek başına kırmak (örneğin Shor algoritmasıyla) içeridekileri hareket ettirmeye yetmez. Cüzdanınız, zincir ve web sitesi hâlâ klasik kriptografiye dayanır (bkz. [Güvenlik modeli](#7-güvenlik-modeli)).
+Hiçbir sistem bunu vaat edemez. Qwaddle, kasanızdan bir şey çıkaran her işlem için hash tabanlı bir LMS imzası ister; bu yüzden cüzdanınızın ECDSA anahtarını tek başına kırmak (örneğin Shor algoritmasıyla) içeridekileri hareket ettirmeye yetmez. Cüzdanınız, zincir ve web sitesi hâlâ klasik kriptografiye dayanır (bkz. [Güvenlik modeli](#9-güvenlik-modeli)).
 
 **Qwaddle'ı kullanmak güvenli mi?**
 Denetlenmemiş bir betadır. Tasarım belirli riskleri azaltmayı amaçlar, tüm riskleri ortadan kaldırmayı değil. Yalnızca kaybetmeyi göze alabileceğiniz tutarlar kullanın.

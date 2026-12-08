@@ -9,16 +9,27 @@
     region: oregon # same region as qwaddle-keeper-testnet
     branch: ccr-2bf5094d-9s3kl8
     rootDir: gateway
-    buildCommand: npm ci || true # zero dependencies; nothing to install
+    buildCommand: npm ci # pg, viem, @openzeppelin/merkle-tree (Pebbles XP)
     startCommand: node server.js
     healthCheckPath: /health
     envVars:
       - key: NODE_VERSION
         value: "22"
       - key: ALLOWED_ORIGINS
-        value: https://qwaddle.app,https://www.qwaddle.app
+        value: https://qwaddle.app,https://www.qwaddle.app,https://qwaddle-testnet.onrender.com
       # Comma list, tried in order. Set it in the dashboard (it may hold an API key, e.g.
       # https://<provider>/v2/<key>,https://rpc.mainnet.chain.robinhood.com).
       # Left empty, the gateway uses https://rpc.mainnet.chain.robinhood.com.
       - key: UPSTREAM_URLS
         sync: false
+      # Pebbles XP (see README.md). Without DATABASE_URL the /pebbles/* routes answer 503.
+      - key: DATABASE_URL # Neon connection string; holds a password
+        sync: false
+      - key: PEBBLES_CHAINS # JSON list of chains to index; may hold an RPC key
+        sync: false
+      - key: PEBBLES_TESTNET_CUTOFF
+        value: "1796932800" # 2026-12-10 20:00 UTC
+      - key: ADMIN_WALLETS
+        sync: false
+      - key: ADMIN_TOKEN_SECRET
+        generateValue: true

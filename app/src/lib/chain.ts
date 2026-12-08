@@ -437,4 +437,7 @@ const ERROR_TEXT: Record<string, string> = {
   NotLaunchPass: "Only the launch-pass collection (Genesis) can be burned for launch credits.",
   NotFactory: "Only the launchpad factory can spend launch credits.",
   NotVault: "Only the vault can burn an item.",
+  ClaimClosed: "Free claims are not open on this collection.",
+  AlreadyClaimed: "This wallet already claimed its free Genesis.",
+  BadProof: "This wallet is not on the free claim list (the proof was refused).",
 };

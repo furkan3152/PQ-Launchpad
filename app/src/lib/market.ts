@@ -3,7 +3,7 @@
  * activity, all read straight from the chain. Immutable data (sealed trait sets,
  * token traits and images) is cached in memory; everything else is read fresh.
  */
-import { BaseError, ContractFunctionRevertedError, getAbiItem, parseEventLogs, toEventSelector, toFunctionSelector, type AbiEvent, type Address, type Log } from "viem";
+import { BaseError, ContractFunctionRevertedError, getAbiItem, parseEventLogs, toEventSelector, toFunctionSelector, type AbiEvent, type Address, type Hex, type Log } from "viem";
 import { collectionAbi, factoryAbi, vaultAbi } from "../abi.generated";
 import { logsUpToHead, type Reader } from "./chain";
 import { assertCollection, isOfficial, markCollections } from "./gate";
@@ -72,6 +72,11 @@ export interface Collection {
   /** Team reserve (free, minted by the creator's cosigner) out of maxSupply; 0 on older deployments. */
   reserve: bigint;
   reserveMinted: bigint;
+  /**
+   * Merkle root of the free reserve claims (claimReserve), 0x00…0 when there are none or the
+   * deployment predates claims.
+   */
+  claimRoot: Hex;
 }
 
 /** Supply the public mint sells: maxSupply minus the free team reserve. */
@@ -115,7 +120,8 @@ type ColFn =
   | "onchainTraits"
   | "sealed_"
   | "reserve"
-  | "reserveMinted";
+  | "reserveMinted"
+  | "claimRoot";
 
 /**
  * Reads a collection. Checks that the factory created it (cached), so a crafted link to
@@ -148,11 +154,12 @@ export async function readCollection(r: Reader, address: Address): Promise<Colle
       ),
       read<bigint>("reserve").catch(() => 0n),
       read<bigint>("reserveMinted").catch(() => 0n),
+      read<Hex>("claimRoot").catch(() => ZERO32),
     ]);
   // A failed read of a non-collection must not hide the "not a collection" verdict.
   reads.catch(() => {});
   await check;
-  const [name, symbol, description, price, maxSupply, totalMinted, maxPerWallet, royaltyBps, creatorAccountId, creator, startTime, endTime, onchainTraits, sealed, official, payout, reserve, reserveMinted] =
+  const [name, symbol, description, price, maxSupply, totalMinted, maxPerWallet, royaltyBps, creatorAccountId, creator, startTime, endTime, onchainTraits, sealed, official, payout, reserve, reserveMinted, claimRoot] =
     await reads;
   return {
     address,
@@ -174,8 +181,11 @@ export async function readCollection(r: Reader, address: Address): Promise<Colle
     payout,
     reserve,
     reserveMinted,
+    claimRoot,
   };
 }
+
+const ZERO32 = "0x0000000000000000000000000000000000000000000000000000000000000000" as Hex;
 
 export async function listCollections(r: Reader): Promise<Collection[]> {
   const count = await r.publicClient.readContract({ address: r.deployment.factory, abi: factoryAbi, functionName: "collectionCount" });

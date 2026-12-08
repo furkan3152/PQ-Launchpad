@@ -56,7 +56,7 @@ function rpcLine(id, outcome) {
   return `{"jsonrpc":"2.0","id":${idText},"error":${outcome.errRaw ?? JSON.stringify(outcome.error)}}`;
 }
 
-export function createGateway(cfg, { fetchImpl, now = Date.now, log = (line) => console.log(line) } = {}) {
+export function createGateway(cfg, { fetchImpl, now = Date.now, log = (line) => console.log(line), pebbles = null } = {}) {
   const stats = new Stats();
   const cache = new LruCache({ maxEntries: cfg.cacheMaxEntries, maxBytes: cfg.cacheMaxBytes });
   const inflight = new Map();
@@ -320,6 +320,7 @@ export function createGateway(cfg, { fetchImpl, now = Date.now, log = (line) => 
       cache: { entries: cache.size, bytes: cache.bytes, maxEntries: cfg.cacheMaxEntries, maxBytes: cfg.cacheMaxBytes, evictions: cache.evictions },
       coalescingNow: inflight.size,
       totals: stats.total,
+      ...(pebbles ? { pebbles: pebbles.health() } : {}),
       memory: { rssMB: Math.round(process.memoryUsage().rss / 1048576), heapUsedMB: Math.round(process.memoryUsage().heapUsed / 1048576) },
     };
   }
@@ -341,13 +342,24 @@ export function createGateway(cfg, { fetchImpl, now = Date.now, log = (line) => 
         res.writeHead(204, {
           ...cors,
           "access-control-allow-methods": "POST, GET, OPTIONS",
-          "access-control-allow-headers": "content-type",
+          "access-control-allow-headers": path.startsWith("/pebbles/") ? "content-type, authorization" : "content-type",
           "access-control-max-age": "7200",
         });
         return res.end();
       }
       if (req.method === "GET" && path === "/health") return send(res, 200, JSON.stringify(health()), cors);
       if (req.method === "GET" && path === "/") return send(res, 200, '{"service":"qwaddle-rpc","usage":"POST JSON-RPC 2.0 to /"}', cors);
+      if (path.startsWith("/pebbles/")) {
+        // Pebbles XP API (src/pebbles): same CORS and per-IP rate limit as the RPC, 1 token a request.
+        stats.inc("pebbles");
+        const verdict = limiter.take(clientIp(req, cfg.clientIpSource), 1, now());
+        if (!verdict.ok) {
+          stats.inc("rateLimited");
+          return send(res, 429, '{"error":"rate limited"}', { ...cors, "retry-after": String(verdict.retryAfter), "access-control-expose-headers": "Retry-After" });
+        }
+        if (!pebbles) return send(res, 503, '{"error":"Pebbles is not configured on this server"}', cors);
+        return await pebbles.handle(req, res, { path, url: req.url, cors });
+      }
       if (path !== "/") return send(res, 404, '{"error":"not found"}', cors);
       if (req.method !== "POST") return send(res, 405, '{"error":"method not allowed"}', { ...cors, allow: "GET, POST, OPTIONS" });
 

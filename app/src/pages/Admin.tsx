@@ -9,7 +9,7 @@
  * account 1, which earns nothing), sales (Sold events), allowlist and admin proposals
  * (factory events).
  */
-import { useState, type ReactNode } from "react";
+import { lazy, Suspense, useState, type ReactNode } from "react";
 import { getAddress, isAddress, parseEventLogs, zeroAddress, type Address } from "viem";
 import { vaultAbi } from "../abi.generated";
 import { useApp, useGate, useGateActions } from "../state";
@@ -55,6 +55,8 @@ import {
   useReducedMotion,
   type IconName,
 } from "../components/ui";
+
+const PebblesAdmin = lazy(() => import("./PebblesAdmin"));
 
 const TREASURY_ACCOUNT = 1n;
 /** QwaddleVault PAY_* kinds. */
@@ -239,7 +241,7 @@ function PendingAdminView({ gate }: { gate: GateState }) {
   );
 }
 
-type SectionId = "launch" | "genesis" | "creators" | "treasury" | "role";
+type SectionId = "launch" | "genesis" | "creators" | "treasury" | "pebbles" | "role";
 
 function Console({ gate }: { gate: GateState }) {
   const { reader, version } = useApp();
@@ -260,6 +262,7 @@ function Console({ gate }: { gate: GateState }) {
     { id: "genesis", label: "Genesis mint", icon: "sparkle" },
     { id: "creators", label: "Creators", icon: "users", count: <Badge>{fmtInt(gate.allowlist.length)}</Badge> },
     { id: "treasury", label: "Fees & treasury", icon: "wallet" },
+    { id: "pebbles", label: "Pebbles", icon: "star" },
     { id: "role", label: "Admin role", icon: "key", count: gate.pendingAdmin ? <Badge tone="soon">1</Badge> : undefined },
   ];
 
@@ -343,6 +346,9 @@ function Console({ gate }: { gate: GateState }) {
               </section>
             </div>
           </div>
+          <Suspense fallback={<SkeletonRows rows={3} />}>
+            <PebblesAdmin genesis={data?.genesis} />
+          </Suspense>
         </div>
       </div>
     </div>
@@ -1101,8 +1107,18 @@ export function TreasuryOnly({ fallback }: { fallback: ReactNode }) {
         </div>
       </div>
       <TreasuryControl />
+      {/* The house cosigner publishes the free-claim root (Pebbles > claim list builder). */}
+      <Suspense fallback={<SkeletonRows rows={3} />}>
+        <TreasuryPebbles />
+      </Suspense>
     </div>
   );
+}
+
+function TreasuryPebbles() {
+  const { reader, version } = useApp();
+  const { data: genesis } = useLoad(() => (reader ? listCollections(reader).then((cols) => cols.find((c) => c.official) ?? null) : null), [reader, version]);
+  return <PebblesAdmin genesis={genesis} />;
 }
 
 /**

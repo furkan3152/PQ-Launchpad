@@ -43,7 +43,7 @@ import {QwaddleRenderer} from "./QwaddleRenderer.sol";
  * checks that the address matches.
  */
 contract QwaddleFactory {
-    uint256 public constant HOUSE_ACCOUNT = 1;
+    uint256 internal constant HOUSE_ACCOUNT = 1;
     uint256 public constant PAYOUT_DELAY = 48 hours;
 
     address public immutable vault;
@@ -108,16 +108,14 @@ contract QwaddleFactory {
         if (msg.sender != admin && msg.sender != protocolPayout) revert NotAdmin();
         address to = pendingProtocolPayout;
         if (to == address(0)) revert NotReady();
-        delete pendingProtocolPayout;
-        delete protocolPayoutReadyAt;
+        _clearPendingPayout();
         emit ProtocolPayoutCancelled(to);
     }
 
     function executeProtocolPayout() external onlyAdmin {
         address to = pendingProtocolPayout;
         if (to == address(0) || block.timestamp < protocolPayoutReadyAt) revert NotReady();
-        delete pendingProtocolPayout;
-        delete protocolPayoutReadyAt;
+        _clearPendingPayout();
         emit ProtocolPayoutChanged(protocolPayout, to);
         protocolPayout = to;
     }
@@ -150,8 +148,7 @@ contract QwaddleFactory {
         // A new admin starts with no pending payout change; it must propose (and wait) again.
         address p = pendingProtocolPayout;
         if (p != address(0)) {
-            delete pendingProtocolPayout;
-            delete protocolPayoutReadyAt;
+            _clearPendingPayout();
             emit ProtocolPayoutCancelled(p);
         }
     }
@@ -183,6 +180,12 @@ contract QwaddleFactory {
         _collections.push(address(col));
         emit CollectionCreated(address(col), c.creatorAccountId, c.name, c.symbol);
         return address(col);
+    }
+
+    /// One copy of the two deletes (bytecode size: this contract embeds QwaddleCollection).
+    function _clearPendingPayout() private {
+        delete pendingProtocolPayout;
+        delete protocolPayoutReadyAt;
     }
 
     function collectionCount() external view returns (uint256) {

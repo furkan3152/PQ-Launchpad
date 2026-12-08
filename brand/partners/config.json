@@ -1,0 +1,26 @@
+{
+  "frostbite-crabs": {
+    "name": "Frostbite Crabs",
+    "symbol": "FCRAB",
+    "maxSupply": 555,
+    "price": "0",
+    "maxPerWallet": 5,
+    "royaltyPercent": 5,
+    "mode": "onchain",
+    "traits": "frostbite-crabs.json",
+    "royaltyBps": 500,
+    "notes": "Free mint, launch from a creator vault account other than the house account (1), so it is not official and has no reserve. Price 0 wei, 5 per wallet."
+  },
+  "aurora-seals": {
+    "name": "Aurora Seals",
+    "symbol": "ASEAL",
+    "maxSupply": 444,
+    "price": "0",
+    "maxPerWallet": 5,
+    "royaltyPercent": 5,
+    "mode": "onchain",
+    "traits": "aurora-seals.json",
+    "royaltyBps": 500,
+    "notes": "Free mint, launch from a creator vault account other than the house account (1), so it is not official and has no reserve. Price 0 wei, 5 per wallet."
+  }
+}

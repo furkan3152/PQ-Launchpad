@@ -3,6 +3,8 @@ import react from "@vitejs/plugin-react";
 
 // Same default as src/lib/chain.ts.
 const DEFAULT_RPC = "http://127.0.0.1:8545";
+// Same default as src/lib/pebbles.ts.
+const DEFAULT_PEBBLES_API = "https://rpc.qwaddle.app";
 
 /**
  * Production builds carry the Content-Security-Policy in a <meta> tag as well, so a host
@@ -11,10 +13,11 @@ const DEFAULT_RPC = "http://127.0.0.1:8545";
  * read vercel.json: its headers are set in the Render dashboard, see docs/render-headers.md.
  * Where no header is set, src/lib/frame.ts keeps the app from running inside a frame.
  */
-function cspMeta(rpcUrls: string[]): Plugin {
+function cspMeta(rpcUrls: string[], apiUrls: string[] = []): Plugin {
   // Reads go to VITE_RPC_URL and, when set, VITE_RPC_FALLBACK_URL. The wallet RPC
   // (VITE_WALLET_RPC_URL) is only handed to the wallet, so the page never connects to it.
-  const rpcOrigin = [...new Set(rpcUrls.filter(Boolean).map((u) => new URL(u).origin))].join(" ");
+  // The Pebbles API (VITE_PEBBLES_API, default the RPC gateway) is fetched too.
+  const rpcOrigin = [...new Set([...rpcUrls, ...apiUrls].filter(Boolean).map((u) => new URL(u).origin))].join(" ");
   const policy = [
     "default-src 'self'",
     "script-src 'self'",
@@ -86,7 +89,7 @@ export default defineConfig(({ mode, command }) => {
   return {
     plugins: [
       react(),
-      cspMeta([env.VITE_RPC_URL || DEFAULT_RPC, env.VITE_RPC_FALLBACK_URL ?? ""]),
+      cspMeta([env.VITE_RPC_URL || DEFAULT_RPC, env.VITE_RPC_FALLBACK_URL ?? ""], [env.VITE_PEBBLES_API || DEFAULT_PEBBLES_API]),
       rpcPreconnect([env.VITE_RPC_URL || DEFAULT_RPC, env.VITE_RPC_FALLBACK_URL ?? ""]),
     ],
     worker: { format: "es" },

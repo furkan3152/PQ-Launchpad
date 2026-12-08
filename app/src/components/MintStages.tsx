@@ -8,7 +8,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useApp } from "../state";
 import type { Collection } from "../lib/market";
 import type { GenesisStages } from "../lib/chain";
-import { fmtCountdown, fmtUtc, mintStages, msUntil, nextBoundary, nextStart, nowSec, onClockChange, parts, spokenCountdown, type Stage } from "../lib/stages";
+import { fmtCountdown, fmtUtc, hasClaims, mintStages, msUntil, nextBoundary, nextStart, nowSec, onClockChange, parts, spokenCountdown, type Stage } from "../lib/stages";
+import { claimCount } from "../lib/claims";
 import { Badge, type BadgeTone } from "./Badge";
 import { ethExact } from "./core";
 
@@ -81,7 +82,7 @@ export function useStageNow(col: Collection | undefined, stages: GenesisStages |
 
 const priceText = (wei: bigint) => (wei === 0n ? "Free" : `${ethExact(wei)} ETH`);
 
-const STAGE_TITLE = { team: "Team stage", public: "Public mint" } as const;
+const STAGE_TITLE = { team: "Team stage", winners: "Winners claim", public: "Public mint" } as const;
 
 const CHIP: Record<Stage["status"], [BadgeTone, string]> = {
   upcoming: ["soon", "Upcoming"],
@@ -90,14 +91,31 @@ const CHIP: Record<Stage["status"], [BadgeTone, string]> = {
   soldout: ["ice", "Sold out"],
 };
 
+/** Size of the free-claim list (from the claims file) when the collection has one on chain. */
+function useClaimCount(col: Collection): { count: number | null } | undefined {
+  const { reader } = useApp();
+  const [count, setCount] = useState<number | null>(null);
+  const on = hasClaims(col);
+  useEffect(() => {
+    if (!on || !reader) return;
+    let live = true;
+    claimCount(reader.chainId, col.address, col.claimRoot).then((n) => live && setCount(n), () => undefined);
+    return () => {
+      live = false;
+    };
+  }, [on, reader, col.address, col.claimRoot]);
+  return on ? { count } : undefined;
+}
+
 /** Live chip text for the team stage reads "Minting": the team mints it, not the public. */
 function chipFor(s: Stage): [BadgeTone, string] {
   if (s.key === "team" && s.status === "live") return ["live", "Minting"];
+  if (s.key === "winners" && s.status === "live") return ["live", "Claiming"];
   return CHIP[s.status];
 }
 
 /** Big framed DD:HH:MM:SS countdown (pixel digits), with a label and the UTC date under it. */
-function BigCountdown({ label, at, now }: { label: string; at: number; now: number }) {
+export function BigCountdown({ label, at, now }: { label: string; at: number; now: number }) {
   const left = Math.max(0, at - now);
   const { d, h, m, s } = parts(left);
   const cells: [string, string][] = [
@@ -181,7 +199,8 @@ function StageRow({ s, now }: { s: Stage; now: number }) {
  */
 export function MintStages({ col, stages, big = true }: { col: Collection; stages: GenesisStages | undefined; big?: boolean }) {
   const now = useTick();
-  const list = mintStages(col, stages, now, priceText(col.price));
+  const winners = useClaimCount(col);
+  const list = mintStages(col, stages, now, priceText(col.price), winners);
   const next = nextStart(col, stages, now);
   const current = list.find((s) => s.status === "live");
   const announce = current ? `${STAGE_TITLE[current.key]} is live.` : next ? `Next: ${STAGE_TITLE[next.key]} at ${fmtUtc(next.at)}.` : "";

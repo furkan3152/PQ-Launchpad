@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { leaveOverlaysTo } from "./lib/overlayHistory";
 
-/** Tiny hash router: #/, #/c/<address>, #/c/<address>/<tokenId>, #/create, #/me (alias #/vault), #/me/<tab>, #/admin, #/admin/treasury-keys, #/treasury, #/docs, #/docs/<section>. */
+/** Tiny hash router: #/, #/c/<address>, #/c/<address>/<tokenId>, #/create, #/me (alias #/vault), #/me/<tab>, #/admin, #/admin/treasury-keys, #/treasury, #/pebbles, #/docs, #/docs/<section>. */
 export type Route =
   | { page: "explore" }
   | { page: "collection"; address: `0x${string}`; tab: "items" | "activity" }
@@ -12,10 +12,12 @@ export type Route =
   | { page: "treasury-keys" }
   | { page: "treasury" }
   | { page: "docs"; section?: string }
+  | { page: "pebbles" }
   | { page: "notfound" };
 
 export function parse(hash: string): Route {
-  const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
+  // A query after the hash (#/?ref=CODE, a referral link) is not part of the route.
+  const parts = hash.replace(/^#\/?/, "").replace(/\?.*$/, "").split("/").filter(Boolean);
   const addr = (s?: string) => (s && /^0x[0-9a-fA-F]{40}$/.test(s) ? (s as `0x${string}`) : null);
   if (parts[0] === "c") {
     const a = addr(parts[1]);
@@ -29,6 +31,7 @@ export function parse(hash: string): Route {
   if (parts[0] === "admin" && parts[1] === "treasury-keys") return { page: "treasury-keys" };
   if (parts[0] === "admin") return { page: "admin" };
   if (parts[0] === "treasury") return { page: "treasury" };
+  if (parts[0] === "pebbles" && parts.length === 1) return { page: "pebbles" };
   if (parts[0] === "docs") {
     if (!parts[1]) return { page: "docs" };
     try {

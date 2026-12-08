@@ -1,7 +1,7 @@
 {
   "chainId": 46630,
-  "vault": "0xb592bbe9ade79008986230bb45f88704baa061de",
-  "factory": "0x2b47ef7cab634bb36118ebe8b9e738496070625b",
-  "deployBlock": 162175645,
-  "genesis": "0x017d549BA75df8F3c1385f25a8EC0F0dA2Ac5e0a"
+  "vault": "0xe5b97f1965675396013f85b3981834671ea613e0",
+  "factory": "0xa8355ccd4bef22884b4dd6d81d09ac2a173fa612",
+  "deployBlock": 162695430,
+  "genesis": "0x2A72481Eb6ede67186C68eceeB96685352bF30AC"
 }

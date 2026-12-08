@@ -1,7 +1,8 @@
 /** Configuration from environment variables. See README.md for the meaning of each. */
+import { loadPebblesConfig } from "./pebbles/config.js";
 
 export const DEFAULT_UPSTREAM = "https://rpc.mainnet.chain.robinhood.com";
-export const DEFAULT_ORIGINS = "https://qwaddle.app,https://www.qwaddle.app,http://localhost:*,http://127.0.0.1:*";
+export const DEFAULT_ORIGINS = "https://qwaddle.app,https://www.qwaddle.app,https://qwaddle-testnet.onrender.com,http://localhost:*,http://127.0.0.1:*";
 
 function list(value, fallback) {
   return String(value ?? fallback)
@@ -55,5 +56,6 @@ export function loadConfig(env = process.env) {
     batchMax: 50,
     bodyLimit: 256 * 1024,
     logIntervalMs: num(env.LOG_INTERVAL_MS, 60000),
+    pebbles: loadPebblesConfig(env),
   };
 }
