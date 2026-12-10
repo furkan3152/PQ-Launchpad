@@ -111,15 +111,15 @@ Basılan ürünler doğrudan kasa hesabınıza gider; bu yüzden mint için bir 
 
 ### Mainnet lansman takvimi
 
-Genesis, **14 Aralık Pazartesi** günü OpenSea'deki mint sayfaları gibi üç aşamada basılır. Tüm saatler UTC'dir. Ücretsiz mint penceresi (13:30–14:30) ve halka açık başlangıç (14:30) kontrata yazılıdır ve ücretsiz mint başladıktan sonra değiştirilemez; 13:00'teki ekip mint'i ekibin planıdır (kontrat, ana hesabın eş imzacısının rezervi mühürden sonra, ücretsiz mint bitene kadar herhangi bir zamanda basmasına izin verir).
+Genesis, **18 Aralık Cuma** günü OpenSea'deki mint sayfaları gibi üç aşamada basılır. Tüm saatler UTC'dir. Ücretsiz mint penceresi (13:30–14:30) ve halka açık başlangıç (14:30) kontrata yazılıdır ve ücretsiz mint başladıktan sonra değiştirilemez; 13:00'teki ekip mint'i ekibin planıdır (kontrat, ana hesabın eş imzacısının rezervi mühürden sonra, ücretsiz mint bitene kadar herhangi bir zamanda basmasına izin verir).
 
 | Aşama | Ne zaman (UTC) | Arz | Fiyat ve limit |
 |---|---|---|---|
-| Ekip | Pazartesi 14 Aralık, 13:00 | 222: 111 ekip + 111 etkinlik bütçesi, ana hesap PQ #1'e basılır | ücretsiz, ekip basar |
-| Ücretsiz mint · Testnet kazananları | Pazartesi 14 Aralık, 13:30–14:30 | 111: testnet Pebbles 1. sezonunun ilk 111 cüzdanı | ücretsiz, kazanan başına 1 |
-| Halka açık | Pazartesi 14 Aralık, 14:30'dan itibaren | 3.000 + 14:30'a kadar basılmamış her ücretsiz mint yeri | 0,0014 ETH, cüzdan başına en fazla 3 |
+| Ekip | Cuma 18 Aralık, 13:00 | 222: 111 ekip + 111 etkinlik bütçesi, ana hesap PQ #1'e basılır | ücretsiz, ekip basar |
+| Ücretsiz mint · Testnet kazananları | Cuma 18 Aralık, 13:30–14:30 | 111: testnet Pebbles 1. sezonunun ilk 111 cüzdanı | ücretsiz, kazanan başına 1 |
+| Halka açık | Cuma 18 Aralık, 14:30'dan itibaren | 3.000 + 14:30'a kadar basılmamış her ücretsiz mint yeri | 0,0014 ETH, cüzdan başına en fazla 3 |
 
-Öncesinde: testnet Pebbles 1. sezonu Pazar 13 Aralık 20:00 UTC'de biter (bkz. [Pebbles](#5-pebbles)); o andaki ilk 111 cüzdan ücretsiz mint listesini oluşturur.
+Öncesinde: testnet Pebbles 1. sezonu Perşembe 17 Aralık 20:00 UTC'de biter (bkz. [Pebbles](#5-pebbles)); o andaki ilk 111 cüzdan ücretsiz mint listesini oluşturur.
 
 **Basılmamış ücretsiz mint yerlerine ne olur.** Ücretsiz mint 14:30 UTC'de bittiğinde kontrat, o ana kadar basılmamış her rezerv ürününü ek bir işlem gerekmeden kendiliğinden halka açık mint'e bırakır: bunlar diğer halka açık ürünler gibi, aynı fiyatla ve aynı cüzdan başına 3 limitiyle satılır. Örneğin yalnızca 50 kazanan basarsa halka açık mint 3.061 ürün satabilir. Toplam hiçbir zaman 3.333'ü geçmez. Ekibin 222'sinden 14:30'a kadar basılmamış kısım için de aynısı geçerlidir. Ücretsiz mint bittikten sonra mint sayfası kesin halka açık sayıyı gösterir.
 
@@ -196,7 +196,7 @@ Qwaddle sunucusu zincirdeki kasa ve fabrika olaylarını okur ve Pebbles'ı yaln
 
 ### Testnet 1. sezon ve ücretsiz Genesis mint'i
 
-1. sezon, testnet'te **Pazar 13 Aralık, 20:00 UTC**'ye kadar kazanılan Pebbles'ı sayar. O anda 1. sezon Pebbles'ı en yüksek 111 cüzdanın her biri, Pazartesi 14 Aralık 13:30–14:30 UTC'deki mainnet ücretsiz mint'inde bir ücretsiz Genesis basabilir (bkz. [Rezerv ve ücretsiz mint](#rezerv-ve-ücretsiz-mint)). O bir saatte basmayan kazanan, 14:30 UTC'den itibaren halka açık aşamada yine basabilir; basılmayan yer halka açık mint'e geçer. Eşitlikte o toplama önce ulaşan öne geçer. Bitişten sonraki testnet etkinliği tüm zamanların toplamlarında görünür ama 1. sezonu değiştirmez.
+1. sezon, testnet'te **Perşembe 17 Aralık, 20:00 UTC**'ye kadar kazanılan Pebbles'ı sayar. O anda 1. sezon Pebbles'ı en yüksek 111 cüzdanın her biri, Cuma 18 Aralık 13:30–14:30 UTC'deki mainnet ücretsiz mint'inde bir ücretsiz Genesis basabilir (bkz. [Rezerv ve ücretsiz mint](#rezerv-ve-ücretsiz-mint)). O bir saatte basmayan kazanan, 14:30 UTC'den itibaren halka açık aşamada yine basabilir; basılmayan yer halka açık mint'e geçer. Eşitlikte o toplama önce ulaşan öne geçer. Bitişten sonraki testnet etkinliği tüm zamanların toplamlarında görünür ama 1. sezonu değiştirmez.
 
 ### Mainnet'te Pebbles
 
@@ -212,7 +212,7 @@ Robinhood Chain testnet'i (zincir kimliği 46630) kontratların önceki sürüm�
 - **Launch'lar:** herkese açık. Bir launch 10 Genesis ürünü yakmaya mal olur (bkz. [Yakarak launch](#yakarak-launch-burn-to-launch)).
 - **Partner koleksiyonlar:** Qwaddle ekibi tarafından değil, bağımsız yaratıcılar tarafından yapılmış koleksiyonlar.
 
-**Mainnet açılışından sonra.** 1. sezon kesim anında (13 Aralık Pazar, 20:00 UTC) sona erdi. 14 Aralık Pazartesi'deki mainnet açılışından sonra (ücretsiz mint 13:30 UTC, halka açık mint 14:30 UTC) testnet pratik için çalışmaya devam eder: mint, launch'lar ve pazar yeri eskisi gibi çalışır, testnet Pebbles'ı tüm zamanlar toplamına sayılmaya devam eder. Yeni bir sezon duyurulmadı.
+**Mainnet açılışından sonra.** 1. sezon kesim anında (17 Aralık Perşembe, 20:00 UTC) sona erdi. 18 Aralık Cuma'daki mainnet açılışından sonra (ücretsiz mint 13:30 UTC, halka açık mint 14:30 UTC) testnet pratik için çalışmaya devam eder: mint, launch'lar ve pazar yeri eskisi gibi çalışır, testnet Pebbles'ı tüm zamanlar toplamına sayılmaya devam eder. Yeni bir sezon duyurulmadı.
 
 **Test ETH'si almak.** Testnet ETH'si bir faucet'ten ücretsiz alınır:
 
@@ -461,7 +461,7 @@ Bu nedenle bir imza başka bir zincirde, başka bir kasa dağıtımında, başka
 
 Testnet Genesis: `0x2A72481Eb6ede67186C68eceeB96685352bF30AC`.
 
-Uygulama bunları `app/public/deployments/<chainId>.json` dosyasından okur; uygulamadaki Docs sayfası kullandığı adresleri [Kontratları kendiniz doğrulayın](#kontratları-kendiniz-doğrulayın) bölümünde gösterir. Yukarıdaki testnet dağıtımı önceki kontrat sürümünü çalıştırır (tek halka açık aşamalı Genesis, 333'lük rezervi zaten basılmış). Mainnet kontratları, Pazartesi 14 Aralık'taki lansmandan önce bu belgede anlatılan sürümle (333 rezerv, 13:30–14:30 UTC ücretsiz mint penceresi ve basılmamış yerlerin halka açık mint'e kendiliğinden bırakılması) yeniden dağıtılıyor.
+Uygulama bunları `app/public/deployments/<chainId>.json` dosyasından okur; uygulamadaki Docs sayfası kullandığı adresleri [Kontratları kendiniz doğrulayın](#kontratları-kendiniz-doğrulayın) bölümünde gösterir. Yukarıdaki testnet dağıtımı önceki kontrat sürümünü çalıştırır (tek halka açık aşamalı Genesis, 333'lük rezervi zaten basılmış). Mainnet kontratları, Cuma 18 Aralık'taki lansmandan önce bu belgede anlatılan sürümle (333 rezerv, 13:30–14:30 UTC ücretsiz mint penceresi ve basılmamış yerlerin halka açık mint'e kendiliğinden bırakılması) yeniden dağıtılıyor.
 
 ### Bir imzayı kendiniz doğrulayın
 
@@ -501,7 +501,7 @@ Yalnızca kasanın dışında. NFT'yi cüzdanınıza çekin; o zaman Robinhood C
 Hayır. Krediler yalnızca bir PQ hesabının Qwaddle'da koleksiyon başlatmasını sağlar. Satılamaz, taşınamaz, ETH'ye veya ürüne geri çevrilemez ve yönetici bir launch'ın kaç kredi gerektirdiğini değiştirebilir.
 
 **Ücretsiz mint listesinde miyim?**
-Cüzdanınız Pazar 13 Aralık 20:00 UTC'de testnet Pebbles'ı en yüksek 111 cüzdan arasındaysa, evet. Pazartesi 14 Aralık 13:30 ile 14:30 UTC arasında aynı cüzdanı mainnet'te bağlayın, yoksa bir PQ hesabı açın ve ücretsiz Genesis'inizi basın. Listedeki her cüzdan bir ürünü, bir kez, yalnızca gas ödeyerek basabilir. 14:30 UTC'den sonra ücretsiz mint biter ve basılmamış yerler halka açık mint'e geçer; halka açık aşamada yine basabilirsiniz.
+Cüzdanınız Perşembe 17 Aralık 20:00 UTC'de testnet Pebbles'ı en yüksek 111 cüzdan arasındaysa, evet. Cuma 18 Aralık 13:30 ile 14:30 UTC arasında aynı cüzdanı mainnet'te bağlayın, yoksa bir PQ hesabı açın ve ücretsiz Genesis'inizi basın. Listedeki her cüzdan bir ürünü, bir kez, yalnızca gas ödeyerek basabilir. 14:30 UTC'den sonra ücretsiz mint biter ve basılmamış yerler halka açık mint'e geçer; halka açık aşamada yine basabilirsiniz.
 
 **Pebbles'ın bir değeri var mı?**
 Hayır. Qwaddle sunucusunun tuttuğu puanlardır, token değildir; satılamaz ve gönderilemez. Testnet 1. sezon Pebbles'ı ilk 111 ücretsiz mint listesini belirler; mainnet Pebbles'ı için duyurulmuş bir kullanım yoktur.

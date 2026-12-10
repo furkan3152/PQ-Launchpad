@@ -20,7 +20,7 @@ export const IS_MAINNET = APP_CHAIN === 4663;
 
 /** Testnet season. The gateway's /pebbles/config is the source of truth; this is the fallback. */
 export const SEASON = "testnet1";
-export const SEASON_END_FALLBACK = 1797192000; // 2026-12-13 20:00 UTC
+export const SEASON_END_FALLBACK = 1797537600; // 2026-12-17 20:00 UTC
 /** Wallets ranked 1..CLAIM_TOP at the testnet cutoff get one free Genesis claim on mainnet. */
 export const CLAIM_TOP = 111;
 

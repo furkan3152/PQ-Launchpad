@@ -113,15 +113,15 @@ Minted items go straight into your vault account, so you need a PQ account (and 
 
 ### Mainnet launch schedule
 
-Genesis mints in three phases on **Mon Dec 14**, like a mint page on OpenSea. All times are UTC. The free-mint window (13:30–14:30) and the public start (14:30) are written into the contract and cannot change once the free mint has started; the 13:00 team mint is the team's plan (the contract lets the house account's cosigner mint the reserve any time after the seal, until the free mint ends).
+Genesis mints in three phases on **Fri Dec 18**, like a mint page on OpenSea. All times are UTC. The free-mint window (13:30–14:30) and the public start (14:30) are written into the contract and cannot change once the free mint has started; the 13:00 team mint is the team's plan (the contract lets the house account's cosigner mint the reserve any time after the seal, until the free mint ends).
 
 | Phase | When (UTC) | Supply | Price and limit |
 |---|---|---|---|
-| Team | Mon Dec 14, 13:00 | 222: 111 team + 111 event budget, minted into the house account PQ #1 | free, minted by the team |
-| Free mint · Testnet winners | Mon Dec 14, 13:30–14:30 | 111: the top 111 wallets of testnet Pebbles season 1 | free, 1 per winner |
-| Public | from Mon Dec 14, 14:30 | 3,000 + every free-mint spot not minted by 14:30 | 0.0014 ETH, max 3 per wallet |
+| Team | Fri Dec 18, 13:00 | 222: 111 team + 111 event budget, minted into the house account PQ #1 | free, minted by the team |
+| Free mint · Testnet winners | Fri Dec 18, 13:30–14:30 | 111: the top 111 wallets of testnet Pebbles season 1 | free, 1 per winner |
+| Public | from Fri Dec 18, 14:30 | 3,000 + every free-mint spot not minted by 14:30 | 0.0014 ETH, max 3 per wallet |
 
-Before that: testnet Pebbles season 1 ends Sun Dec 13, 20:00 UTC (see [Pebbles](#5-pebbles)); the top 111 wallets at that moment make up the free-mint list.
+Before that: testnet Pebbles season 1 ends Thu Dec 17, 20:00 UTC (see [Pebbles](#5-pebbles)); the top 111 wallets at that moment make up the free-mint list.
 
 **What happens to unminted free-mint spots.** When the free mint ends at 14:30 UTC, the contract releases every reserve item not minted by then to the public mint, automatically, with no extra transaction: they are sold like any other public item, at the same price and within the same 3-per-wallet limit. For example, if only 50 winners mint, the public mint can sell 3,061. The total never goes above 3,333. The same applies to any part of the team's 222 not minted by 14:30. The mint page shows the exact public number once the free mint has ended.
 
@@ -198,7 +198,7 @@ The Qwaddle server reads the vault and factory events on the chain and awards Pe
 
 ### Testnet season 1 and the free Genesis mint
 
-Season 1 counts Pebbles earned on the testnet until **Sun Dec 13, 20:00 UTC**. The 111 wallets with the most season 1 Pebbles at that moment each get one free Genesis in the mainnet free mint, Mon Dec 14, 13:30–14:30 UTC (see [Reserve and the free mint](#reserve-and-the-free-mint)). A winner who does not mint in that hour can still mint in the public phase from 14:30 UTC; the unminted spot goes to the public mint. Ties are ranked by who reached the total first. Testnet activity after the cutoff still shows in all-time totals but does not change season 1.
+Season 1 counts Pebbles earned on the testnet until **Thu Dec 17, 20:00 UTC**. The 111 wallets with the most season 1 Pebbles at that moment each get one free Genesis in the mainnet free mint, Fri Dec 18, 13:30–14:30 UTC (see [Reserve and the free mint](#reserve-and-the-free-mint)). A winner who does not mint in that hour can still mint in the public phase from 14:30 UTC; the unminted spot goes to the public mint. Ties are ranked by who reached the total first. Testnet activity after the cutoff still shows in all-time totals but does not change season 1.
 
 ### Pebbles on mainnet
 
@@ -214,7 +214,7 @@ The Robinhood Chain testnet (chain ID 46630) runs the previous version of the co
 - **Launches:** open to everyone. A launch costs 10 burned Genesis items (see [Burn to launch](#burn-to-launch)).
 - **Partner collections:** collections made by independent creators, not by the Qwaddle team.
 
-**After the mainnet launch.** Season 1 ended at the cutoff (Sun Dec 13, 20:00 UTC). After the mainnet launch on Mon Dec 14 (free mint 13:30 UTC, public mint 14:30 UTC), the testnet keeps running for practice: minting, launches and the marketplace work as before, and testnet Pebbles still count toward all-time totals. No new season has been announced.
+**After the mainnet launch.** Season 1 ended at the cutoff (Thu Dec 17, 20:00 UTC). After the mainnet launch on Fri Dec 18 (free mint 13:30 UTC, public mint 14:30 UTC), the testnet keeps running for practice: minting, launches and the marketplace work as before, and testnet Pebbles still count toward all-time totals. No new season has been announced.
 
 **Getting test ETH.** Testnet ETH is free from a faucet:
 
@@ -471,7 +471,7 @@ A signature therefore cannot be replayed on another chain, another vault deploym
 
 Testnet Genesis: `0x2A72481Eb6ede67186C68eceeB96685352bF30AC`.
 
-The app reads these from `app/public/deployments/<chainId>.json`; the in-app version of this page shows the addresses it uses in [Verify the contracts yourself](#verify-the-contracts-yourself). The testnet deployment above runs the previous contract version (Genesis in a single public phase, its 333 reserve already minted). The mainnet contracts are being redeployed with the version described in this document (Genesis with the 333 reserve, the 13:30–14:30 UTC free-mint window and the automatic release of unminted spots to the public mint) before the launch on Mon Dec 14.
+The app reads these from `app/public/deployments/<chainId>.json`; the in-app version of this page shows the addresses it uses in [Verify the contracts yourself](#verify-the-contracts-yourself). The testnet deployment above runs the previous contract version (Genesis in a single public phase, its 333 reserve already minted). The mainnet contracts are being redeployed with the version described in this document (Genesis with the 333 reserve, the 13:30–14:30 UTC free-mint window and the automatic release of unminted spots to the public mint) before the launch on Fri Dec 18.
 
 ### Verify a signature yourself
 
@@ -511,7 +511,7 @@ Only outside the vault. Withdraw the NFT to your wallet; it is then a normal ERC
 No. Credits only let a PQ account launch a collection on Qwaddle. They cannot be sold, moved or turned back into ETH or items, and the admin can change how many a launch needs.
 
 **Am I on the free mint list?**
-If your wallet is among the 111 with the most testnet Pebbles at Sun Dec 13, 20:00 UTC, yes. On Mon Dec 14 between 13:30 and 14:30 UTC, connect that same wallet on mainnet, open a PQ account if you have none, and mint your free Genesis. Each listed wallet can mint one item, once, for gas only. After 14:30 UTC the free mint is over and unminted spots go to the public mint; you can still mint in the public phase.
+If your wallet is among the 111 with the most testnet Pebbles at Thu Dec 17, 20:00 UTC, yes. On Fri Dec 18 between 13:30 and 14:30 UTC, connect that same wallet on mainnet, open a PQ account if you have none, and mint your free Genesis. Each listed wallet can mint one item, once, for gas only. After 14:30 UTC the free mint is over and unminted spots go to the public mint; you can still mint in the public phase.
 
 **Are Pebbles worth anything?**
 No. They are points kept by the Qwaddle server, not a token, and cannot be sold or sent. Testnet season 1 Pebbles decide the top 111 free-mint list; no use for mainnet Pebbles has been announced.

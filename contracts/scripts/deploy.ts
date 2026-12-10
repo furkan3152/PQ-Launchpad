@@ -52,7 +52,7 @@
  *                          Genesis free-claim window [CLAIM_START, CLAIM_END). The script sends
  *                          setClaims(0x0, CLAIM_START, CLAIM_END) after the seal, while the deployer
  *                          is still cosigner of account 1: NO claim root at deploy. The root is set
- *                          later (Sunday) by the cosigner of account 1 with
+ *                          later (Thursday) by the cosigner of account 1 with
  *                          setClaims(root, CLAIM_START, CLAIM_END) (scripts/claim-root.ts prints
  *                          the exact arguments); that is possible until CLAIM_START, after which
  *                          the window is final. From CLAIM_END on, reserveMint and claims stop and
@@ -61,9 +61,9 @@
  *                          CLAIM_END. CLAIM_END should equal GENESIS_START (the public opens when
  *                          the claims close); on mainnet a difference stops the script unless
  *                          CLAIM_END_DIFFERS_OK=1. Both must be in the future, CLAIM_START < CLAIM_END,
- *                          at most 30 days ahead. Mainnet plan (Mon Dec 14 2026): GENESIS_START =
- *                          CLAIM_END = 1797258600 (14:30 UTC), CLAIM_START = 1797255000 (13:30 UTC);
- *                          team reserveMint of 222 at 13:00 UTC (1797253200). A window already on
+ *                          at most 30 days ahead. Mainnet plan (Fri Dec 18 2026): GENESIS_START =
+ *                          CLAIM_END = 1797604200 (14:30 UTC), CLAIM_START = 1797600600 (13:30 UTC);
+ *                          team reserveMint of 222 at 13:00 UTC (1797598800). A window already on
  *                          chain is left alone when it matches, has a root, or has started.
  *   GENESIS_RESUME=0x...   continue the setup of a Genesis collection that was created but not
  *                          sealed (a run that stopped halfway). Deploys nothing new: reads what

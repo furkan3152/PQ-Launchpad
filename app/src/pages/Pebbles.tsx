@@ -110,9 +110,9 @@ function SeasonBanner({ endTs, phase }: { endTs: number; phase: LaunchPhase }) {
           <h2 className="t-brand-md">Your Pebbles on mainnet</h2>
           <p className="muted small">Every vault, mint, listing, trade and launch on Qwaddle earns Pebbles. Your total and rank are below.</p>
           {IS_MAINNET && phase === "season" && (
-            <p className="small pb-season-note">Testnet season 1 ends Sun Dec 13, 20:00 UTC; the top {CLAIM_TOP} get a free Genesis mint here on Mon 13:30–14:30 UTC (public mint from 14:30 UTC).</p>
+            <p className="small pb-season-note">Testnet season 1 ends Thu Dec 17, 20:00 UTC; the top {CLAIM_TOP} get a free Genesis mint here on Fri 13:30–14:30 UTC (public mint from 14:30 UTC).</p>
           )}
-          {IS_MAINNET && phase === "closed" && <p className="small pb-season-note">Testnet winners: your free mint appears in the Genesis mint box Mon 13:30–14:30 UTC. Public mint from 14:30 UTC.</p>}
+          {IS_MAINNET && phase === "closed" && <p className="small pb-season-note">Testnet winners: your free mint appears in the Genesis mint box Fri 13:30–14:30 UTC. Public mint from 14:30 UTC.</p>}
           {IS_MAINNET && (
             <a className="small pb-season-link" href={TESTNET_URL} target="_blank" rel="noreferrer noopener">
               Practice on the testnet <Icon name="ext" size="sm" />
@@ -137,7 +137,7 @@ function SeasonBanner({ endTs, phase }: { endTs: number; phase: LaunchPhase }) {
         <p className="muted small">
           {!over ? (
             <>
-              Cutoff {fmtUtc(endTs)}. Rank in the top {CLAIM_TOP} by then to mint one free Genesis on mainnet in the free mint, Mon Dec 14, 13:30–14:30 UTC.
+              Cutoff {fmtUtc(endTs)}. Rank in the top {CLAIM_TOP} by then to mint one free Genesis on mainnet in the free mint, Fri Dec 18, 13:30–14:30 UTC.
               Testnet ETH is free: <button type="button" className="link-btn" onClick={openTestEth}>get test ETH</button>.
             </>
           ) : phase === "live" ? (
@@ -154,7 +154,7 @@ function SeasonBanner({ endTs, phase }: { endTs: number; phase: LaunchPhase }) {
               <a href={MAINNET_URL} target="_blank" rel="noreferrer noopener">
                 qwaddle.app
               </a>{" "}
-              Mon Dec 14, 13:30–14:30 UTC. The public mint opens at 14:30 UTC.
+              Fri Dec 18, 13:30–14:30 UTC. The public mint opens at 14:30 UTC.
             </>
           )}
         </p>
@@ -247,7 +247,7 @@ function MyPebbles({ rules, phase, season }: { rules: PebblesRules; phase: Launc
             <span className="small">
               {phase === "season"
                 ? `You are in the top ${CLAIM_TOP}. Hold your spot until the cutoff.`
-                : `You finished in the top ${CLAIM_TOP}. After the team's review, your free mint shows in the Genesis mint box on qwaddle.app, Mon 13:30–14:30 UTC.`}
+                : `You finished in the top ${CLAIM_TOP}. After the team's review, your free mint shows in the Genesis mint box on qwaddle.app, Fri 13:30–14:30 UTC.`}
             </span>
           </div>
         )}
@@ -573,8 +573,8 @@ function Leaderboard({ phase, view, setView, season }: { phase: LaunchPhase; vie
         <p className="small muted pb-board-note">
           <Badge tone="gold">Free mint</Badge>{" "}
           {phase === "season"
-            ? `Top ${CLAIM_TOP} at the cutoff get a free Genesis mint on mainnet (Mon Dec 14, 13:30–14:30 UTC).`
-            : `Final standings at the cutoff. The top ${CLAIM_TOP}, after the team's review, get a free Genesis mint on mainnet (Mon Dec 14, 13:30–14:30 UTC).`}
+            ? `Top ${CLAIM_TOP} at the cutoff get a free Genesis mint on mainnet (Fri Dec 18, 13:30–14:30 UTC).`
+            : `Final standings at the cutoff. The top ${CLAIM_TOP}, after the team's review, get a free Genesis mint on mainnet (Fri Dec 18, 13:30–14:30 UTC).`}
         </p>
       )}
       {IS_TESTNET && !seasonView && <p className="small muted pb-board-note">All-time testnet Pebbles, including activity after the season 1 cutoff. No new season has been announced.</p>}

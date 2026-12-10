@@ -9,7 +9,7 @@
  * them the script prints the exact setClaims(root, start, end) arguments to send. Use the
  * same values the deploy used (deploy.ts CLAIM_START / CLAIM_END), or read claimStart() and
  * claimEnd() from Genesis: resending different times moves the window. Mainnet plan
- * (Mon Dec 14 2026): CLAIM_START=1797255000 (13:30 UTC) CLAIM_END=1797258600 (14:30 UTC).
+ * (Fri Dec 18 2026): CLAIM_START=1797600600 (13:30 UTC) CLAIM_END=1797604200 (14:30 UTC).
  *
  * Input: a JSON array of wallet addresses (or {"addresses": [...]}). Every entry must be a
  * 20-byte hex address; a mixed-case address must carry a valid EIP-55 checksum (a typo is

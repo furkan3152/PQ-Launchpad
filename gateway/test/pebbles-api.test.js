@@ -18,7 +18,7 @@ const ALICE = privateKeyToAccount(KEY("c3")); // referrer
 const BOB = privateKeyToAccount(KEY("d4")); // referred
 const CAROL = privateKeyToAccount(KEY("e5"));
 const SECRET = "x".repeat(40);
-const CUTOFF = 1797192000;
+const CUTOFF = 1797537600;
 const lc = (a) => a.address.toLowerCase();
 
 async function setup(t, S, env = {}) {

@@ -17,7 +17,7 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22"
-      # Until Sun Dec 13 20:00 UTC (testnet Pebbles season 1 cutoff) qwaddle.app serves the TESTNET build;
+      # Until Thu Dec 17 20:00 UTC (testnet Pebbles season 1 cutoff) qwaddle.app serves the TESTNET build;
       # the values below are the TESTNET build; at the cutoff they are switched back to mainnet
       # (4663, https://rpc.qwaddle.app, fallback/wallet https://rpc.mainnet.chain.robinhood.com,
       # explorer https://robinhoodchain.blockscout.com, name Robinhood Chain).
@@ -97,7 +97,7 @@ services:
       - key: ADMIN_WALLETS
         value: "0x08b2b32E932D5f429073a441E6eFd8e3D42369b2"
       - key: PEBBLES_TESTNET_CUTOFF
-        value: "1797192000"
+        value: "1797537600"
       # Testnet v6 is pinned inline (old testnet contracts never count); mainnet follows the site's deployment file.
       - key: PEBBLES_CHAINS
         value: '[{"chainId":46630,"name":"testnet","rpc":"https://rpc.testnet.chain.robinhood.com","vault":"0xe5b97f1965675396013f85b3981834671ea613e0","factory":"0xa8355ccd4bef22884b4dd6d81d09ac2a173fa612","deployBlock":162695430},{"chainId":4663,"name":"mainnet","rpc":"https://rpc.mainnet.chain.robinhood.com","deployment":"https://qwaddle.app/deployments/4663.json"}]'

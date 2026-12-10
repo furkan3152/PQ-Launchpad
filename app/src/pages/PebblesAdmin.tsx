@@ -594,7 +594,7 @@ function ClaimBuilder({ api, genesis, seasonChain }: { api: Api; genesis: Collec
         <span className="small faint">Season {SEASON} (chain {seasonChain})</span>
       </div>
       <p className="small muted">
-        The best N unbanned wallets of the season (Genesis plan: top {fmtInt(CLAIM_TOP)}, no event list), each allowed one free Genesis (claimReserve) in the free mint, Mon {fmtUtcRange(MAINNET_FREE_MINT_AT, MAINNET_PUBLIC_AT)}. The list holds at most {fmtInt(CLAIM_TOP)} wallets. Building stores a draft snapshot on the gateway.
+        The best N unbanned wallets of the season (Genesis plan: top {fmtInt(CLAIM_TOP)}, no event list), each allowed one free Genesis (claimReserve) in the free mint, Fri {fmtUtcRange(MAINNET_FREE_MINT_AT, MAINNET_PUBLIC_AT)}. The list holds at most {fmtInt(CLAIM_TOP)} wallets. Building stores a draft snapshot on the gateway.
       </p>
       <div className="pba-grid">
         <Field label="Top N from the leaderboard" error={Number.isNaN(topN) ? "A whole number." : null}>

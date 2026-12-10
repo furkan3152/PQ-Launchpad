@@ -28,7 +28,7 @@
       - key: PEBBLES_CHAINS # JSON list of chains to index; may hold an RPC key
         sync: false
       - key: PEBBLES_TESTNET_CUTOFF
-        value: "1797192000" # 2026-12-13 20:00 UTC
+        value: "1797537600" # 2026-12-17 20:00 UTC
       - key: ADMIN_WALLETS
         sync: false
       - key: ADMIN_TOKEN_SECRET
