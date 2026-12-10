@@ -212,7 +212,7 @@ Robinhood Chain testnet'i (zincir kimliği 46630) kontratların önceki sürüm�
 - **Launch'lar:** herkese açık. Bir launch 10 Genesis ürünü yakmaya mal olur (bkz. [Yakarak launch](#yakarak-launch-burn-to-launch)).
 - **Partner koleksiyonlar:** Qwaddle ekibi tarafından değil, bağımsız yaratıcılar tarafından yapılmış koleksiyonlar.
 
-**Mainnet açılışından sonra.** 1. sezon kesim anında (13 Aralık Pazar, 20:00 UTC) sona erdi. 14 Aralık Pazartesi'daki mainnet açılışından sonra (ücretsiz mint 13:30 UTC, halka açık mint 14:30 UTC) testnet pratik için çalışmaya devam eder: mint, launch'lar ve pazar yeri eskisi gibi çalışır, testnet Pebbles'ı tüm zamanlar toplamına sayılmaya devam eder. Yeni bir sezon duyurulmadı.
+**Mainnet açılışından sonra.** 1. sezon kesim anında (13 Aralık Pazar, 20:00 UTC) sona erdi. 14 Aralık Pazartesi'deki mainnet açılışından sonra (ücretsiz mint 13:30 UTC, halka açık mint 14:30 UTC) testnet pratik için çalışmaya devam eder: mint, launch'lar ve pazar yeri eskisi gibi çalışır, testnet Pebbles'ı tüm zamanlar toplamına sayılmaya devam eder. Yeni bir sezon duyurulmadı.
 
 **Test ETH'si almak.** Testnet ETH'si bir faucet'ten ücretsiz alınır:
 
