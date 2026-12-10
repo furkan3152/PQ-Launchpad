@@ -1,6 +1,6 @@
 /**
  * Phased Genesis mint (QwaddleCollection claim window + automatic reserve release).
- * Mainnet plan, Fri Dec 11 2026, supply 3333, reserve 333:
+ * Mainnet plan, Mon Dec 14 2026, supply 3333, reserve 333:
  *   13:00 UTC  team: reserveMint 222 into PQ #1 (before the window)
  *   13:30 UTC  claimStart: the top 111 testnet wallets claim one free token each
  *   14:30 UTC  claimEnd = public startTime: public mint, 3 per wallet. Public supply is
@@ -110,7 +110,7 @@ describe("Phased Genesis mint: team, free claims, public with the released reser
     const { env, col, t, alice, bob } = await setup({ maxPerWallet: 3333n });
     const ws = await strangers(env, 111);
     const l = list(ws);
-    // Thursday: the cosigner publishes the list with the window.
+    // Sunday: the cosigner publishes the list with the window.
     await col.write.setClaims([l.root, t.claimStart, t.claimEnd]);
     assert.equal(await col.read.publicCap(), 3000n);
 

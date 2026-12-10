@@ -4,24 +4,24 @@
  * localStorage "qwaddle:debug:now"). The phase is re-evaluated live at each boundary, so the
  * ribbon, intro, cards and Pebbles notes change without a reload.
  *
- *   "season": before the testnet Pebbles season 1 cutoff (Thu Dec 10, 20:00 UTC)
- *   "closed": cutoff until the mainnet Genesis free mint for testnet winners (Fri Dec 11, 13:30 UTC)
+ *   "season": before the testnet Pebbles season 1 cutoff (Sun Dec 13, 20:00 UTC)
+ *   "closed": cutoff until the mainnet Genesis free mint for testnet winners (Mon Dec 14, 13:30 UTC)
  *   "live":   from the free mint start on (public mint at 14:30 UTC); the testnet keeps running for practice
  *
- * Mainnet Genesis schedule (Fri Dec 11 2026, all UTC): Team 13:00, Free mint · Testnet winners
+ * Mainnet Genesis schedule (Mon Dec 14 2026, all UTC): Team 13:00, Free mint · Testnet winners
  * 13:30–14:30, Public from 14:30.
  */
 import { useSyncExternalStore } from "react";
 import { msUntil, nowSec, onClockChange } from "./stages";
 
-/** Testnet Pebbles season 1 cutoff: 2026-12-10 20:00 UTC. */
-export const SEASON1_CUTOFF = 1796932800;
-/** Mainnet Genesis team stage: 2026-12-11 13:00 UTC (published schedule). */
-export const MAINNET_TEAM_AT = 1796994000;
-/** Mainnet Genesis free mint for the testnet winners: 2026-12-11 13:30 UTC (claimStart on chain). */
-export const MAINNET_FREE_MINT_AT = 1796995800;
-/** End of the free mint and start of the public mint: 2026-12-11 14:30 UTC (claimEnd = startTime on chain). */
-export const MAINNET_PUBLIC_AT = 1796999400;
+/** Testnet Pebbles season 1 cutoff: 2026-12-13 20:00 UTC. */
+export const SEASON1_CUTOFF = 1797192000;
+/** Mainnet Genesis team stage: 2026-12-14 13:00 UTC (published schedule). */
+export const MAINNET_TEAM_AT = 1797253200;
+/** Mainnet Genesis free mint for the testnet winners: 2026-12-14 13:30 UTC (claimStart on chain). */
+export const MAINNET_FREE_MINT_AT = 1797255000;
+/** End of the free mint and start of the public mint: 2026-12-14 14:30 UTC (claimEnd = startTime on chain). */
+export const MAINNET_PUBLIC_AT = 1797258600;
 /** Start of the "live" launch phase: the free mint start. */
 export const MAINNET_LAUNCH = MAINNET_FREE_MINT_AT;
 

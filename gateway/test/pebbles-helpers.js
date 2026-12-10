@@ -37,7 +37,7 @@ export const CHAIN = 46630;
 export function pebblesCfg(env = {}) {
   return loadPebblesConfig({
     PEBBLES_CHAINS: JSON.stringify([{ chainId: CHAIN, name: "testnet", rpc: "http://fake-rpc.local/", vault: VAULT, factory: FACTORY, deployBlock: 100 }]),
-    PEBBLES_TESTNET_CUTOFF: "1796932800",
+    PEBBLES_TESTNET_CUTOFF: "1797192000",
     PEBBLES_CONFIRMATIONS: "20",
     PEBBLES_CHUNK_BLOCKS: "2000",
     PEBBLES_CHUNK_PAUSE_MS: "0",

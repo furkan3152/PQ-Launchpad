@@ -3,7 +3,7 @@
  * gateway can read it without loading the Pebbles code. A bad value disables the part it
  * belongs to and is reported in `errors`; it never stops the RPC proxy from starting.
  */
-export const DEFAULT_TESTNET_CUTOFF = 1796932800; // 2026-12-10 20:00 UTC
+export const DEFAULT_TESTNET_CUTOFF = 1797192000; // 2026-12-13 20:00 UTC
 const ADDR = /^0x[0-9a-fA-F]{40}$/;
 
 function num(v, fallback, min = 0) {

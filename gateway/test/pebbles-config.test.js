@@ -19,7 +19,7 @@ test("the production PEBBLES_CHAINS value in README.md parses, and both chains f
     ],
   );
   assert.equal(cfg.seasons.testnet1.chainId, 46630);
-  assert.equal(cfg.seasons.testnet1.endTs, 1796932800);
+  assert.equal(cfg.seasons.testnet1.endTs, 1797192000);
   assert.equal(cfg.deploymentRecheckMs, 600_000);
   assert.equal(loadPebblesConfig({ PEBBLES_CHAINS: value, PEBBLES_DEPLOYMENT_RECHECK_MS: "60000" }).deploymentRecheckMs, 60_000);
 });
@@ -27,7 +27,7 @@ test("the production PEBBLES_CHAINS value in README.md parses, and both chains f
 test("old KRILL_* variables are not read", () => {
   const cfg = loadPebblesConfig({ KRILL_CHAINS: '[{"chainId":1,"rpc":"https://x","deployment":"https://y"}]', KRILL_TESTNET_CUTOFF: "5" });
   assert.deepEqual(cfg.chains, []);
-  assert.equal(cfg.seasons.testnet1.endTs, 1796932800);
+  assert.equal(cfg.seasons.testnet1.endTs, 1797192000);
 });
 
 test("ALLOWED_ORIGINS default includes the testnet site", () => {

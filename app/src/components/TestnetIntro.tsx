@@ -146,7 +146,7 @@ export function TestnetIntro({ onClose, closed = false }: { onClose: () => void;
           </h2>
           {closed ? (
             <>
-              <p id="tn-intro-d">Season 1 is closed. Winners mint a free Genesis on mainnet Fri 13:30–14:30 UTC; the public mint opens at 14:30 UTC.</p>
+              <p id="tn-intro-d">Season 1 is closed. Winners mint a free Genesis on mainnet Mon 13:30–14:30 UTC; the public mint opens at 14:30 UTC.</p>
               <div className="tn-btns">
                 <button ref={primary} type="button" className="btn primary lg" onClick={() => close(() => go("/pebbles"))}>
                   See the leaderboard

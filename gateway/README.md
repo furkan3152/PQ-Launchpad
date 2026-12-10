@@ -121,7 +121,7 @@ these wallets (bans, adjustments, claim lists for the mainnet allowlist).
 |---|---|
 | `DATABASE_URL` | Postgres connection string (Neon). Unset: `/pebbles/*` answers 503, the RPC proxy works as before. TLS with a verified certificate is used unless the host is `localhost` (`PEBBLES_DB_SSL=0/1` forces it off/on); a `sslmode` in the URL is ignored. |
 | `PEBBLES_CHAINS` | JSON list of chains to index (exact production value below). Each entry needs `vault`, `factory` and `deployBlock`, or a `deployment` URL of the site's `deployments/<chainId>.json` (inline values win, and an entry with all three inline is never re-checked). Optional `startBlock`. The `rpc` may hold a key: logs show its host only. Unset: no indexing (the API still serves what is stored). The chain named `testnet` is the season chain; the first entry is the default `chain` of the API. |
-| `PEBBLES_TESTNET_CUTOFF` | End of season `testnet1`, unix seconds. Default `1796932800` (2026-12-10 20:00 UTC). |
+| `PEBBLES_TESTNET_CUTOFF` | End of season `testnet1`, unix seconds. Default `1797192000` (2026-12-13 20:00 UTC). |
 | `ADMIN_WALLETS` | Comma list of admin wallet addresses. |
 | `ADMIN_TOKEN_SECRET` | HMAC key for admin tokens, at least 32 characters. Unset, short, or no `ADMIN_WALLETS`: every `/pebbles/admin/*` route answers 503. |
 | `PEBBLES_CHUNK_BLOCKS` (2000), `PEBBLES_CONFIRMATIONS` (20), `PEBBLES_POLL_MS` (15000), `PEBBLES_CHUNK_PAUSE_MS` (300), `PEBBLES_CURSOR_FLUSH_MS` (600000), `PEBBLES_DEPLOYMENT_RECHECK_MS` (600000), `PEBBLES_RPC_TIMEOUT_MS` (15000), `PEBBLES_CACHE_MS` (10000), `PEBBLES_DB_POOL_MAX` (4), `PEBBLES_SEASON_CHAIN` | Tuning. |

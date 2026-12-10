@@ -61,7 +61,7 @@ function Top10() {
         )}
         <div className="pb-top10-foot">
           <span className="small muted">
-            <Badge tone="gold">Free mint</Badge> {phase === "season" ? `Top ${CLAIM_TOP} at the cutoff get a free Genesis mint on mainnet.` : `The top ${CLAIM_TOP} get a free Genesis mint on mainnet, Fri Dec 11, 13:30–14:30 UTC.`}
+            <Badge tone="gold">Free mint</Badge> {phase === "season" ? `Top ${CLAIM_TOP} at the cutoff get a free Genesis mint on mainnet.` : `The top ${CLAIM_TOP} get a free Genesis mint on mainnet, Mon Dec 14, 13:30–14:30 UTC.`}
           </span>
         </div>
       </div>
