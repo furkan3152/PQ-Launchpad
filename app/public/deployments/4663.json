@@ -1,11 +1,11 @@
 {
   "chainId": 4663,
-  "vault": "0x0dd90cdff4f14270874e17e9ba686acd8c67e543",
-  "factory": "0xe509ed3f0740f12561ab046ca662b3fcf7b2fb8b",
-  "deployBlock": 133373822,
-  "genesis": "0xB37cECecCBAF76fD79ea6aEC5940D74720C0609f",
+  "vault": "0xf663a71fc2a8d7a3a5dab78c982a96edcef4fb3f",
+  "factory": "0xc3e8bb6a3f6617750a483edc44faec8aa4c8874f",
+  "deployBlock": 134849618,
+  "genesis": "0x99FD6E50C10464Ea22D24977939eB9E0f79a669A",
   "genesisStages": {
-    "teamAt": 1796994000,
+    "teamAt": 1797598800,
     "eventBudget": 111,
     "freeMint": 111
   }

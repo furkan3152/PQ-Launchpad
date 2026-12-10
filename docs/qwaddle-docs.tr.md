@@ -456,12 +456,12 @@ Bu nedenle bir imza başka bir zincirde, başka bir kasa dağıtımında, başka
 
 | Ağ | Zincir kimliği | Vault | Factory | Dağıtım bloğu |
 |---|---|---|---|---|
-| Robinhood Chain | 4663 | yeniden dağıtılıyor (Genesis lansmanından önce yeni adresler) | | |
+| Robinhood Chain | 4663 | `0xf663a71fc2a8d7a3a5dab78c982a96edcef4fb3f` | `0xc3e8bb6a3f6617750a483edc44faec8aa4c8874f` | 134849618 |
 | Robinhood Chain testnet | 46630 | `0xe5b97f1965675396013f85b3981834671ea613e0` | `0xa8355ccd4bef22884b4dd6d81d09ac2a173fa612` | 162695430 |
 
-Testnet Genesis: `0x2A72481Eb6ede67186C68eceeB96685352bF30AC`.
+Mainnet Genesis: `0x99FD6E50C10464Ea22D24977939eB9E0f79a669A`. Testnet Genesis: `0x2A72481Eb6ede67186C68eceeB96685352bF30AC`.
 
-Uygulama bunları `app/public/deployments/<chainId>.json` dosyasından okur; uygulamadaki Docs sayfası kullandığı adresleri [Kontratları kendiniz doğrulayın](#kontratları-kendiniz-doğrulayın) bölümünde gösterir. Yukarıdaki testnet dağıtımı önceki kontrat sürümünü çalıştırır (tek halka açık aşamalı Genesis, 333'lük rezervi zaten basılmış). Mainnet kontratları, Cuma 18 Aralık'taki lansmandan önce bu belgede anlatılan sürümle (333 rezerv, 13:30–14:30 UTC ücretsiz mint penceresi ve basılmamış yerlerin halka açık mint'e kendiliğinden bırakılması) yeniden dağıtılıyor.
+Uygulama bunları `app/public/deployments/<chainId>.json` dosyasından okur; uygulamadaki Docs sayfası kullandığı adresleri [Kontratları kendiniz doğrulayın](#kontratları-kendiniz-doğrulayın) bölümünde gösterir. Yukarıdaki testnet dağıtımı önceki kontrat sürümünü çalıştırır (tek halka açık aşamalı Genesis, 333'lük rezervi zaten basılmış). Mainnet dağıtımı, Cuma 18 Aralık'taki lansman için bu belgede anlatılan sürümü çalıştırır (333 rezerv, 13:30–14:30 UTC ücretsiz mint penceresi ve basılmamış yerlerin halka açık mint'e kendiliğinden bırakılması). Önceki mainnet deneme dağıtımları kapatıldı: onların Genesis mint'leri geri çevrilir.
 
 ### Bir imzayı kendiniz doğrulayın
 
