@@ -147,13 +147,13 @@ export function FreeClaim({ col, wrap = (n) => n }: { col: Collection; wrap?: (n
   }
 
   return wrap(
-    <div className="fc px-frame" aria-label="Free mint · Testnet winners">
+    <div className="fc px-frame" aria-label="Free mint · Testnet winners & WL">
       <div className="fc-h">
         <Badge tone="gold" icon="star">
-          Free mint · Testnet winners
+          Free mint · Testnet winners & WL
         </Badge>
         <span className="small muted">
-          You are on the winners list: 1 free {col.name}, no mint price{win ? `, ${fmtUtcRange(win.start, win.end)}` : ""}.
+          You are on the free-mint list: 1 free {col.name}, no mint price{win ? `, ${fmtUtcRange(win.start, win.end)}` : ""}.
         </span>
       </div>
       {body}

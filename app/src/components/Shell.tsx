@@ -16,7 +16,7 @@ import { PebbleIcon } from "./Pebble";
 import { fmtPebbles, useMyPebbles } from "../lib/pebbles";
 import { colLink, eth, itemLink, short, useLoad } from "./core";
 
-type NavId = "explore" | "create" | "vault" | "pebbles" | "docs" | "admin";
+type NavId = "explore" | "create" | "vault" | "pebbles" | "wl" | "docs" | "admin";
 
 function activeNav(route: Route): NavId | null {
   switch (route.page) {
@@ -32,6 +32,8 @@ function activeNav(route: Route): NavId | null {
       return "docs";
     case "pebbles":
       return "pebbles";
+    case "wl":
+      return "wl";
     case "admin":
     case "treasury-keys":
       return "admin";
@@ -238,6 +240,7 @@ function accountItems(isAdmin: boolean, disconnect: () => void): (MenuItem | "se
   return [
     { label: "Vault", icon: "vault", href: "/me" },
     { label: "Pebbles", icon: "star", href: "/pebbles" },
+    { label: "Genesis WL", icon: "sparkle", href: "/wl" },
     { label: "Docs", icon: "info", href: "/docs" },
     ...(isAdmin ? [{ label: "Admin", icon: "settings" as const, href: "/admin" }] : []),
     "sep",
@@ -352,6 +355,10 @@ export function Header({ route, query, setQuery }: { route: Route; query: string
             <PebbleIcon size={16} />
             Pebbles
           </a>
+          <a href="#/wl" className="wl-nav" aria-current={cur("wl")}>
+            WL
+            <span className="wl-nav-dot" aria-hidden />
+          </a>
           <a href="#/docs" aria-current={cur("docs")}>
             Docs
           </a>
@@ -406,6 +413,10 @@ export function BottomTabBar({ route }: { route: Route }) {
         <a href="#/pebbles" aria-current={cur("pebbles")}>
           <PebbleIcon size={18} />
           Pebbles
+        </a>
+        <a href="#/wl" className="wl-tab" aria-current={cur("wl")}>
+          <span className="wl-tab-ic" aria-hidden />
+          WL
         </a>
         <button type="button" onClick={() => setOpen(true)}>
           <Icon name="user" />

@@ -168,7 +168,7 @@ export class PebblesError extends Error {
 
 const TIMEOUT_MS = 12_000;
 
-async function request<T>(path: string, init: RequestInit & { token?: string } = {}): Promise<{ body: T; res: Response }> {
+export async function request<T>(path: string, init: RequestInit & { token?: string } = {}): Promise<{ body: T; res: Response }> {
   const ctl = new AbortController();
   const timer = window.setTimeout(() => ctl.abort(), TIMEOUT_MS);
   const headers: Record<string, string> = {};
@@ -193,7 +193,7 @@ async function request<T>(path: string, init: RequestInit & { token?: string } =
   return { body: body as T, res };
 }
 
-const qs = (o: Record<string, string | number | undefined | null>) => {
+export const qs = (o: Record<string, string | number | undefined | null>) => {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(o)) if (v !== undefined && v !== null && v !== "") p.set(k, String(v));
   const s = p.toString();

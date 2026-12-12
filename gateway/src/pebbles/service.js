@@ -3,16 +3,24 @@
  * when DATABASE_URL is set (tests pass their own store). Until the database is reachable and
  * migrated, every route answers 503; the RPC proxy is never affected.
  */
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHmac } from "node:crypto";
 import { RULES, KINDS, rulesJson } from "./rules.js";
 import { referralCode, ADDRESS_RE } from "./codes.js";
 import { createIndexer } from "./indexer.js";
 import { settleReferral } from "./engine.js";
-import { freshness, signerOf, parseReferral, parseAdmin, issueToken, verifyToken, referralMessage, adminMessage } from "./sig.js";
+import { freshness, signerOf, parseReferral, parseAdmin, issueToken, verifyToken, referralMessage, adminMessage, parseWl, wlMessage } from "./sig.js";
 import { buildClaimList, merkle, proofsFromDump } from "./merkle.js";
 
 const JSON_HEADERS = { "content-type": "application/json", "cache-control": "no-store" };
 const LABEL_RE = /^[A-Za-z0-9 _.:-]{1,64}$/;
+const HANDLE_RE = /^[A-Za-z0-9_]{1,15}$/;
+/** An X post URL (same pattern as app/src/lib/wl.ts POST_URL_RE). */
+const POST_URL_RE = /^https:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})\/status\/(\d{1,25})(?:[/?#].*)?$/;
+const WL_STATUSES = ["pending", "approved", "rejected"];
+/** Claims list label that approved WL wallets are written to. */
+export const WL_LABEL = "wl";
+/** Per-IP limit on POST /pebbles/wl/apply, on top of the gateway's global limiter. */
+export const WL_APPLY_PER_HOUR = 30;
 /** Event winners list that claim lists include by default. */
 export const DEFAULT_EVENT_LABEL = "event";
 
@@ -34,6 +42,7 @@ export function createPebbles({ cfg, store, fetchImpl = fetch, log = (l) => cons
   let initPromise = null;
   const totalsCache = new Map(); // `${chain}|${cutoff}` -> { at, promise }
   const finalCache = new Map(); // finalized snapshot id -> { id, chainId, name, root, proofs }
+  const wlHits = new Map(); // client IP -> apply call times (ms) in the last hour; never stored
 
   async function init() {
     let attempt = 0;
@@ -151,6 +160,7 @@ export function createPebbles({ cfg, store, fetchImpl = fetch, log = (l) => cons
       seasons: Object.fromEntries(Object.entries(cfg.seasons).map(([k, v]) => [k, { chainId: v.chainId, endTs: v.endTs, endIso: new Date(v.endTs * 1000).toISOString() }])),
       referralMessage: referralMessage({ chainId: "<chainId>", wallet: "<wallet>", code: "<code>", issued: "<ISO 8601 UTC>" }),
       adminMessage: adminMessage({ issued: "<ISO 8601 UTC>", nonce: "<16-128 chars A-Za-z0-9_->" }),
+      wlMessage: wlMessage({ wallet: "<wallet>", handle: "<handle>", issued: "<ISO 8601 UTC>" }),
     };
   }
 
@@ -216,6 +226,103 @@ export function createPebbles({ cfg, store, fetchImpl = fetch, log = (l) => cons
       const paid = await settleReferral(tx, m.wallet);
       return { ok: true, chainId: m.chainId, wallet: m.wallet, referredBy: referrer, paid };
     });
+  }
+
+  // ------------------------------------------------------------------ Genesis WL
+
+  function wlOpen(t = nowSec()) {
+    const w = cfg.wl;
+    return !w.disabled && (w.opensAt === null || w.opensAt <= t) && t < w.closesAt;
+  }
+
+  function wlConfigJson() {
+    const w = cfg.wl;
+    return { open: wlOpen(), opensAt: w.opensAt, closesAt: w.closesAt, account: w.account, tweetId: w.tweetId, message: wlMessage({ wallet: "<wallet>", handle: "<handle>", issued: "<ISO 8601 UTC>" }) };
+  }
+
+  /** At most WL_APPLY_PER_HOUR calls per IP per rolling hour; false when over. */
+  function wlTake(ip) {
+    const t = now();
+    if (wlHits.size > 50_000) for (const [k, v] of wlHits) if (!v.length || t - v[v.length - 1] >= 3_600_000) wlHits.delete(k);
+    const hits = (wlHits.get(ip) ?? []).filter((x) => t - x < 3_600_000);
+    if (hits.length >= WL_APPLY_PER_HOUR) {
+      wlHits.set(ip, hits);
+      return false;
+    }
+    hits.push(t);
+    wlHits.set(ip, hits);
+    return true;
+  }
+
+  /** First 12 hex chars of HMAC-SHA256 of the IP: lets admins see sybil clusters, never stores the IP. */
+  const ipHash = (ip) => (ip ? createHmac("sha256", cfg.adminSecret || "qwaddle-wl-ip-hash").update(String(ip)).digest("hex").slice(0, 12) : null);
+
+  function postUrl(v, handle, field) {
+    const m = typeof v === "string" && v.length <= 300 ? POST_URL_RE.exec(v.trim()) : null;
+    if (!m) throw bad(`${field} must be a link to a post on x.com`);
+    if (m[1].toLowerCase() !== handle.toLowerCase()) throw bad(`${field} must be a post of @${handle}`);
+    return { id: m[2], url: `https://x.com/${m[1]}/status/${m[2]}` };
+  }
+
+  const wlPublic = (r) => ({ wallet: r.wallet, xHandle: r.xHandle, status: r.status, createdAt: r.createdAt, updatedAt: r.updatedAt });
+
+  async function wlApply(body, ip) {
+    if (cfg.wl.disabled) throw new HttpError(503, "WL is not configured on this server");
+    if (!wlOpen()) throw new HttpError(403, "WL applications are closed");
+    const { message, signature } = body;
+    const m = parseWl(message);
+    if (!m) throw bad("message is not a Qwaddle Genesis WL message");
+    const fresh = freshness(m.issued, nowSec());
+    if (fresh !== "fresh") throw bad(`issued time is ${fresh}`);
+    const xHandle = typeof body.xHandle === "string" ? body.xHandle.trim().replace(/^@/, "") : "";
+    if (!HANDLE_RE.test(xHandle)) throw bad("xHandle must be an X handle (1 to 15 of A-Z a-z 0-9 _)");
+    if (xHandle.toLowerCase() !== m.handle.toLowerCase()) throw bad("xHandle does not match the signed message");
+    const share = postUrl(body.shareUrl, xHandle, "shareUrl");
+    const reply = postUrl(body.replyUrl, xHandle, "replyUrl");
+    if (share.id === reply.id) throw bad("shareUrl and replyUrl must be two different posts");
+    const signer = await signerOf(message, signature);
+    if (!signer || signer !== m.wallet) throw new HttpError(401, "signature does not match the wallet");
+    const r = await store.wlApply({ wallet: m.wallet, xHandle, shareUrl: share.url, replyUrl: reply.url, message, signature, ipHash: ipHash(ip), ts: nowSec() });
+    if (r.conflict === "reviewed") throw new HttpError(409, "already reviewed");
+    if (r.conflict === "handle") throw new HttpError(409, "this X account already applied with another wallet");
+    return { ok: true, application: wlPublic(r.row) };
+  }
+
+  async function wlAdminRows(o) {
+    const s = cfg.seasons.testnet1;
+    const [page, tot, bans] = await Promise.all([store.wlList(o), totals(s.chainId, s.endTs), store.bans()]);
+    const pebbles = new Map(tot.map((t) => [t.wallet, t.pebbles]));
+    const banned = new Set(bans.map((b) => b.wallet));
+    return {
+      total: page.total,
+      counts: page.counts,
+      rows: page.rows.map((r) => ({
+        ...wlPublic(r),
+        shareUrl: r.shareUrl,
+        replyUrl: r.replyUrl,
+        note: r.note,
+        reviewedBy: r.reviewedBy,
+        reviewedAt: r.reviewedAt,
+        ipHash: r.ipHash,
+        sameIp: r.sameIp ?? 1,
+        pebbles: pebbles.get(r.wallet) ?? null,
+        banned: banned.has(r.wallet),
+      })),
+    };
+  }
+
+  const WL_CSV_COLUMNS = ["wallet", "xHandle", "status", "createdAt", "updatedAt", "shareUrl", "replyUrl", "note", "reviewedBy", "reviewedAt", "ipHash", "sameIp", "pebbles", "banned"];
+  function csvCell(v) {
+    if (v === null || v === undefined) return "";
+    if (typeof v !== "string") return String(v);
+    // A text cell starting with = + - @ would run as a formula in a spreadsheet.
+    const t = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
+    return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  }
+
+  async function wlCsv() {
+    const { rows } = await wlAdminRows({ limit: null, offset: 0 });
+    return [WL_CSV_COLUMNS.join(","), ...rows.map((r) => WL_CSV_COLUMNS.map((k) => csvCell(r[k])).join(","))].join("\n") + "\n";
   }
 
   // ------------------------------------------------------------------ admin
@@ -312,7 +419,7 @@ export function createPebbles({ cfg, store, fetchImpl = fetch, log = (l) => cons
 
   // ------------------------------------------------------------------ routing
 
-  async function route(req, res, path, query, cors) {
+  async function route(req, res, path, query, cors, ip) {
     const parts = path.split("/").filter(Boolean); // ["pebbles", ...]
     const [, a, b, c, d] = parts;
     const get = req.method === "GET";
@@ -350,6 +457,20 @@ export function createPebbles({ cfg, store, fetchImpl = fetch, log = (l) => cons
       const w = address(c);
       const proof = snap.proofs[w] ?? null;
       return sendJson(200, { snapshot: snap.id, chainId: snap.chainId, name: snap.name, root: snap.root, wallet: w, eligible: proof !== null, proof });
+    }
+
+    if (a === "wl") {
+      if (get && b === "config" && !c) return sendJson(200, wlConfigJson());
+      if (post && b === "apply" && !c) {
+        if (!wlTake(ip || "unknown")) throw new HttpError(429, "too many WL applications from this network, try again later");
+        return sendJson(200, await wlApply(await readJson(req, 8 * 1024), ip));
+      }
+      if (get && b === "application" && c && !d) {
+        const r = await store.wlGet(address(c));
+        if (!r) throw new HttpError(404, "no application");
+        return sendJson(200, wlPublic(r));
+      }
+      throw new HttpError(404, "not found");
     }
 
     if (a !== "admin") throw new HttpError(404, "not found");
@@ -437,15 +558,59 @@ export function createPebbles({ cfg, store, fetchImpl = fetch, log = (l) => cons
         return sendJson(200, { ok: true });
       }
     }
+    if (b === "wl") {
+      if (get && !c) {
+        const status = query.get("status") || null;
+        if (status !== null && status !== "all" && !WL_STATUSES.includes(status)) throw bad("status must be pending, approved or rejected");
+        const q = (query.get("q") ?? "").trim().toLowerCase().replace(/^@/, "");
+        if (q && !/^[0-9a-z_]{1,42}$/.test(q)) throw bad("search by (part of) a wallet or X handle");
+        return sendJson(200, await wlAdminRows({ status: status === "all" ? null : status, q: q || null, limit: intParam(query.get("limit"), 100, 1, 1000), offset: intParam(query.get("offset"), 0, 0, 10_000_000) }));
+      }
+      if (post && c === "review" && !d) {
+        const body = await readJson(req);
+        if (!Array.isArray(body.wallets) || !body.wallets.length || body.wallets.length > 500) throw bad("wallets must be a list of 1 to 500 addresses");
+        const wallets = [...new Set(body.wallets.map(address))];
+        if (!WL_STATUSES.includes(body.status)) throw bad("status must be pending, approved or rejected");
+        let note;
+        if (body.note !== undefined && body.note !== null) {
+          if (typeof body.note !== "string" || body.note.trim().length > 200) throw bad("note must be a string of at most 200 characters");
+          note = body.note.trim() || null;
+        }
+        let updated;
+        try {
+          updated = await store.wlReview(wallets, body.status, note, who, nowSec());
+        } catch (err) {
+          if (err?.code === "WL_HANDLE_TAKEN") throw new HttpError(409, "another live application holds the X handle of a wallet in this review; nothing was changed");
+          throw err;
+        }
+        await store.audit(who, "wl-review", { wallets, status: body.status, note: note ?? null, updated });
+        return sendJson(200, { ok: true, updated });
+      }
+      if (get && c === "export.csv" && !d) {
+        const csv = await wlCsv();
+        await store.audit(who, "wl-export", null);
+        return send(res, 200, csv, cors, { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="wl-applications.csv"' });
+      }
+      if (post && c === "sync-list" && !d) {
+        await readJson(req, 8 * 1024);
+        const chainId = cfg.seasons.testnet1.chainId;
+        const { rows } = await store.wlList({ status: "approved", limit: null, offset: 0 });
+        const addrs = [...new Set(rows.map((r) => r.wallet))];
+        await store.setList(chainId, WL_LABEL, addrs, who);
+        await store.audit(who, "wl-sync-list", { chainId, label: WL_LABEL, count: addrs.length });
+        return sendJson(200, { ok: true, label: WL_LABEL, chainId, count: addrs.length });
+      }
+    }
     if (get && b === "audit" && !c) return sendJson(200, await store.auditLog(intParam(query.get("limit"), 100, 1, 1000)));
     throw new HttpError(404, "not found");
   }
 
-  async function handle(req, res, { path, url, cors = {} }) {
+  /** opts.ip: the client IP as the gateway sees it (only used, hashed, by the WL routes). */
+  async function handle(req, res, { path, url, cors = {}, ip = "" }) {
     if (!ready) return send(res, 503, { error: "Pebbles is starting" }, cors, { "retry-after": "5" });
     const query = new URL(url ?? path, "http://x").searchParams;
     try {
-      await route(req, res, path, query, cors);
+      await route(req, res, path, query, cors, ip);
     } catch (err) {
       if (err instanceof HttpError) return send(res, err.status, { error: err.message }, cors);
       log(JSON.stringify({ t: "pebbles", error: String(err?.message ?? err).slice(0, 200), path: path.slice(0, 64) }));

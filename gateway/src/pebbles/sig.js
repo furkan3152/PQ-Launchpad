@@ -6,6 +6,8 @@
  *   Qwaddle referral\nChain: <chainId>\nWallet: <0x address>\nReferrer: <8-char code>\nIssued: <ISO 8601 UTC>
  * Admin login, signed by a wallet in ADMIN_WALLETS:
  *   Qwaddle admin\nIssued: <ISO 8601 UTC>\nNonce: <16-128 chars of [A-Za-z0-9_-]>
+ * Genesis WL application, signed by the applying wallet (app/src/lib/wl.ts wlMessage()):
+ *   Qwaddle Genesis WL\nWallet: <0x address, lowercase>\nX: @<handle>\nIssued: <ISO 8601 UTC>
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { recoverMessageAddress } from "viem";
@@ -15,6 +17,7 @@ const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 const SIG_RE = /^0x(?:[0-9a-fA-F]{128}|[0-9a-fA-F]{130})$/;
 const REFERRAL_RE = /^Qwaddle referral\nChain: ([1-9]\d{0,11})\nWallet: (0x[0-9a-fA-F]{40})\nReferrer: ([0-9A-HJKMNP-TV-Z]{8})\nIssued: ([^\n]+)$/;
 const ADMIN_RE = /^Qwaddle admin\nIssued: ([^\n]+)\nNonce: ([A-Za-z0-9_-]{16,128})$/;
+const WL_RE = /^Qwaddle Genesis WL\nWallet: (0x[0-9a-f]{40})\nX: @([A-Za-z0-9_]{1,15})\nIssued: ([^\n]+)$/;
 
 export function referralMessage({ chainId, wallet, code, issued }) {
   return `Qwaddle referral\nChain: ${chainId}\nWallet: ${wallet}\nReferrer: ${code}\nIssued: ${issued}`;
@@ -22,6 +25,10 @@ export function referralMessage({ chainId, wallet, code, issued }) {
 
 export function adminMessage({ issued, nonce }) {
   return `Qwaddle admin\nIssued: ${issued}\nNonce: ${nonce}`;
+}
+
+export function wlMessage({ wallet, handle, issued }) {
+  return `Qwaddle Genesis WL\nWallet: ${wallet}\nX: @${handle}\nIssued: ${issued}`;
 }
 
 /** Seconds since epoch of an ISO time, or null if it is not exactly the accepted format. */
@@ -58,6 +65,12 @@ export function parseReferral(message) {
 export function parseAdmin(message) {
   const m = typeof message === "string" ? ADMIN_RE.exec(message) : null;
   return m ? { issued: m[1], nonce: m[2] } : null;
+}
+
+/** { wallet, handle, issued } of an exact WL message (wallet must be lowercase), else null. */
+export function parseWl(message) {
+  const m = typeof message === "string" && message.length <= 512 ? WL_RE.exec(message) : null;
+  return m ? { wallet: m[1], handle: m[2], issued: m[3] } : null;
 }
 
 // ---- admin tokens: base64url(JSON {a, e}) "." base64url(HMAC-SHA256(secret, payload))

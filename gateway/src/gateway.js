@@ -352,13 +352,15 @@ export function createGateway(cfg, { fetchImpl, now = Date.now, log = (line) => 
       if (path.startsWith("/pebbles/")) {
         // Pebbles XP API (src/pebbles): same CORS and per-IP rate limit as the RPC, 1 token a request.
         stats.inc("pebbles");
-        const verdict = limiter.take(clientIp(req, cfg.clientIpSource), 1, now());
+        const ip = clientIp(req, cfg.clientIpSource);
+        const verdict = limiter.take(ip, 1, now());
         if (!verdict.ok) {
           stats.inc("rateLimited");
           return send(res, 429, '{"error":"rate limited"}', { ...cors, "retry-after": String(verdict.retryAfter), "access-control-expose-headers": "Retry-After" });
         }
         if (!pebbles) return send(res, 503, '{"error":"Pebbles is not configured on this server"}', cors);
-        return await pebbles.handle(req, res, { path, url: req.url, cors });
+        // ip: used (hashed, never stored raw) by the WL apply limiter and for sybil review.
+        return await pebbles.handle(req, res, { path, url: req.url, cors, ip });
       }
       if (path !== "/") return send(res, 404, '{"error":"not found"}', cors);
       if (req.method !== "POST") return send(res, 405, '{"error":"method not allowed"}', { ...cors, allow: "GET, POST, OPTIONS" });

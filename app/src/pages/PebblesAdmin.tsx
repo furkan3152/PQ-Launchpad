@@ -3,15 +3,17 @@
  * admin-wallet signature (kept in memory only: a reload signs in again).
  *
  * - wallets table: search, sort, breakdown, ban / unban, manual adjust (each with a reason)
+ * - WL applications (components/WlAdmin.tsx): review the Genesis WL campaign, sync approved
+ *   wallets to the claims list "wl"
  * - event winners list editor (label "event" by default)
- * - claim list builder: top N of season testnet1 (default: top 111, no event list) -> counts,
+ * - claim list builder: top N of season testnet1 (default: top 111 + the "wl" list) -> counts,
  *   root, the claims JSON for app/public/claims/<chainId>-<genesis>.json, and
  *   setClaims(root, 13:30 UTC, 14:30 UTC) on Genesis from the house account's cosigner (enabled
  *   for that wallet only, after a confirm). Older collections without a free-mint window
  *   (testnet v6) get setClaimRoot(root) instead.
  * - CSV export
  */
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { getAddress, isAddress, type Address, type Hex } from "viem";
 import { useApp } from "../state";
 import {
@@ -37,6 +39,8 @@ import { MAINNET_FREE_MINT_AT, MAINNET_PUBLIC_AT } from "../lib/launch";
 import { fmtUtc, fmtUtcRange, nowSec } from "../lib/stages";
 import type { Collection } from "../lib/market";
 import { PebbleIcon } from "../components/Pebble";
+import WlAdmin from "../components/WlAdmin";
+import type { WlStatus } from "../lib/wl";
 import {
   Badge,
   Button,
@@ -50,6 +54,7 @@ import {
   Select,
   SkeletonRows,
   Table,
+  Tabs,
   Td,
   Textarea,
   Th,
@@ -60,6 +65,13 @@ import {
 
 const lc = (a: string) => a.toLowerCase();
 const errText = (e: unknown) => (e instanceof PebblesError ? (e.status === 401 ? "Signed out: the admin token expired or is not valid. Sign in again." : e.message) : e instanceof Error ? e.message : String(e));
+
+/** Genesis team reserve: the free-mint claims come out of it, the team mints whatever they leave. */
+const GENESIS_RESERVE = 333;
+/** Of the reserve: the event budget the Genesis WL is paid from (the other 111 + 111 are team and testnet winners). */
+const EVENT_BUDGET = 111;
+
+type AdminTab = "wallets" | "wl" | "lists";
 
 interface Session {
   token: string;
@@ -75,6 +87,12 @@ export default function PebblesAdmin({ genesis }: { genesis: Collection | null |
   const { data: config } = useLoad(() => getConfig(), []);
   const seasonChain = config?.seasons?.[SEASON]?.chainId ?? TESTNET_CHAIN;
   const api = useMemo(() => (sess ? adminApi(sess.token) : null), [sess]);
+  const [tab, setTab] = useState<AdminTab>("wallets");
+  const [wlCounts, setWlCounts] = useState<Record<WlStatus, number> | null>(null);
+  // Bumped after a WL sync so the list editor and claim builder read the lists again.
+  const [listsNonce, setListsNonce] = useState(0);
+  const signOut = useCallback(() => setSess(null), []);
+  const bumpLists = useCallback(() => setListsNonce((n) => n + 1), []);
 
   // The token lives in memory only; drop it when it expires or the wallet changes.
   useEffect(() => {
@@ -140,11 +158,29 @@ export default function PebblesAdmin({ genesis }: { genesis: Collection | null |
         </div>
       ) : (
         <div className="panel-b stack loose">
-          <WalletsTable api={api} chains={config?.chains ?? [{ chainId: APP_CHAIN, name: String(APP_CHAIN) }]} seasonChain={seasonChain} onAuthError={() => setSess(null)} />
-          <hr />
-          <WinnersEditor api={api} chainId={seasonChain} />
-          <hr />
-          <ClaimBuilder api={api} genesis={genesis} seasonChain={seasonChain} />
+          <Tabs
+            items={[
+              { id: "wallets", label: "Wallets" },
+              { id: "wl", label: "WL applications", count: wlCounts ? `${fmtInt(wlCounts.pending)} pending` : undefined },
+              { id: "lists", label: "Lists & claim list" },
+            ]}
+            value={tab}
+            onChange={setTab}
+            label="Pebbles admin sections"
+            idPrefix="pba"
+          />
+          {/* Every section stays mounted (hidden) so a built snapshot or a half-done review survives a tab switch. */}
+          <div id="pba-panel-wallets" role="tabpanel" aria-labelledby="pba-tab-wallets" hidden={tab !== "wallets"}>
+            <WalletsTable api={api} chains={config?.chains ?? [{ chainId: APP_CHAIN, name: String(APP_CHAIN) }]} seasonChain={seasonChain} onAuthError={signOut} />
+          </div>
+          <div id="pba-panel-wl" role="tabpanel" aria-labelledby="pba-tab-wl" hidden={tab !== "wl"}>
+            <WlAdmin token={sess.token} onAuthError={signOut} onSynced={bumpLists} onCounts={setWlCounts} />
+          </div>
+          <div id="pba-panel-lists" role="tabpanel" aria-labelledby="pba-tab-lists" hidden={tab !== "lists"} className="stack loose">
+            <WinnersEditor api={api} chainId={seasonChain} nonce={listsNonce} />
+            <hr />
+            <ClaimBuilder api={api} genesis={genesis} seasonChain={seasonChain} nonce={listsNonce} />
+          </div>
         </div>
       )}
     </section>
@@ -457,13 +493,13 @@ function parseAddresses(text: string): { ok: string[]; bad: string[]; dupes: num
   return { ok, bad, dupes };
 }
 
-function WinnersEditor({ api, chainId }: { api: Api; chainId: number }) {
+function WinnersEditor({ api, chainId, nonce: outerNonce }: { api: Api; chainId: number; nonce: number }) {
   const [label, setLabel] = useState("event");
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [nonce, setNonce] = useState(0);
-  const { data: lists, error, retry } = useLoad(() => api.lists(chainId), [api, chainId, nonce], { maxRetries: 1 });
+  const { data: lists, error, retry } = useLoad(() => api.lists(chainId), [api, chainId, nonce, outerNonce], { maxRetries: 1 });
   const current = lists?.find((l) => l.label === label);
   const parsed = useMemo(() => parseAddresses(text), [text]);
   const labelOk = /^[A-Za-z0-9 _.:-]{1,64}$/.test(label);
@@ -484,7 +520,7 @@ function WinnersEditor({ api, chainId }: { api: Api; chainId: number }) {
         </Callout>
       )}
       <div className="pba-grid">
-        <Field label="Label" hint="Claim lists include the list labelled “event” by default.">
+        <Field label="Label" hint="“wl” is written by the WL review (Sync approved); “event” is optional in the claim list.">
           {(id, d) => <Input id={id} aria-describedby={d} mono value={label} onChange={(e) => setLabel(e.target.value)} invalid={!labelOk} />}
         </Field>
         <div className="stack tight">
@@ -535,20 +571,25 @@ function WinnersEditor({ api, chainId }: { api: Api; chainId: number }) {
 
 // ------------------------------------------------------------------ claim list
 
-function ClaimBuilder({ api, genesis, seasonChain }: { api: Api; genesis: Collection | null | undefined; seasonChain: number }) {
+function ClaimBuilder({ api, genesis, seasonChain, nonce }: { api: Api; genesis: Collection | null | undefined; seasonChain: number; nonce: number }) {
   const { reader, chain, run, busy, version } = useApp();
   const [top, setTop] = useState(String(CLAIM_TOP));
-  // The Genesis plan: the top 111 of the season, no event list (event NFTs come from the
-  // team's event budget, handed out later).
+  // The Genesis plan: the top 111 of the season + the approved WL wallets (list "wl"), no event
+  // list (event NFTs come from the team's event budget, handed out later).
   const [withEvent, setWithEvent] = useState(false);
+  /** null: not chosen yet, which means "include wl when it exists". */
+  const [withWl, setWithWl] = useState<boolean | null>(null);
   const [building, setBuilding] = useState(false);
   const [snap, setSnap] = useState<ClaimSnapshot | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [finalizing, setFinalizing] = useState(false);
   const topN = /^\d{1,5}$/.test(top.trim()) ? Number(top.trim()) : NaN;
-  const { data: lists } = useLoad(() => api.lists(seasonChain), [api, seasonChain]);
+  const { data: lists } = useLoad(() => api.lists(seasonChain), [api, seasonChain, nonce]);
   const hasEvent = !!lists?.some((l) => l.label === "event");
+  const wlList = lists?.find((l) => l.label === "wl");
+  const hasWl = !!wlList && wlList.addresses.length > 0;
+  const wlOn = hasWl && (withWl ?? true);
   const { data: onchain } = useLoad(() => (genesis && reader ? readClaimRoot(reader, genesis.address) : null), [genesis, reader, version]);
   const { data: cosigner } = useLoad(
     () => (genesis && chain ? readAccount(chain, genesis.creatorAccountId).then((a) => a.cosigner as Address).catch(() => null) : null),
@@ -560,7 +601,7 @@ function ClaimBuilder({ api, genesis, seasonChain }: { api: Api; genesis: Collec
     setBuilding(true);
     setErr(null);
     try {
-      setSnap(await api.claimlist({ season: SEASON, top: topN, labels: withEvent && hasEvent ? ["event"] : [] }));
+      setSnap(await api.claimlist({ season: SEASON, top: topN, labels: [...(wlOn ? ["wl"] : []), ...(withEvent && hasEvent ? ["event"] : [])] }));
     } catch (e) {
       setErr(errText(e));
     } finally {
@@ -581,7 +622,10 @@ function ClaimBuilder({ api, genesis, seasonChain }: { api: Api; genesis: Collec
   const sameRoot = !!snap && !!onchain && lc(onchain) === lc(snap.root) && sameWindow;
   // The window is final from its start on (also an earlier window already on chain).
   const locked = windowed && ((genesis!.claimStart !== 0n && BigInt(nowSec()) >= genesis!.claimStart!) || BigInt(nowSec()) >= start);
-  const tooMany = !!snap && snap.count > CLAIM_TOP;
+  // Every claim is one reserve token: the list may not hold more wallets than the reserve has left
+  // (GENESIS_RESERVE while the collection is not read yet). The team mints whatever is unclaimed.
+  const reserveLeft = genesis && genesis.reserve > 0n ? Number(genesis.reserve - genesis.reserveMinted) : GENESIS_RESERVE;
+  const tooMany = !!snap && snap.count > reserveLeft;
   // Every proof is checked here exactly as claimReserve checks it, so a faulty list from the
   // gateway can never be downloaded or put on chain.
   const broken = useMemo(() => (snap ? badProofs(snap.root, snap.addresses.map((a) => [a, snap.proofs[lc(a)] ?? []] as [string, Hex[]])) : []), [snap]);
@@ -594,13 +638,16 @@ function ClaimBuilder({ api, genesis, seasonChain }: { api: Api; genesis: Collec
         <span className="small faint">Season {SEASON} (chain {seasonChain})</span>
       </div>
       <p className="small muted">
-        The best N unbanned wallets of the season (Genesis plan: top {fmtInt(CLAIM_TOP)}, no event list), each allowed one free Genesis (claimReserve) in the free mint, Fri {fmtUtcRange(MAINNET_FREE_MINT_AT, MAINNET_PUBLIC_AT)}. The list holds at most {fmtInt(CLAIM_TOP)} wallets. Building stores a draft snapshot on the gateway.
+        The best N unbanned wallets of the season plus the wallets of the lists you tick (Genesis plan: top {fmtInt(CLAIM_TOP)} + the “wl” list of approved WL applications, no event list), deduplicated, each allowed one free Genesis (claimReserve) in the free mint, Fri {fmtUtcRange(MAINNET_FREE_MINT_AT, MAINNET_PUBLIC_AT)}. Every claim uses one of the {fmtInt(GENESIS_RESERVE)} reserve tokens: the plan is at most {fmtInt(CLAIM_TOP + EVENT_BUDGET)} (top {fmtInt(CLAIM_TOP)} + the {fmtInt(EVENT_BUDGET)} event budget for WL), and the list can never hold more than the reserve left ({fmtInt(reserveLeft)} now); the team mints the rest. Building stores a draft snapshot on the gateway.
       </p>
       <div className="pba-grid">
         <Field label="Top N from the leaderboard" error={Number.isNaN(topN) ? "A whole number." : null}>
           {(id, d) => <Input id={id} aria-describedby={d} mono inputMode="numeric" value={top} onChange={(e) => setTop(e.target.value)} />}
         </Field>
         <div className="stack tight pba-check">
+          <Checkbox checked={wlOn} disabled={!hasWl} onChange={setWithWl}>
+            Include the “wl” list{lists ? (hasWl ? ` (${fmtInt(wlList!.addresses.length)} approved WL)` : " (none synced yet: WL applications > Sync approved)") : ""}
+          </Checkbox>
           <Checkbox checked={withEvent && hasEvent} disabled={!hasEvent} onChange={setWithEvent}>
             Include the “event” list{lists ? (hasEvent ? ` (${lists.find((l) => l.label === "event")?.addresses.length ?? 0})` : " (none saved)") : ""}
           </Checkbox>
@@ -629,7 +676,7 @@ function ClaimBuilder({ api, genesis, seasonChain }: { api: Api; genesis: Collec
             </div>
             <div>
               <b className="num">{fmtInt(snap.params.winners)}</b>
-              <span className="faint small">event winners</span>
+              <span className="faint small">from lists ({snap.params.labels.join(" + ") || "none"}; the top N skips them and takes the next wallets)</span>
             </div>
             <div>
               <b className="num">{fmtInt(snap.params.excluded.length)}</b>
@@ -651,8 +698,18 @@ function ClaimBuilder({ api, genesis, seasonChain }: { api: Api; genesis: Collec
           />
           {tooMany && (
             <Callout tone="danger" icon="alert">
-              {fmtInt(snap.count)} wallets: the free mint is for at most {fmtInt(CLAIM_TOP)} (the testnet winners). Build it again with a smaller top N and without extra lists.
+              {fmtInt(snap.count)} claims but only {fmtInt(reserveLeft)} reserve tokens are left: the last claimers would get SoldOut. Approve fewer WL wallets (and sync again) or build with a smaller top N.
             </Callout>
+          )}
+          {!tooMany && snap.count > CLAIM_TOP + EVENT_BUDGET && (
+            <Callout tone="feet" icon="alert">
+              {fmtInt(snap.count)} claims is more than the top {fmtInt(CLAIM_TOP)} + the {fmtInt(EVENT_BUDGET)} event budget ({fmtInt(CLAIM_TOP + EVENT_BUDGET)}): the extra {fmtInt(snap.count - CLAIM_TOP - EVENT_BUDGET)} come out of the team&apos;s 111. Approve fewer WL wallets (and sync again) unless that is intended.
+            </Callout>
+          )}
+          {!tooMany && snap.count > CLAIM_TOP && (
+            <p className="small muted">
+              {fmtInt(snap.count)} claims of {fmtInt(reserveLeft)} reserve tokens left: the team mints the other {fmtInt(reserveLeft - snap.count)} at 13:00 UTC. Claims not used by 14:30 UTC go to the public mint.
+            </p>
           )}
           {windowed && genesis!.startTime !== end && (
             <Callout tone="feet" icon="alert">
@@ -667,11 +724,6 @@ function ClaimBuilder({ api, genesis, seasonChain }: { api: Api; genesis: Collec
           {locked && (
             <Callout tone="danger" icon="alert">
               The free-mint window has started (or its start time has passed): the list can no longer change on chain.
-            </Callout>
-          )}
-          {genesis && genesis.reserve > 0n && BigInt(snap.count) > genesis.reserve - genesis.reserveMinted && (
-            <Callout tone="danger" icon="alert">
-              {fmtInt(snap.count)} claims but only {fmtInt(genesis.reserve - genesis.reserveMinted)} reserve tokens are left: the last claimers would get SoldOut.
             </Callout>
           )}
           {!sound && (
@@ -753,7 +805,7 @@ function ClaimBuilder({ api, genesis, seasonChain }: { api: Api; genesis: Collec
             rows={[
               { k: "Collection", v: <span className="mono small break">{genesis.address}</span> },
               { k: "Root", v: <code className="mono small break">{snap.root}</code> },
-              { k: "Wallets", v: `${fmtInt(snap.count)} of at most ${fmtInt(CLAIM_TOP)} (${fmtInt(snap.params.fromBoard)} top${snap.params.winners ? ` + ${fmtInt(snap.params.winners)} event` : ""})` },
+              { k: "Wallets", v: `${fmtInt(snap.count)} of ${fmtInt(reserveLeft)} reserve left (${fmtInt(snap.params.fromBoard)} top${snap.params.winners ? ` + ${fmtInt(snap.params.winners)} more from ${snap.params.labels.join(" + ")}` : ""})` },
               ...(windowed
                 ? [
                     { k: "Free mint opens", v: `${fmtUtc(MAINNET_FREE_MINT_AT)} (${MAINNET_FREE_MINT_AT})` },

@@ -14,6 +14,7 @@ const Treasury = lazy(() => import("./pages/Treasury").then((m) => ({ default: m
 const Docs = lazy(() => import("./pages/Docs").then((m) => ({ default: m.Docs })));
 const TreasuryKeys = lazy(() => import("./pages/TreasuryKeys").then((m) => ({ default: m.TreasuryKeys })));
 const Pebbles = lazy(() => import("./pages/Pebbles").then((m) => ({ default: m.Pebbles })));
+const Wl = lazy(() => import("./pages/Wl").then((m) => ({ default: m.Wl })));
 // Pebbles toasts / referral prompt and the testnet intro load after the first paint.
 const PebblesLayer = lazy(() => import("./components/PebblesLayer"));
 const TestnetIntro = lazy(() => import("./components/TestnetIntro").then((m) => ({ default: m.TestnetIntro })));
@@ -176,6 +177,7 @@ export function App() {
           {route.page === "treasury" && <Treasury />}
           {route.page === "docs" && <Docs section={route.section} />}
           {route.page === "pebbles" && <Pebbles />}
+          {route.page === "wl" && <Wl />}
           {route.page === "notfound" && <NotFound />}
         </div>
         </Suspense>

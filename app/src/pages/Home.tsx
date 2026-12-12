@@ -17,6 +17,7 @@ import { Countdown, MintStages, NextStageCompact, useGenesisStages, useStageNow,
 import { FreeClaim } from "../components/FreeClaim";
 import { freeMintOpen } from "../lib/stages";
 import { PebblesTop10 } from "../components/PebblesTop10";
+import { WL_CLOSE_FALLBACK } from "../lib/wl";
 import { LowBalanceHint } from "../components/Testnet";
 import {
   Badge,
@@ -189,6 +190,8 @@ export function Home({ query }: { query: string }) {
       )}
       {q && data && <SearchResults data={data} query={q} />}
 
+      <WlCta />
+
       <section className="hm-top" aria-label="Featured">
         {genesis !== undefined ? (
           genesis ? (
@@ -213,6 +216,24 @@ export function Home({ query }: { query: string }) {
       <FreshlyListed data={data} genesis={genesis ?? undefined} />
       <VaultBand />
     </div>
+  );
+}
+
+// ---------------------------------------------------------------- Genesis WL call to action
+
+/** One slim line to the Genesis WL page while applications are open. */
+function WlCta() {
+  if (Date.now() / 1000 >= WL_CLOSE_FALLBACK) return null;
+  return (
+    <a className="wl-cta px-frame rise" href="#/wl">
+      <span className="wl-cta-tag">WL</span>
+      <span className="wl-cta-txt">
+        <b>Genesis WL is open.</b> <span className="wl-cta-sub">Make your WL card. WL holders free mint Genesis.</span>
+      </span>
+      <span className="wl-cta-go">
+        Get your card <Icon name="arrow" size="sm" />
+      </span>
+    </a>
   );
 }
 

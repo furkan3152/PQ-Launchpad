@@ -5,8 +5,6 @@
   "deployBlock": 134849618,
   "genesis": "0x99FD6E50C10464Ea22D24977939eB9E0f79a669A",
   "genesisStages": {
-    "teamAt": 1797598800,
-    "eventBudget": 111,
-    "freeMint": 111
+    "teamAt": 1797598800
   }
 }

@@ -1,0 +1,821 @@
+/**
+ * #/wl: Genesis WL campaign. Five steps: connect the wallet, follow @QwaddlePad, like and reply to
+ * the article post, make the personal WL card (lib/wlcard.ts) and post it, then send the two post
+ * links signed by the wallet (lib/wl.ts). The team reviews every application by hand; approved
+ * wallets free mint Genesis on mainnet in the free-mint window with the same wallet.
+ *
+ * The X steps cannot be checked from here: clicking them only marks them "opened" (saved per
+ * wallet in this browser), and the copy says the team checks every application.
+ * Drafts (handle, links) are kept in localStorage so a reload or an API outage loses nothing.
+ *
+ * Copy rules: say "WL"; never say how many spots there are; "WL holders free mint Genesis";
+ * no price, value or security superlatives.
+ */
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useApp } from "../state";
+import {
+  WL_CLOSE_FALLBACK,
+  WL_TWEET_ID,
+  WL_X_ACCOUNT,
+  applyWl,
+  cleanHandle,
+  followUrl,
+  getWlApplication,
+  getWlConfig,
+  likeUrl,
+  parsePostUrl,
+  postUrl,
+  replyUrl,
+  shareIntent,
+  wlMessage,
+  type WlApplication,
+  type WlConfig,
+} from "../lib/wl";
+import { PebblesError } from "../lib/pebbles";
+import { cardFileName, featuredTraits, renderWlCard, toPngBlob, wlCardInfo, type WlCardInfo } from "../lib/wlcard";
+import { MAINNET_URL } from "../lib/launch";
+import { Badge, Button, Callout, Field, Icon, Input, Kicker, Qelvin, short, type IconName } from "../components/ui";
+
+const SHARE_PAGE = "https://qwaddle.app/#/wl";
+/** Card shown before a wallet is connected. */
+const SAMPLE_WALLET = "0x51ed000000000000000000000000000000c0ffee";
+const HERO_WALLETS = ["0x7777777777777777777777777777777777777777", "0xabcdefabcdefabcdefabcdefabcdefabcdef0001", "0x00000000000000000000000000000000000000aa"];
+const HERO_HANDLES = ["penguin_pal", "icefloe", "qwaddler"];
+
+// ------------------------------------------------------------------ local drafts
+
+interface Draft {
+  opened: { follow?: boolean; like?: boolean; reply?: boolean; post?: boolean };
+  handle: string;
+  shareUrl: string;
+  replyLink: string;
+}
+const EMPTY: Draft = { opened: {}, handle: "", shareUrl: "", replyLink: "" };
+const draftKey = (wallet: string | null) => `qwaddle:wl:v1:${wallet ? wallet.toLowerCase() : "anon"}`;
+
+function readDraft(wallet: string | null): Draft {
+  try {
+    const raw = localStorage.getItem(draftKey(wallet));
+    const d = raw ? (JSON.parse(raw) as Partial<Draft>) : {};
+    return { ...EMPTY, ...d, opened: { ...(d.opened ?? {}) } };
+  } catch {
+    return { ...EMPTY, opened: {} };
+  }
+}
+function writeDraft(wallet: string | null, d: Draft) {
+  try {
+    localStorage.setItem(draftKey(wallet), JSON.stringify(d));
+  } catch {
+    /* private mode: the draft lives for this visit only */
+  }
+}
+/** The wallet's draft, filled in from what was done before connecting. */
+function mergedDraft(wallet: string | null): Draft {
+  const own = readDraft(wallet);
+  if (!wallet) return own;
+  const anon = readDraft(null);
+  return {
+    opened: { ...anon.opened, ...Object.fromEntries(Object.entries(own.opened).filter(([, v]) => v)) },
+    handle: own.handle || anon.handle,
+    shareUrl: own.shareUrl || anon.shareUrl,
+    replyLink: own.replyLink || anon.replyLink,
+  };
+}
+
+// ------------------------------------------------------------------ helpers
+
+const declinedSig = (e: unknown) => {
+  const c = (e as { code?: number; cause?: { code?: number } }).code ?? (e as { cause?: { code?: number } }).cause?.code;
+  return c === 4001 || /reject|denied|declined|cancel/i.test(String((e as Error)?.message ?? ""));
+};
+
+function applyErrorText(e: unknown): string {
+  if (declinedSig(e)) return "You declined the signature. Nothing was sent.";
+  if (e instanceof PebblesError) {
+    if (e.status === 0 || e.status === 503) return "The WL service cannot be reached right now. Your card and links are saved in this browser: try again in a minute.";
+    if (e.status === 404) return "WL applications are not live yet. Your links are saved in this browser: try again soon.";
+    if (e.status === 401) return `The signature could not be checked (${e.message}). Check that your device clock is right and sign again.`;
+    if (e.status === 400 && /issued time/i.test(e.message)) return "Your device clock looks off, so the signature was refused. Set the clock to automatic and sign again.";
+    if (e.status === 409 && /reviewed/i.test(e.message)) return "This application was already reviewed, so it cannot be changed. Reload to see the result.";
+    if (e.status === 429) return e.message;
+    return e.message;
+  }
+  return e instanceof Error ? e.message : String(e);
+}
+
+const fmtUtc = (ts: number) =>
+  new Date(ts * 1000).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" }) + " UTC";
+
+function useNow(ms = 30_000) {
+  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Math.floor(Date.now() / 1000)), ms);
+    return () => window.clearInterval(id);
+  }, [ms]);
+  return now;
+}
+
+/**
+ * Renders the card for (wallet, handle), debounced. The preview uses a data: URL (the dev server's
+ * CSP has no blob: images); the PNG blob is kept for download and the share sheet.
+ */
+function useCard(wallet: string, handle: string, delay = 300) {
+  const [state, setState] = useState<{ url: string; blob: Blob } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    setBusy(true);
+    const t = window.setTimeout(async () => {
+      try {
+        const canvas = await renderWlCard({ wallet, handle });
+        const blob = await toPngBlob(canvas);
+        if (!live) return;
+        setState({ url: canvas.toDataURL("image/png"), blob });
+        setErr(null);
+      } catch (e) {
+        if (live) setErr(e instanceof Error ? e.message : String(e));
+      } finally {
+        if (live) setBusy(false);
+      }
+    }, delay);
+    return () => {
+      live = false;
+      window.clearTimeout(t);
+    };
+  }, [wallet, handle, delay]);
+  return { card: state, busy, err };
+}
+
+// ------------------------------------------------------------------ page
+
+export function Wl() {
+  const { chain, connectWallet, busy } = useApp();
+  const wallet = chain?.account ?? null;
+  const now = useNow();
+
+  // config (falls back to the built-in values when the API has no WL routes yet)
+  const [config, setConfig] = useState<WlConfig | null>(null);
+  useEffect(() => {
+    let live = true;
+    getWlConfig().then(
+      (c) => live && setConfig(c),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  const account = config?.account || WL_X_ACCOUNT;
+  const tweetId = config?.tweetId || WL_TWEET_ID;
+  const closesAt = config?.closesAt || WL_CLOSE_FALLBACK;
+  const opensAt = config?.opensAt ?? null;
+  const notYet = opensAt != null && now < opensAt;
+  const closed = now >= closesAt || (config ? !config.open && !notYet : false);
+
+  // the wallet's application
+  const [app, setApp] = useState<WlApplication | null | undefined>(undefined);
+  const [appErr, setAppErr] = useState<string | null>(null);
+  const [appTry, setAppTry] = useState(0);
+  useEffect(() => {
+    setApp(undefined);
+    setAppErr(null);
+    if (!wallet) return;
+    let live = true;
+    getWlApplication(wallet).then(
+      (a) => live && setApp(a),
+      (e) => {
+        if (!live) return;
+        setApp(null);
+        setAppErr(e instanceof PebblesError && e.status === 404 ? null : applyErrorText(e));
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [wallet, appTry]);
+
+  // drafts
+  const [draft, setDraftState] = useState<Draft>(() => mergedDraft(wallet));
+  useEffect(() => setDraftState(mergedDraft(wallet)), [wallet]);
+  const setDraft = useCallback(
+    (f: (d: Draft) => Draft) =>
+      setDraftState((d) => {
+        const n = f(d);
+        writeDraft(wallet, n);
+        return n;
+      }),
+    [wallet],
+  );
+  const markOpened = (k: keyof Draft["opened"]) => setDraft((d) => ({ ...d, opened: { ...d.opened, [k]: true } }));
+  // A known application fills in the handle the wallet applied with.
+  useEffect(() => {
+    if (app?.xHandle && !draft.handle) setDraft((d) => ({ ...d, handle: app.xHandle }));
+  }, [app, draft.handle, setDraft]);
+
+  const handle = cleanHandle(draft.handle);
+  const status = app?.status;
+  const canEdit = !closed && !notYet && status !== "approved" && status !== "rejected";
+
+  // A sent application means the X steps were done (the opened marks live in one browser only).
+  const steps = {
+    wallet: !!wallet,
+    follow: !!draft.opened.follow || !!app,
+    article: !!(draft.opened.like && draft.opened.reply) || !!app,
+    card: !!(handle && wallet && draft.opened.post) || !!app,
+    submit: !!app,
+  };
+
+  return (
+    <div className="page wl-page">
+      <Hero closesAt={closesAt} closed={closed} notYet={notYet} opensAt={opensAt} />
+
+      {app && <StatusPanel app={app} wallet={wallet!} closed={closed} />}
+      {!app && closed && <ClosedPanel connected={!!wallet && app === null && !appErr} />}
+      {appErr && (
+        <Callout tone="feet" icon="alert">
+          <span>Could not check your application right now. {appErr}</span>{" "}
+          <Button size="sm" variant="ghost" icon="refresh" onClick={() => setAppTry((n) => n + 1)}>
+            Check again
+          </Button>
+        </Callout>
+      )}
+
+      <ol className="wl-steps" aria-label="How to apply">
+        <Step n={1} title="Connect your wallet" done={steps.wallet} doneLabel="Connected">
+          {wallet ? (
+            <p className="wl-p">
+              Connected as <span className="mono wl-addr">{short(wallet)}</span>. This is the wallet that free mints, so apply with the one you will use on mainnet.
+            </p>
+          ) : (
+            <>
+              <p className="wl-p">Use the wallet you will free mint with on mainnet. Applying only asks for a signature: no transaction, no gas.</p>
+              <div className="wl-actions">
+                <Button variant="primary" icon="wallet" loading={busy === "Connect wallet"} disabled={!!busy} onClick={() => void connectWallet()}>
+                  Connect wallet
+                </Button>
+              </div>
+            </>
+          )}
+        </Step>
+
+        <Step n={2} title={`Follow @${account} on X`} done={steps.follow} doneLabel="Opened">
+          <p className="wl-p">News, mint times and WL results are posted there first.</p>
+          <div className="wl-actions">
+            <XButton href={followUrl(account)} onClick={() => markOpened("follow")} icon="users" primary={!steps.follow}>
+              Follow @{account}
+            </XButton>
+          </div>
+        </Step>
+
+        <Step n={3} title="Like and reply to the article" done={steps.article} doneLabel="Opened">
+          <p className="wl-p">
+            Read the{" "}
+            <a className="wl-link" href={postUrl(account, tweetId)} target="_blank" rel="noreferrer noopener">
+              Qwaddle article <Icon name="ext" size="sm" />
+            </a>
+            , give it a like and leave a reply. You will paste the link to your reply in step 5.
+          </p>
+          <div className="wl-actions">
+            <XButton href={likeUrl(tweetId)} onClick={() => markOpened("like")} icon="star" done={draft.opened.like}>
+              Like the post
+            </XButton>
+            <XButton href={replyUrl(tweetId)} onClick={() => markOpened("reply")} icon="send" done={draft.opened.reply}>
+              Reply
+            </XButton>
+          </div>
+        </Step>
+
+        <Step n={4} title="Make your WL card and post it" done={steps.card} doneLabel="Posted" wide>
+          <CardStep wallet={wallet} handleRaw={draft.handle} handle={handle} account={account} onHandle={(v) => setDraft((d) => ({ ...d, handle: v }))} onPosted={() => markOpened("post")} locked={!canEdit && !!app} appHandle={app?.xHandle} />
+        </Step>
+
+        <Step n={5} title="Send your application" done={steps.submit} doneLabel={status === "approved" ? "Approved" : status === "rejected" ? "Reviewed" : "Received"}>
+          <div className="wl-submit-wrap">
+          <SubmitStep
+            wallet={wallet}
+            handle={handle}
+            tweetId={tweetId}
+            draft={draft}
+            setDraft={setDraft}
+            app={app}
+            canEdit={canEdit}
+            closed={closed}
+            notYet={notYet}
+            opensAt={opensAt}
+            onApplied={setApp}
+            onConnect={() => void connectWallet()}
+          />
+            <aside className="wl-next" aria-labelledby="wl-next-h">
+              <h3 id="wl-next-h">What happens next</h3>
+              <ol>
+                <li>The team checks your follow, like, reply and card post.</li>
+                <li>Approved wallets go on the Genesis free-mint list. Check back here with the same wallet to see your status.</li>
+                <li>
+                  WL holders free mint Genesis on mainnet: <b>Fri Dec 18, 13:30–14:30 UTC</b>, with the same wallet.
+                </li>
+              </ol>
+            </aside>
+          </div>
+        </Step>
+      </ol>
+
+      <p className="wl-foot small">
+        The team checks every application by hand: follows, likes, replies and card posts. Apply once, with one wallet and one X account. Bot and look-alike accounts are not approved.
+      </p>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ hero
+
+function Hero({ closesAt, closed, notYet, opensAt }: { closesAt: number; closed: boolean; notYet: boolean; opensAt: number | null }) {
+  const [cards, setCards] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      for (let i = 0; i < HERO_WALLETS.length; i++) {
+        try {
+          const c = await renderWlCard({ wallet: HERO_WALLETS[i], handle: HERO_HANDLES[i] });
+          // Small copies: the fan shows them at a few hundred pixels.
+          const small = document.createElement("canvas");
+          small.width = 800;
+          small.height = 450;
+          small.getContext("2d")!.drawImage(c, 0, 0, 800, 450);
+          const url = small.toDataURL("image/png");
+          if (!live) return;
+          setCards((a) => [...a, url]);
+        } catch {
+          return;
+        }
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, []);
+  return (
+    <header className="wl-hero px-frame rise">
+      <div className="wl-hero-sky" aria-hidden />
+      <div className="wl-hero-copy">
+        <Kicker tone="gold">Qwaddle Genesis</Kicker>
+        <h1 className="wl-title">
+          Genesis <span className="wl-title-wl">WL</span>
+        </h1>
+        <p className="wl-lede">WL holders free mint Genesis on mainnet, Fri Dec 18, 13:30–14:30 UTC.</p>
+        <div className="wl-hero-meta">
+          {closed ? (
+            <Badge tone="neutral" icon="clock">
+              Applications closed
+            </Badge>
+          ) : notYet && opensAt ? (
+            <Badge tone="soon" icon="clock">
+              Opens {fmtUtc(opensAt)}
+            </Badge>
+          ) : (
+            <Badge tone="live">Applications open</Badge>
+          )}
+          {!closed && <span className="small wl-hero-close">Closes {fmtUtc(closesAt)}</span>}
+        </div>
+      </div>
+      <div className="wl-fan" aria-hidden>
+        {cards.map((u, i) => (
+          <img key={i} src={u} alt="" className={`wl-fan-card f${i}`} width={800} height={450} />
+        ))}
+        {cards.length === 0 && <div className="wl-fan-card f1 wl-fan-ghost" />}
+      </div>
+    </header>
+  );
+}
+
+// ------------------------------------------------------------------ steps
+
+function Step({ n, title, done, doneLabel, wide, children }: { n: number; title: string; done: boolean; doneLabel: string; wide?: boolean; children: ReactNode }) {
+  return (
+    <li className={`wl-step px-frame ${done ? "is-done" : ""} ${wide ? "is-wide" : ""}`}>
+      <div className="wl-step-h">
+        <span className="wl-step-n" aria-hidden>
+          {done ? <Icon name="check" /> : n}
+        </span>
+        <h2 className="wl-step-t">
+          <span className="sr-only">Step {n}: </span>
+          {title}
+        </h2>
+        {done && (
+          <span className="wl-step-done">
+            <Badge tone={doneLabel === "Approved" ? "gold" : "pq"} icon="check">
+              {doneLabel}
+            </Badge>
+          </span>
+        )}
+      </div>
+      <div className="wl-step-b">{children}</div>
+    </li>
+  );
+}
+
+function XButton({ href, onClick, icon, children, primary, done }: { href: string; onClick: () => void; icon: IconName; children: ReactNode; primary?: boolean; done?: boolean }) {
+  return (
+    <a className={`btn ${primary ? "primary" : "secondary"} wl-xbtn`} href={href} target="_blank" rel="noreferrer noopener" onClick={onClick}>
+      {done ? <Icon name="check" /> : <Icon name={icon} />}
+      {children}
+      <Icon name="ext" size="sm" />
+    </a>
+  );
+}
+
+// ------------------------------------------------------------------ step 4: card
+
+function CardStep({
+  wallet,
+  handleRaw,
+  handle,
+  account,
+  onHandle,
+  onPosted,
+  locked,
+  appHandle,
+}: {
+  wallet: string | null;
+  handleRaw: string;
+  handle: string | null;
+  account: string;
+  onHandle: (v: string) => void;
+  onPosted: () => void;
+  locked: boolean;
+  appHandle?: string;
+}) {
+  const sample = !wallet;
+  const shownHandle = (locked && appHandle) || handle || "yourname";
+  const { card, busy, err } = useCard(wallet ?? SAMPLE_WALLET, shownHandle);
+  const [info, setInfo] = useState<WlCardInfo | null>(null);
+  useEffect(() => {
+    let live = true;
+    wlCardInfo(wallet ?? SAMPLE_WALLET).then(
+      (i) => live && setInfo(i),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [wallet]);
+  const ready = !!card && !sample && !!handle;
+  const file = useMemo(() => (card && handle ? new File([card.blob], cardFileName(handle), { type: "image/png" }) : null), [card, handle]);
+  const canShareFile = useMemo(() => {
+    try {
+      return !!file && typeof navigator.canShare === "function" && navigator.canShare({ files: [file] });
+    } catch {
+      return false;
+    }
+  }, [file]);
+  const [shareErr, setShareErr] = useState<string | null>(null);
+  const text = `My Qwaddle Genesis WL card is ready. WL holders free mint Genesis on mainnet, Fri Dec 18. @${account}`;
+
+  const download = () => {
+    if (!card || !handle) return;
+    const a = document.createElement("a");
+    a.href = card.url;
+    a.download = cardFileName(handle);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+  const shareFile = async () => {
+    if (!file) return;
+    setShareErr(null);
+    try {
+      await navigator.share({ files: [file], text: `${text} ${SHARE_PAGE}` });
+      onPosted();
+    } catch (e) {
+      if ((e as Error)?.name !== "AbortError") setShareErr("Sharing did not work on this device. Download the card and attach it to your post instead.");
+    }
+  };
+
+  const handleErr = handleRaw.trim() && !handle ? "Use your X handle: 1 to 15 letters, numbers or _." : null;
+  return (
+    <div className="wl-card-step">
+      <div className="wl-card-form">
+        <p className="wl-p">Every wallet gets its own Genesis penguin, colours and card code. Add your X handle, then post the card on X with @{account} tagged.</p>
+        <Field label="Your X handle" hint={handleErr ? undefined : locked ? "Your application uses this handle." : "Without the @. It goes on your card and in your application."} error={handleErr}>
+          {(id, d) => (
+            <Input
+              id={id}
+              aria-describedby={d}
+              icon="user"
+              placeholder="yourhandle"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              maxLength={16}
+              value={locked && appHandle ? appHandle : handleRaw}
+              disabled={locked}
+              invalid={!!handleErr}
+              onChange={(e) => onHandle(e.target.value)}
+            />
+          )}
+        </Field>
+        {info && !sample && (
+          <ul className="wl-traits" aria-label="Your penguin">
+            {featuredTraits(info).map((t) => (
+              <li key={t.category}>
+                <span className="wl-trait-k">{t.category}</span>
+                <span className="wl-trait-v">{t.trait}</span>
+              </li>
+            ))}
+            <li>
+              <span className="wl-trait-k">Card</span>
+              <span className="wl-trait-v mono">{info.code}</span>
+            </li>
+          </ul>
+        )}
+        <div className="wl-actions">
+          <Button variant="secondary" icon="download" disabled={!ready} disabledReason={sample ? "Connect your wallet first" : !handle ? "Add your X handle first" : undefined} onClick={download}>
+            Download card
+          </Button>
+          {ready ? (
+            <a className="btn primary wl-xbtn" href={shareIntent(text, SHARE_PAGE)} target="_blank" rel="noreferrer noopener" onClick={onPosted}>
+              <Icon name="send" />
+              Post on X
+              <Icon name="ext" size="sm" />
+            </a>
+          ) : (
+            <Button variant="primary" icon="send" disabled disabledReason={sample ? "Connect your wallet first" : "Add your X handle first"}>
+              Post on X
+            </Button>
+          )}
+          {canShareFile && ready && (
+            <Button variant="secondary" icon="upload" onClick={() => void shareFile()}>
+              Share card
+            </Button>
+          )}
+        </div>
+        <p className="small wl-hint">
+          <Icon name="info" size="sm" /> X does not attach images from a link: download the card first, then add the image to your post before you send it.
+        </p>
+        {shareErr && (
+          <Callout tone="feet" icon="alert">
+            {shareErr}
+          </Callout>
+        )}
+      </div>
+
+      <figure className={`wl-preview ${sample ? "is-sample" : ""} ${busy ? "is-busy" : ""}`}>
+        <div className="wl-holo">
+          {card ? <img src={card.url} alt={sample ? "Sample Genesis WL card" : `Your Genesis WL card for @${shownHandle}`} width={1600} height={900} /> : <div className="wl-preview-ph" />}
+          <span className="wl-shine" aria-hidden />
+        </div>
+        {sample && (
+          <figcaption className="wl-sample-tag">
+            <Icon name="lock" size="sm" /> Sample card: connect your wallet to meet your penguin
+          </figcaption>
+        )}
+        {err && <figcaption className="small wl-err">The card could not be drawn: {err}</figcaption>}
+      </figure>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ step 5: submit
+
+function SubmitStep({
+  wallet,
+  handle,
+  tweetId,
+  draft,
+  setDraft,
+  app,
+  canEdit,
+  closed,
+  notYet,
+  opensAt,
+  onApplied,
+  onConnect,
+}: {
+  wallet: string | null;
+  handle: string | null;
+  tweetId: string;
+  draft: Draft;
+  setDraft: (f: (d: Draft) => Draft) => void;
+  app: WlApplication | null | undefined;
+  canEdit: boolean;
+  closed: boolean;
+  notYet: boolean;
+  opensAt: number | null;
+  onApplied: (a: WlApplication) => void;
+  onConnect: () => void;
+}) {
+  const { chain } = useApp();
+  const [touched, setTouched] = useState({ share: false, reply: false });
+  const [tried, setTried] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [okMsg, setOkMsg] = useState<string | null>(null);
+
+  if (app && !canEdit) {
+    return <p className="wl-p">{app.status === "approved" ? "Your application was approved. See the free-mint steps above." : app.status === "rejected" ? "Your application was reviewed. See the result above." : "Applications are closed. Your application is with the team."}</p>;
+  }
+  if (!app && closed) return <p className="wl-p">Applications are closed.</p>;
+
+  const share = parsePostUrl(draft.shareUrl);
+  const reply = parsePostUrl(draft.replyLink);
+  const h = handle?.toLowerCase();
+  const shareErr = !draft.shareUrl.trim()
+    ? "Paste the link to the post with your card."
+    : !share
+      ? "This is not a link to an X post (https://x.com/you/status/…)."
+      : h && share.handle.toLowerCase() !== h
+        ? `This post is by @${share.handle}, not @${handle}.`
+        : share.id === tweetId
+          ? "This is the Qwaddle article. Paste the link to your own post with the card."
+          : null;
+  const replyErr = !draft.replyLink.trim()
+    ? "Paste the link to your reply under the article."
+    : !reply
+      ? "This is not a link to an X post (https://x.com/you/status/…)."
+      : h && reply.handle.toLowerCase() !== h
+        ? `This reply is by @${reply.handle}, not @${handle}.`
+        : reply.id === tweetId
+          ? "This is the article itself. Open your reply and copy its link."
+          : share && reply.id === share.id
+            ? "The reply and the card post must be two different posts."
+            : null;
+  const ok = !!wallet && !!handle && !shareErr && !replyErr;
+
+  const submit = async () => {
+    setTried(true);
+    setErr(null);
+    setOkMsg(null);
+    if (!ok || !chain || !handle) return;
+    setSending(true);
+    try {
+      const message = wlMessage(chain.account, handle);
+      const signature = await chain.walletClient.signMessage({ account: chain.account, message });
+      const r = await applyWl({ message, signature, xHandle: handle, shareUrl: draft.shareUrl.trim(), replyUrl: draft.replyLink.trim() });
+      onApplied(r.application);
+      setOkMsg(app ? "Application updated." : "Application received. The team will review it.");
+    } catch (e) {
+      setErr(applyErrorText(e));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const show = (which: "share" | "reply") => tried || touched[which];
+  return (
+    <form
+      className="wl-submit"
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      <p className="wl-p">
+        Paste both links. Your wallet then signs one message that ties it to {handle ? <b>@{handle}</b> : "your X handle"}: no transaction, no gas.
+        {app ? " You can update your links while your application is under review." : ""}
+      </p>
+      <Field label="Link to your card post" error={show("share") ? shareErr : null} hint={show("share") && shareErr ? undefined : "Open your post on X, tap Share, then Copy link."}>
+        {(id, d) => (
+          <Input
+            id={id}
+            aria-describedby={d}
+            inputMode="url"
+            placeholder="https://x.com/yourhandle/status/…"
+            autoComplete="off"
+            spellCheck={false}
+            value={draft.shareUrl}
+            invalid={show("share") && !!shareErr}
+            onChange={(e) => setDraft((dr) => ({ ...dr, shareUrl: e.target.value }))}
+            onBlur={() => setTouched((t) => ({ ...t, share: true }))}
+          />
+        )}
+      </Field>
+      <Field label="Link to your reply under the article" error={show("reply") ? replyErr : null} hint={show("reply") && replyErr ? undefined : "Open your reply, tap Share, then Copy link."}>
+        {(id, d) => (
+          <Input
+            id={id}
+            aria-describedby={d}
+            inputMode="url"
+            placeholder="https://x.com/yourhandle/status/…"
+            autoComplete="off"
+            spellCheck={false}
+            value={draft.replyLink}
+            invalid={show("reply") && !!replyErr}
+            onChange={(e) => setDraft((dr) => ({ ...dr, replyLink: e.target.value }))}
+            onBlur={() => setTouched((t) => ({ ...t, reply: true }))}
+          />
+        )}
+      </Field>
+      {tried && !handle && <p className="hint err" role="alert">Add your X handle in step 4 first.</p>}
+      {err && (
+        <Callout tone="danger" icon="alert">
+          {err}
+        </Callout>
+      )}
+      {okMsg && (
+        <Callout tone="aurora" icon="check">
+          {okMsg}
+        </Callout>
+      )}
+      <div className="wl-actions">
+        {wallet ? (
+          <Button type="submit" variant="gold" size="lg" icon="pen" loading={sending} disabled={sending || notYet}>
+            {app ? "Sign and update" : "Sign and apply"}
+          </Button>
+        ) : (
+          <Button variant="primary" icon="wallet" onClick={onConnect}>
+            Connect wallet to apply
+          </Button>
+        )}
+        {notYet && opensAt && <span className="small muted">Opens {fmtUtc(opensAt)}</span>}
+      </div>
+    </form>
+  );
+}
+
+// ------------------------------------------------------------------ status
+
+function StatusPanel({ app, wallet, closed }: { app: WlApplication; wallet: string; closed: boolean }) {
+  if (app.status === "approved") {
+    return (
+      <section className="wl-status is-approved px-frame" role="status" aria-labelledby="wl-st-h">
+        <div className="wl-status-q">
+          <Qelvin pose="celebrate" size={80} />
+        </div>
+        <div className="wl-status-b">
+          <Kicker tone="gold">Approved</Kicker>
+          <h2 id="wl-st-h" className="t-brand-lg">
+            You're on the Genesis WL
+          </h2>
+          <p className="muted">WL holders free mint Genesis. Here is how, for @{app.xHandle}:</p>
+          <ol className="wl-howto">
+            <li>
+              Use this same wallet: <span className="mono">{short(wallet)}</span>.
+            </li>
+            <li>
+              Before the mint, open your PQ vault account on mainnet at{" "}
+              <a className="wl-link" href={MAINNET_URL} target="_blank" rel="noreferrer noopener">
+                qwaddle.app
+              </a>
+              .
+            </li>
+            <li>
+              Free mint: <b>Fri Dec 18, 13:30–14:30 UTC</b>, in the Genesis mint box on qwaddle.app.
+            </li>
+          </ol>
+        </div>
+      </section>
+    );
+  }
+  if (app.status === "rejected") {
+    return (
+      <section className="wl-status is-rejected px-frame" role="status" aria-labelledby="wl-st-h">
+        <div className="wl-status-q">
+          <Qelvin pose="think" size={80} />
+        </div>
+        <div className="wl-status-b">
+          <Kicker tone="ice">Reviewed</Kicker>
+          <h2 id="wl-st-h" className="t-brand-md">
+            Not approved this time
+          </h2>
+          <p className="muted">Thanks for joining in, @{app.xHandle}. This application was not approved. The public Genesis mint opens on qwaddle.app on Fri Dec 18 at 14:30 UTC, and new drops are announced on X.</p>
+        </div>
+      </section>
+    );
+  }
+  return (
+    <section className="wl-status is-pending px-frame" role="status" aria-labelledby="wl-st-h">
+      <div className="wl-status-q">
+        <Qelvin pose="idle" size={80} />
+      </div>
+      <div className="wl-status-b">
+        <Kicker tone="aurora">Pending</Kicker>
+        <h2 id="wl-st-h" className="t-brand-md">
+          Application received · under review
+        </h2>
+        <p className="muted">
+          @{app.xHandle} with <span className="mono">{short(wallet)}</span>, sent {fmtUtc(app.updatedAt || app.createdAt)}. The team checks every application by hand.
+          {closed ? "" : " You can update your links below until applications close."} Results are posted on X.
+        </p>
+      </div>
+    </section>
+  );
+}
+
+function ClosedPanel({ connected }: { connected: boolean }) {
+  return (
+    <section className="wl-status is-closed px-frame" role="status" aria-labelledby="wl-st-h">
+      <div className="wl-status-q">
+        <Qelvin pose="sleep" size={80} />
+      </div>
+      <div className="wl-status-b">
+        <h2 id="wl-st-h" className="t-brand-md">
+          Genesis WL applications are closed
+        </h2>
+        <p className="muted">
+          {connected ? "This wallet did not apply. If you applied with another wallet, connect that one to see your result." : "If you applied, connect the same wallet to see your result."} The public Genesis mint opens on qwaddle.app on Fri Dec 18 at 14:30 UTC.
+        </p>
+      </div>
+    </section>
+  );
+}

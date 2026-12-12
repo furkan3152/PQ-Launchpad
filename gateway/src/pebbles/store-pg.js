@@ -54,6 +54,36 @@ const MIGRATIONS = [
   ALTER TABLE pebbles_cursors DROP CONSTRAINT IF EXISTS pebbles_cursors_pkey;
   ALTER TABLE pebbles_cursors ADD PRIMARY KEY (chain_id, deployment);
   `,
+  // 3: Genesis WL applications. Never deleted: triggers refuse DELETE and TRUNCATE on both tables,
+  //    and the history is append-only (UPDATE refused too). No route deletes either.
+  //    One X handle per live (not rejected) application: rejecting a squatter frees the handle,
+  //    since rows can never be deleted.
+  `
+  CREATE TABLE IF NOT EXISTS pebbles_wl (
+    wallet TEXT PRIMARY KEY, x_handle TEXT NOT NULL, x_handle_lc TEXT NOT NULL,
+    share_url TEXT NOT NULL, reply_url TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')), note TEXT,
+    message TEXT NOT NULL, signature TEXT NOT NULL, ip_hash TEXT,
+    created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, reviewed_by TEXT, reviewed_at BIGINT);
+  CREATE UNIQUE INDEX IF NOT EXISTS pebbles_wl_handle_live ON pebbles_wl (x_handle_lc) WHERE status <> 'rejected';
+  CREATE INDEX IF NOT EXISTS pebbles_wl_created ON pebbles_wl (created_at, wallet);
+  CREATE INDEX IF NOT EXISTS pebbles_wl_ip ON pebbles_wl (ip_hash);
+  CREATE TABLE IF NOT EXISTS pebbles_wl_history (
+    id BIGSERIAL PRIMARY KEY, wallet TEXT NOT NULL, action TEXT NOT NULL, detail TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+  CREATE INDEX IF NOT EXISTS pebbles_wl_history_wallet ON pebbles_wl_history (wallet, id);
+  CREATE OR REPLACE FUNCTION pebbles_wl_keep() RETURNS trigger LANGUAGE plpgsql AS $f$
+  BEGIN
+    RAISE EXCEPTION 'pebbles WL data is kept forever: % on % refused', TG_OP, TG_TABLE_NAME;
+  END $f$;
+  DROP TRIGGER IF EXISTS pebbles_wl_keep ON pebbles_wl;
+  CREATE TRIGGER pebbles_wl_keep BEFORE DELETE ON pebbles_wl FOR EACH ROW EXECUTE FUNCTION pebbles_wl_keep();
+  DROP TRIGGER IF EXISTS pebbles_wl_keep_truncate ON pebbles_wl;
+  CREATE TRIGGER pebbles_wl_keep_truncate BEFORE TRUNCATE ON pebbles_wl FOR EACH STATEMENT EXECUTE FUNCTION pebbles_wl_keep();
+  DROP TRIGGER IF EXISTS pebbles_wl_history_keep ON pebbles_wl_history;
+  CREATE TRIGGER pebbles_wl_history_keep BEFORE UPDATE OR DELETE ON pebbles_wl_history FOR EACH ROW EXECUTE FUNCTION pebbles_wl_keep();
+  DROP TRIGGER IF EXISTS pebbles_wl_history_keep_truncate ON pebbles_wl_history;
+  CREATE TRIGGER pebbles_wl_history_keep_truncate BEFORE TRUNCATE ON pebbles_wl_history FOR EACH STATEMENT EXECUTE FUNCTION pebbles_wl_keep();
+  `,
 ];
 
 const MIGRATION_LOCK = 4663_46630; // pg_advisory_xact_lock keys
@@ -230,6 +260,31 @@ export function createPgStore({ databaseUrl, poolMax = 4, log = () => {}, env = 
     };
   }
 
+  function wlRow(r) {
+    if (!r) return null;
+    const out = {
+      wallet: r.wallet,
+      xHandle: r.x_handle,
+      status: r.status,
+      createdAt: Number(r.created_at),
+      updatedAt: Number(r.updated_at),
+      shareUrl: r.share_url,
+      replyUrl: r.reply_url,
+      note: r.note,
+      reviewedBy: r.reviewed_by,
+      reviewedAt: r.reviewed_at === null ? null : Number(r.reviewed_at),
+      ipHash: r.ip_hash,
+      message: r.message,
+      signature: r.signature,
+    };
+    if (r.same_ip !== undefined) out.sameIp = Number(r.same_ip);
+    return out;
+  }
+
+  const isHandleTaken = (err) => err?.code === "23505" && err.constraint === "pebbles_wl_handle_live";
+
+  const wlLog = (c, wallet, action, detail) => c.query("INSERT INTO pebbles_wl_history (wallet, action, detail) VALUES ($1,$2,$3)", [wallet, action, JSON.stringify(detail ?? null)]);
+
   const cutoffParam = (cutoff) => (cutoff === null || cutoff === undefined ? null : String(cutoff));
 
   return {
@@ -390,10 +445,80 @@ export function createPgStore({ databaseUrl, poolMax = 4, log = () => {}, env = 
       const r = await q("SELECT id, admin, action, detail, created_at FROM pebbles_audit ORDER BY id DESC LIMIT $1", [limit]);
       return r.rows.map((x) => ({ id: Number(x.id), admin: x.admin, action: x.action, detail: x.detail, at: x.created_at.getTime() }));
     },
+    async wlApply(a) {
+      try {
+        return await transaction(async (c) => {
+          const vals = [a.wallet, a.xHandle, a.xHandle.toLowerCase(), a.shareUrl, a.replyUrl, a.message, a.signature, a.ipHash ?? null, a.ts];
+          const ins = await c.query(
+            `INSERT INTO pebbles_wl (wallet, x_handle, x_handle_lc, share_url, reply_url, message, signature, ip_hash, created_at, updated_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9) ON CONFLICT (wallet) DO NOTHING RETURNING *`,
+            vals,
+          );
+          const logDetail = { xHandle: a.xHandle, shareUrl: a.shareUrl, replyUrl: a.replyUrl, ipHash: a.ipHash ?? null };
+          if (ins.rows[0]) {
+            await wlLog(c, a.wallet, "apply", logDetail);
+            return { row: wlRow(ins.rows[0]) };
+          }
+          const cur = (await c.query("SELECT status FROM pebbles_wl WHERE wallet=$1 FOR UPDATE", [a.wallet])).rows[0];
+          if (cur.status !== "pending") return { conflict: "reviewed" };
+          const up = await c.query(
+            `UPDATE pebbles_wl SET x_handle=$2, x_handle_lc=$3, share_url=$4, reply_url=$5, message=$6, signature=$7, ip_hash=$8, updated_at=$9
+             WHERE wallet=$1 RETURNING *`,
+            vals,
+          );
+          await wlLog(c, a.wallet, "update", logDetail);
+          return { row: wlRow(up.rows[0]) };
+        });
+      } catch (err) {
+        // The partial UNIQUE index on x_handle_lc makes the one-handle-one-wallet rule race-safe.
+        if (isHandleTaken(err)) return { conflict: "handle" };
+        throw err;
+      }
+    },
+    async wlGet(wallet) {
+      return wlRow((await q("SELECT * FROM pebbles_wl WHERE wallet=$1", [wallet])).rows[0]);
+    },
+    async wlList({ status = null, q: search = null, limit = null, offset = 0 } = {}) {
+      const where = "($1::text IS NULL OR status=$1) AND ($2::text IS NULL OR strpos(wallet, $2) > 0 OR strpos(x_handle_lc, $2) > 0)";
+      const [rows, total, counts] = await Promise.all([
+        q(
+          `SELECT w.*, CASE WHEN w.ip_hash IS NULL THEN 1 ELSE (SELECT count(*) FROM pebbles_wl s WHERE s.ip_hash = w.ip_hash) END AS same_ip
+           FROM pebbles_wl w WHERE ${where} ORDER BY created_at, wallet LIMIT $3 OFFSET $4`,
+          [status, search, limit, offset],
+        ),
+        q(`SELECT count(*) AS n FROM pebbles_wl WHERE ${where}`, [status, search]),
+        q("SELECT status, count(*) AS n FROM pebbles_wl GROUP BY status"),
+      ]);
+      const c = { pending: 0, approved: 0, rejected: 0 };
+      for (const r of counts.rows) c[r.status] = Number(r.n);
+      return { total: Number(total.rows[0].n), counts: c, rows: rows.rows.map(wlRow) };
+    },
+    async wlReview(wallets, status, note, admin, ts) {
+      try {
+        return await transaction(async (c) => {
+          const r = await c.query(
+            `WITH old AS (SELECT wallet, status FROM pebbles_wl WHERE wallet = ANY($1::text[]) FOR UPDATE)
+             UPDATE pebbles_wl w SET status=$2, note=CASE WHEN $3::boolean THEN $4 ELSE w.note END, reviewed_by=$5, reviewed_at=$6, updated_at=$6
+             FROM old WHERE w.wallet = old.wallet RETURNING w.wallet, old.status AS from_status, w.note`,
+            [wallets, status, note !== undefined, note ?? null, admin, ts],
+          );
+          for (const x of r.rows) await wlLog(c, x.wallet, "review", { from: x.from_status, to: status, note: x.note, admin });
+          return r.rowCount;
+        });
+      } catch (err) {
+        // Un-rejecting a row whose X handle another live application now holds: nothing is changed.
+        if (isHandleTaken(err)) throw Object.assign(new Error("an X handle in this review is held by another live application"), { code: "WL_HANDLE_TAKEN" });
+        throw err;
+      }
+    },
+    async wlHistory(wallet = null) {
+      const r = await q("SELECT id, wallet, action, detail, created_at FROM pebbles_wl_history WHERE $1::text IS NULL OR wallet=$1 ORDER BY id", [wallet]);
+      return r.rows.map((x) => ({ id: Number(x.id), wallet: x.wallet, action: x.action, detail: x.detail, at: x.created_at.getTime() }));
+    },
     /** Tests only: removes every Pebbles table. */
     async _dropAll() {
       await q(
-        "DROP TABLE IF EXISTS pebbles_migrations, pebbles_cursors, pebbles_seen, pebbles_accounts, pebbles_listings, pebbles_collections, pebbles_counters, pebbles_wallets, pebbles_codes, pebbles_ledger, pebbles_bans, pebbles_lists, pebbles_snapshots, pebbles_admin_nonces, pebbles_audit CASCADE; DROP FUNCTION IF EXISTS pebbles_snapshot_frozen() CASCADE;",
+        "DROP TABLE IF EXISTS pebbles_migrations, pebbles_cursors, pebbles_seen, pebbles_accounts, pebbles_listings, pebbles_collections, pebbles_counters, pebbles_wallets, pebbles_codes, pebbles_ledger, pebbles_bans, pebbles_lists, pebbles_snapshots, pebbles_admin_nonces, pebbles_audit, pebbles_wl, pebbles_wl_history CASCADE; DROP FUNCTION IF EXISTS pebbles_snapshot_frozen() CASCADE; DROP FUNCTION IF EXISTS pebbles_wl_keep() CASCADE;",
       );
     },
   };

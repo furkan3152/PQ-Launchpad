@@ -203,8 +203,8 @@ function windowStages(col: Collection, stages: GenesisStages | undefined, now: n
   const wStatus: StageStatus = now < win.start ? "upcoming" : now >= win.end || allIn ? "ended" : "live";
   out.push({
     key: "winners",
-    name: "Free mint · Testnet winners",
-    sub: `${list !== null ? `${fmt(list)} · ` : ""}free · 1 per winner`,
+    name: "Free mint · Testnet winners & WL",
+    sub: `${list !== null ? `${fmt(list)} · ` : ""}free · 1 per wallet`,
     status: wStatus,
     startsAt: win.start,
     endsAt: win.end,

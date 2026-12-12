@@ -1,0 +1,326 @@
+/*
+ * Genesis WL: the #/wl page, the WL card preview (holo shimmer), the header "WL" link,
+ * the mobile tab and the small call to action on Home. "Polar Pixel": pixel frames,
+ * hard shadows, steps() motion; the holo sheen on the card preview is the one soft effect.
+ */
+
+/* ================================================================ header link + mobile tab */
+.nav a.wl-nav { color: var(--gold); }
+.nav a.wl-nav:hover { color: var(--gold-hi); }
+.wl-nav-dot {
+  width: 6px;
+  height: 6px;
+  margin-left: -2px;
+  align-self: flex-start;
+  margin-top: 2px;
+  background: var(--gold);
+  box-shadow: 0 0 0 2px var(--px-K);
+  animation: wl-blink 1.6s var(--ease-step-2) infinite;
+}
+@keyframes wl-blink { 50% { background: var(--qelvin); } }
+
+@media (max-width: 639px) {
+  .tabbar { grid-template-columns: repeat(6, 1fr) !important; }
+  .tabbar a.wl-tab { color: var(--gold); }
+}
+.wl-tab-ic {
+  position: relative;
+  display: block;
+  width: 20px;
+  height: 14px;
+  margin: 2px 0;
+  background: var(--gold);
+  box-shadow: 0 0 0 2px var(--px-K), inset 0 -2px 0 var(--gold-2);
+}
+/* ticket notches */
+.wl-tab-ic::before, .wl-tab-ic::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  width: 4px;
+  height: 4px;
+  background: var(--night-1);
+}
+.wl-tab-ic::before { left: -2px; }
+.wl-tab-ic::after { right: -2px; }
+
+/* ================================================================ Home call to action */
+.wl-cta {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  margin-bottom: var(--s-4);
+  padding: var(--s-2) var(--s-4) var(--s-2) var(--s-2);
+  --fr: var(--gold-edge);
+  background: var(--night-2);
+  color: var(--text);
+  text-decoration: none;
+  transition: background-color var(--dur-2) var(--ease-out);
+}
+.wl-cta:hover { background: var(--night-3); --fr: var(--gold); }
+.wl-cta-tag {
+  flex: none;
+  padding: 4px 8px;
+  font-family: var(--font-pixel);
+  font-size: var(--fs-12);
+  color: var(--text-inv);
+  background: var(--gold);
+  box-shadow: inset 0 -2px 0 var(--gold-2);
+}
+.wl-cta-txt { flex: 1; min-width: 0; font-size: var(--fs-14); }
+.wl-cta-txt b { font-family: var(--font-brand); font-weight: 700; color: var(--gold); }
+.wl-cta-sub { color: var(--text-2); }
+.wl-cta-go { flex: none; display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-brand); font-weight: 600; font-size: var(--fs-14); color: var(--text); }
+@media (max-width: 639px) {
+  .wl-cta-sub { display: none; }
+}
+
+/* ================================================================ page */
+.wl-page { display: flex; flex-direction: column; gap: var(--s-5); padding-bottom: var(--s-8); }
+.wl-p { margin: 0; color: var(--text-2); line-height: 1.55; }
+.wl-p b { color: var(--text); }
+.wl-addr { color: var(--text); }
+.wl-link { color: var(--ice); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; display: inline-flex; align-items: center; gap: 3px; }
+.wl-link:hover { color: var(--ice-3); }
+.wl-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
+.wl-foot { margin: 0; color: var(--text-3); max-width: 72ch; }
+
+/* ---------------------------------------------------------------- hero */
+.wl-hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  align-items: center;
+  gap: var(--s-6);
+  min-height: 380px;
+  padding: var(--s-10) var(--s-10);
+  overflow: hidden;
+  background: var(--night-1);
+  --fr: var(--frame-2);
+  isolation: isolate;
+}
+.wl-hero-sky {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(90deg, rgba(7, 10, 28, 0.92) 0%, rgba(7, 10, 28, 0.72) 42%, rgba(7, 10, 28, 0.1) 100%),
+    url("/hero.png") center bottom / cover no-repeat;
+  image-rendering: pixelated;
+}
+.wl-hero-copy { position: relative; display: flex; flex-direction: column; gap: var(--s-3); max-width: 520px; }
+.wl-title {
+  margin: 0;
+  font-family: var(--font-brand);
+  font-weight: 700;
+  font-size: 72px;
+  line-height: 0.95;
+  color: var(--text);
+  text-shadow: 4px 4px 0 var(--px-N);
+}
+.wl-title-wl {
+  color: var(--gold);
+  text-shadow: 4px 4px 0 var(--gold-edge), 8px 8px 0 var(--ink);
+}
+.wl-lede { margin: 0; font-size: var(--fs-18); line-height: 1.45; color: var(--text); max-width: 40ch; }
+.wl-hero-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); margin-top: var(--s-2); }
+.wl-hero-close { color: var(--text-2); }
+
+/* fanned sample cards */
+.wl-fan { position: relative; height: 300px; align-self: center; }
+.wl-fan-card {
+  position: absolute;
+  width: 68%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  box-shadow: 0 0 0 3px var(--px-K), 0 10px 0 0 var(--ink);
+  transform-origin: 50% 100%;
+  animation: wl-deal var(--dur-4) var(--ease-out) backwards;
+}
+.wl-fan-card.f0 { left: 2%; top: 60px; transform: rotate(-7deg); z-index: 1; animation-delay: 0ms; }
+.wl-fan-card.f1 { left: 16%; top: 18px; transform: rotate(1deg); z-index: 3; animation-delay: 80ms; }
+.wl-fan-card.f2 { left: 30%; top: 70px; transform: rotate(8deg); z-index: 2; animation-delay: 160ms; }
+.wl-fan-ghost { background: var(--night-3); }
+@keyframes wl-deal { from { opacity: 0; translate: 0 24px; } }
+
+/* ---------------------------------------------------------------- steps */
+.wl-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-5);
+}
+.wl-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  padding: var(--s-5);
+  background: var(--night-2);
+  --eh: 4px;
+}
+.wl-step.is-wide, .wl-step:last-child { grid-column: 1 / -1; }
+.wl-step.is-done { --fr: var(--aurora-edge); }
+.wl-step-h { display: flex; align-items: center; gap: var(--s-3); }
+.wl-step-n {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  font-family: var(--font-brand);
+  font-weight: 700;
+  font-size: var(--fs-18);
+  color: var(--text-inv);
+  background: var(--gold);
+  box-shadow: 0 0 0 2px var(--px-K), inset 0 -3px 0 var(--gold-2);
+}
+.wl-step.is-done .wl-step-n { background: var(--aurora); box-shadow: 0 0 0 2px var(--px-K), inset 0 -3px 0 var(--aurora-edge); }
+.wl-step-n .i { stroke-width: 3; }
+.wl-step-t { margin: 0; font-family: var(--font-brand); font-weight: 700; font-size: var(--fs-20); line-height: 1.2; flex: 1; min-width: 0; }
+.wl-step-done { flex: none; }
+.wl-step-b { display: flex; flex-direction: column; gap: var(--s-4); flex: 1; }
+.wl-step-b > .wl-actions { margin-top: auto; }
+.wl-xbtn { text-decoration: none; }
+
+/* ---------------------------------------------------------------- step 4: card */
+.wl-card-step {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  gap: var(--s-6);
+  align-items: start;
+}
+.wl-card-form { display: flex; flex-direction: column; gap: var(--s-4); }
+.wl-hint { display: flex; gap: 6px; align-items: flex-start; margin: 0; color: var(--text-3); }
+.wl-hint .i { margin-top: 2px; }
+.wl-traits {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: var(--s-2);
+}
+.wl-traits li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--s-2) var(--s-3);
+  background: var(--night-1);
+  box-shadow: 0 0 0 2px var(--frame-1);
+}
+.wl-trait-k { font-family: var(--font-pixel); font-size: var(--fs-10); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); }
+.wl-trait-v { font-family: var(--font-brand); font-weight: 600; font-size: var(--fs-15); color: var(--text); overflow-wrap: anywhere; }
+.wl-trait-v.mono { font-family: var(--font-mono); font-size: var(--fs-13); font-weight: 500; }
+
+.wl-preview { margin: 0; display: flex; flex-direction: column; gap: var(--s-2); perspective: 1200px; }
+.wl-holo {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--night-1);
+  box-shadow: 0 0 0 3px var(--px-K), 0 0 0 5px var(--frame-2), 0 10px 0 0 var(--ink);
+  transform: rotateX(4deg) rotateY(-6deg);
+  transition: transform var(--dur-4) var(--ease-out);
+}
+.wl-preview:hover .wl-holo { transform: rotateX(0deg) rotateY(0deg) scale(1.01); }
+.wl-holo img { display: block; width: 100%; height: 100%; }
+.wl-preview-ph { width: 100%; height: 100%; background: var(--night-3); }
+.wl-shine {
+  position: absolute;
+  inset: -40%;
+  pointer-events: none;
+  background: linear-gradient(115deg,
+    transparent 38%,
+    rgba(63, 240, 255, 0.16) 44%,
+    rgba(255, 255, 255, 0.28) 48%,
+    rgba(255, 156, 207, 0.16) 52%,
+    rgba(43, 255, 176, 0.12) 56%,
+    transparent 62%);
+  mix-blend-mode: screen;
+  animation: wl-sheen 4.8s var(--ease-in-out) infinite;
+}
+@keyframes wl-sheen {
+  0% { transform: translateX(-38%); }
+  55%, 100% { transform: translateX(38%); }
+}
+.wl-preview.is-busy .wl-holo img { opacity: 0.75; }
+.wl-preview.is-sample .wl-holo img { filter: saturate(0.5) brightness(0.8); }
+.wl-sample-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  margin-top: var(--s-2);
+  padding: 4px 10px;
+  font-size: var(--fs-13);
+  color: var(--text-2);
+  background: var(--night-1);
+  box-shadow: 0 0 0 2px var(--frame-1);
+}
+.wl-err { color: var(--danger); }
+
+/* ---------------------------------------------------------------- step 5 */
+.wl-submit-wrap { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--s-6); align-items: start; }
+.wl-submit { display: flex; flex-direction: column; gap: var(--s-4); max-width: 680px; }
+.wl-next { display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-4) var(--s-5); background: var(--night-1); box-shadow: 0 0 0 2px var(--frame-1); }
+.wl-next h3 { margin: 0; font-family: var(--font-brand); font-weight: 700; font-size: var(--fs-16); color: var(--gold); }
+.wl-next ol { margin: 0; padding-left: 1.3em; display: flex; flex-direction: column; gap: var(--s-2); color: var(--text-2); font-size: var(--fs-14); line-height: 1.5; }
+.wl-next li::marker { font-family: var(--font-brand); font-weight: 700; color: var(--gold); }
+.wl-next b { color: var(--text); }
+
+/* ---------------------------------------------------------------- status */
+.wl-status {
+  display: flex;
+  align-items: center;
+  gap: var(--s-5);
+  padding: var(--s-5) var(--s-6);
+  background: var(--night-2);
+  --eh: 4px;
+}
+.wl-status-q { flex: none; }
+.wl-status-b { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+.wl-status-b h2, .wl-status-b p { margin: 0; }
+.wl-status.is-pending { --fr: var(--aurora-edge); }
+.wl-status.is-approved { --fr: var(--gold); background: var(--night-2); box-shadow: 0 0 0 2px var(--gold), 0 6px 0 0 var(--ink), inset 0 0 0 9999px var(--gold-wash); }
+.wl-status.is-approved h2 { color: var(--gold); text-shadow: 3px 3px 0 var(--gold-edge); }
+.wl-status.is-rejected { --fr: var(--frame-2); }
+.wl-howto { margin: var(--s-1) 0 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: 6px; color: var(--text); }
+.wl-howto li::marker { font-family: var(--font-brand); color: var(--gold); font-weight: 700; }
+
+/* ---------------------------------------------------------------- responsive */
+@media (max-width: 1099px) {
+  .wl-hero { grid-template-columns: 1fr; padding: var(--s-8); }
+  .wl-fan { height: 240px; max-width: 560px; }
+  .wl-card-step, .wl-submit-wrap { grid-template-columns: 1fr; }
+  .wl-preview { order: -1; }
+  .wl-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wl-step:nth-child(3) { grid-column: 1 / -1; }
+}
+@media (max-width: 639px) {
+  .wl-page { gap: var(--s-4); }
+  .wl-hero { padding: var(--s-6) var(--s-5) var(--s-5); gap: var(--s-4); min-height: 0; }
+  .wl-hero-sky {
+    background:
+      linear-gradient(180deg, rgba(7, 10, 28, 0.88) 0%, rgba(7, 10, 28, 0.6) 60%, rgba(7, 10, 28, 0.3) 100%),
+      url("/hero.png") 85% bottom / cover no-repeat;
+  }
+  .wl-title { font-size: 52px; }
+  .wl-lede { font-size: var(--fs-16); }
+  .wl-fan { height: 190px; }
+  .wl-fan-card { width: 86%; }
+  .wl-fan-card.f0, .wl-fan-card.f2 { display: none; }
+  .wl-fan-card.f1 { left: 7%; top: 8px; transform: rotate(-2deg); }
+  .wl-steps { grid-template-columns: 1fr; gap: var(--s-4); }
+  .wl-step { padding: var(--s-4); }
+  .wl-step-t { font-size: var(--fs-18); }
+  .wl-holo { transform: none; }
+  .wl-actions > .btn { flex: 1 1 auto; justify-content: center; }
+  .wl-status { flex-direction: column; align-items: flex-start; gap: var(--s-3); padding: var(--s-4); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wl-shine, .wl-nav-dot, .wl-fan-card { animation: none; }
+  .wl-holo { transition: none; }
+}

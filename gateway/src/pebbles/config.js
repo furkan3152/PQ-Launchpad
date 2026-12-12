@@ -5,6 +5,11 @@
  */
 export const DEFAULT_TESTNET_CUTOFF = 1797537600; // 2026-12-17 20:00 UTC
 const ADDR = /^0x[0-9a-fA-F]{40}$/;
+/** Genesis WL campaign defaults: applications close with the testnet season. */
+export const DEFAULT_WL_CLOSE = 1797537600; // 2026-12-17 20:00 UTC
+export const DEFAULT_WL_ACCOUNT = "QwaddlePad";
+export const DEFAULT_WL_TWEET_ID = "2130648756240486846";
+export const HANDLE_RE = /^[A-Za-z0-9_]{1,15}$/;
 
 function num(v, fallback, min = 0) {
   if (v === undefined || v === "") return fallback;
@@ -44,6 +49,39 @@ function parseChain(c, i) {
     deployBlock: c.deployBlock === undefined ? undefined : Number(c.deployBlock),
     startBlock: c.startBlock === undefined ? undefined : Number(c.startBlock),
   };
+}
+
+/**
+ * WL_OPEN_TS (unset: open now), WL_CLOSE_TS, WL_X_ACCOUNT, WL_TWEET_ID. A bad value is reported
+ * in `errors` and sets `disabled`: applications are then refused (never opened by accident).
+ */
+function parseWl(env, errors) {
+  const problems = [];
+  const ts = (name, fallback) => {
+    const v = env[name];
+    if (v === undefined || v === "") return fallback;
+    const n = Number(v);
+    if (!/^\d{1,12}$/.test(String(v).trim()) || !Number.isSafeInteger(n) || n <= 0) {
+      problems.push(`${name} is not a unix time in seconds`);
+      return fallback;
+    }
+    return n;
+  };
+  const opensAt = ts("WL_OPEN_TS", null);
+  const closesAt = ts("WL_CLOSE_TS", DEFAULT_WL_CLOSE);
+  if (opensAt !== null && closesAt <= opensAt) problems.push("WL_CLOSE_TS must be after WL_OPEN_TS");
+  let account = env.WL_X_ACCOUNT ? String(env.WL_X_ACCOUNT).trim().replace(/^@/, "") : DEFAULT_WL_ACCOUNT;
+  if (!HANDLE_RE.test(account)) {
+    problems.push("WL_X_ACCOUNT is not an X handle");
+    account = DEFAULT_WL_ACCOUNT;
+  }
+  let tweetId = env.WL_TWEET_ID ? String(env.WL_TWEET_ID).trim() : DEFAULT_WL_TWEET_ID;
+  if (!/^\d{1,25}$/.test(tweetId)) {
+    problems.push("WL_TWEET_ID is not a post id");
+    tweetId = DEFAULT_WL_TWEET_ID;
+  }
+  errors.push(...problems);
+  return { opensAt, closesAt, account, tweetId, disabled: problems.length ? problems[0] : null };
 }
 
 export function loadPebblesConfig(env = process.env) {
@@ -89,6 +127,7 @@ export function loadPebblesConfig(env = process.env) {
     rpcTimeoutMs: Math.max(1000, num(env.PEBBLES_RPC_TIMEOUT_MS, 15_000)),
     cacheMs: num(env.PEBBLES_CACHE_MS, 10_000),
     dbPoolMax: Math.max(1, num(env.PEBBLES_DB_POOL_MAX, 4)),
+    wl: parseWl(env, errors),
     errors,
   };
 }

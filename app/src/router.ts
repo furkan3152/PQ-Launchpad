@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { leaveOverlaysTo } from "./lib/overlayHistory";
 
-/** Tiny hash router: #/, #/c/<address>, #/c/<address>/<tokenId>, #/create, #/me (alias #/vault), #/me/<tab>, #/admin, #/admin/treasury-keys, #/treasury, #/pebbles, #/docs, #/docs/<section>. */
+/** Tiny hash router: #/, #/c/<address>, #/c/<address>/<tokenId>, #/create, #/me (alias #/vault), #/me/<tab>, #/admin, #/admin/treasury-keys, #/treasury, #/pebbles, #/wl, #/docs, #/docs/<section>. */
 export type Route =
   | { page: "explore" }
   | { page: "collection"; address: `0x${string}`; tab: "items" | "activity" }
@@ -13,6 +13,7 @@ export type Route =
   | { page: "treasury" }
   | { page: "docs"; section?: string }
   | { page: "pebbles" }
+  | { page: "wl" }
   | { page: "notfound" };
 
 export function parse(hash: string): Route {
@@ -32,6 +33,7 @@ export function parse(hash: string): Route {
   if (parts[0] === "admin") return { page: "admin" };
   if (parts[0] === "treasury") return { page: "treasury" };
   if (parts[0] === "pebbles" && parts.length === 1) return { page: "pebbles" };
+  if (parts[0] === "wl" && parts.length === 1) return { page: "wl" };
   if (parts[0] === "docs") {
     if (!parts[1]) return { page: "docs" };
     try {

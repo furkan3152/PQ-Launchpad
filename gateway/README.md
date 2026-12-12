@@ -124,6 +124,8 @@ these wallets (bans, adjustments, claim lists for the mainnet allowlist).
 | `PEBBLES_TESTNET_CUTOFF` | End of season `testnet1`, unix seconds. Default `1797537600` (2026-12-17 20:00 UTC). |
 | `ADMIN_WALLETS` | Comma list of admin wallet addresses. |
 | `ADMIN_TOKEN_SECRET` | HMAC key for admin tokens, at least 32 characters. Unset, short, or no `ADMIN_WALLETS`: every `/pebbles/admin/*` route answers 503. |
+| `WL_OPEN_TS`, `WL_CLOSE_TS` | Genesis WL application window, unix seconds. `WL_OPEN_TS` unset: open now; `WL_CLOSE_TS` default `1797537600` (2026-12-17 20:00 UTC). |
+| `WL_X_ACCOUNT` (`QwaddlePad`), `WL_TWEET_ID` (`2130648756240486846`) | X account to follow and the article post to like and reply to, shown by `GET /pebbles/wl/config`. A bad value of any `WL_*` variable is reported in admin `status` errors and keeps applications closed. |
 | `PEBBLES_CHUNK_BLOCKS` (2000), `PEBBLES_CONFIRMATIONS` (20), `PEBBLES_POLL_MS` (15000), `PEBBLES_CHUNK_PAUSE_MS` (300), `PEBBLES_CURSOR_FLUSH_MS` (600000), `PEBBLES_DEPLOYMENT_RECHECK_MS` (600000), `PEBBLES_RPC_TIMEOUT_MS` (15000), `PEBBLES_CACHE_MS` (10000), `PEBBLES_DB_POOL_MAX` (4), `PEBBLES_SEASON_CHAIN` | Tuning. |
 
 **`PEBBLES_CHAINS` to use in production** (one line; both chains read their addresses from the
@@ -188,8 +190,10 @@ the old deployment's cursor. Awards from the old deployment stay in the ledger (
 wallet and chain, so a wallet that already opened an account or used its 3 counted launches
 there does not earn them again).
 
-To re-index from scratch, stop the service and drop the `pebbles_*` tables (they are recreated at
-boot); bans, lists and snapshots are lost with them, so export first.
+To re-index from scratch, stop the service and drop the indexer's `pebbles_*` tables (they are
+recreated at boot); bans, lists and snapshots are lost with them, so export first. **Never drop
+`pebbles_wl` or `pebbles_wl_history`** (Genesis WL applications): database triggers refuse any
+`DELETE` or `TRUNCATE` on them, but not a `DROP`.
 
 ### Public API
 
@@ -203,6 +207,28 @@ All JSON, same CORS and per-IP rate limit as the RPC (1 token per request); no I
 - `GET /pebbles/wallet/:address?chain=&season=` → `{pebbles, rank, breakdown, referralCode, referredBy, referralPaid, openedAt, canBindReferral, bindDeadline, banned, recent}`.
 - `POST /pebbles/referral` `{message, signature}` → binds (see above). 400 bad/stale/self/cycle, 401 wrong signer, 404 unknown code, 409 already bound or window passed.
 - `GET /pebbles/claim/:snapshotId/:address` → `{root, eligible, proof}` for a **finalized** snapshot.
+
+**Genesis WL.** Applicants follow `WL_X_ACCOUNT`, like and reply to the post `WL_TWEET_ID`, post
+their WL card on X, then sign (EIP-191 `personal_sign`, at most 10 min old, 2 min in the future):
+
+```
+Qwaddle Genesis WL
+Wallet: 0x…            (the signing wallet, lowercase)
+X: @handle
+Issued: 2026-12-12T12:00:00.000Z
+```
+
+The team reviews every application by hand; approved wallets are written to the claims list `wl`
+(admin `wl/sync-list`) and free mint Genesis in the free-mint window with the same wallet.
+
+- `GET /pebbles/wl/config` → `{open, opensAt|null, closesAt, account, tweetId, message}` (`message`: the template above).
+- `POST /pebbles/wl/apply` `{message, signature, xHandle, shareUrl, replyUrl}` (body ≤ 8 KiB). `xHandle` (1-15 of `A-Za-z0-9_`, a leading `@` is dropped) must equal the handle in the message (any case); `shareUrl` (the card post) and `replyUrl` (the reply to the article) must be two different posts of that handle on `https://(www.|mobile.)?(x|twitter).com/<handle>/status/<id>`, stored as `https://x.com/<handle>/status/<id>`. → `{ok, application: {wallet, xHandle, status, createdAt, updatedAt}}` (unix seconds). Re-applying while `pending` updates the handle and links. 400 bad message/handle/links, stale or future time; 401 signer ≠ wallet; 403 `WL applications are closed` (outside `opensAt ≤ now < closesAt`); 409 `already reviewed` (approved or rejected) or `this X account already applied with another wallet` (one X account per live wallet application, enforced by a partial unique index on non-rejected rows: rejecting a squatter frees the handle); 413 body too large; 429 more than 30 apply calls from one IP in an hour (on top of the global limiter); 503 a bad `WL_*` setting.
+- `GET /pebbles/wl/application/:wallet` → `{wallet, xHandle, status, createdAt, updatedAt}`, 404 `no application`.
+
+Applications live in `pebbles_wl` (one row per wallet) and every apply, update and review is also
+appended to `pebbles_wl_history`; there is no delete route and triggers refuse `DELETE`/`TRUNCATE`
+on both (and any `UPDATE` of the history). The raw IP is never stored: `ip_hash` is the first 12 hex
+chars of HMAC-SHA256(`ADMIN_TOKEN_SECRET`, IP), so admins can see applications from one network.
 
 ### Admin API (`/pebbles/admin/*`)
 
@@ -219,6 +245,10 @@ is written to `pebbles_audit`.
 - `POST adjust {chain, wallet, points (±), reason, inSeason?}`: a ledger row of kind `admin`; `inSeason: true` dates it inside season testnet1 even after the cutoff
 - `GET lists?chain=`, `POST lists {chain, label, addresses}`: set or replace an event winners list (empty list deletes it)
 - `POST claimlist {chain?, season = "testnet1", top = 111, labels? (default none), excludeLabels? (default none; a list cannot be in both), name?}`: every unbanned address of the `labels` lists (taken first), plus the best `top` unbanned leaderboard wallets with Pebbles > 0 that are not already in, skipping every wallet on an `excludeLabels` list; deduplicated. The Genesis plan is 111 claims = the top 111 by testnet Pebbles (team and event winners, 222, are minted by the team with reserveMint at 13:00 UTC): `POST claimlist {}` and check `count` == 111. Returns the addresses, the Merkle root and every proof, computed exactly like OpenZeppelin `StandardMerkleTree.of(addresses.map(a => [a]), ["address"])` (on-chain: `MerkleProof.verify(proof, root, keccak256(bytes.concat(keccak256(abi.encode(account)))))`), and stores it as a draft snapshot.
+- `GET wl?status=pending|approved|rejected&q=<part of wallet or handle>&limit=100&offset=0` → `{total, counts: {pending, approved, rejected}, rows: [{wallet, xHandle, status, createdAt, updatedAt, shareUrl, replyUrl, note, reviewedBy, reviewedAt, ipHash, sameIp, pebbles, banned}]}`, oldest first (limit ≤ 1000). `total` counts the filtered rows, `counts` all applications; `sameIp` = applications sharing the `ipHash`; `pebbles` = testnet season total (null if none); `banned` from bans.
+- `POST wl/review {wallets: [≤ 500], status: pending|approved|rejected, note? (≤ 200; omitted keeps the note, "" clears it)}` → `{ok, updated}`; 409 (nothing changed) when un-rejecting would put two live applications on one X handle
+- `GET wl/export.csv`: every application, every column above (`wl-applications.csv`; text cells starting with `= + - @` are prefixed with `'`)
+- `POST wl/sync-list {}`: writes every approved wallet to the claims list `wl` of the testnet season chain (replacing it; no approved wallets deletes the list) → `{ok, label: "wl", chainId, count}`. Include it in a claim list with `POST claimlist {labels: ["wl"], …}`.
 - `GET snapshots?chain=`, `GET snapshots/:id?proofs=1`, `POST snapshots/:id/finalize` (immutable afterwards; a database trigger refuses any change), `POST snapshots/:id/delete` (drafts only)
 
 ### Tests against Postgres

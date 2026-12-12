@@ -14,6 +14,12 @@
  *   recentAwards(chainId, wallet, limit), walletInfo(chainId, wallet)
  *   setBan, removeBan, bans, setList, getLists, createSnapshot, getSnapshot, listSnapshots,
  *   finalizeSnapshot, deleteSnapshot, useNonce, pruneNonces, audit, auditLog
+ *   Genesis WL (never deleted): wlApply({wallet, xHandle, shareUrl, replyUrl, message, signature,
+ *   ipHash, ts}) -> { row } | { conflict: "reviewed" | "handle" } (one handle per non-rejected row),
+ *   wlGet(wallet) -> row|null,
+ *   wlList({status, q, limit, offset}) -> { total, counts, rows (with sameIp) } (limit null: all),
+ *   wlReview(wallets, status, note|undefined, admin, ts) -> updated (throws code WL_HANDLE_TAKEN, changing
+ *   nothing, when un-rejecting would put two live rows on one handle), wlHistory(wallet|null)
  * tx: markSeen, getCosigner, setCosigner, putListing, getListing, putCollection,
  *   getCollection, getCounter, addCounter, takeCounter, setOpened, setActive, ensureCode, codeOwner,
  *   getWallet, bindReferral, payReferral, award, lockReferrals
@@ -37,6 +43,8 @@ export function createMemoryStore() {
     snapshots: [],
     nonces: new Map(),
     auditRows: [],
+    wl: new Map(), // wallet -> row
+    wlHistory: [], // append-only
   };
   let seq = 0;
   let queue = Promise.resolve();
@@ -152,6 +160,10 @@ export function createMemoryStore() {
     });
     queue = run.catch(() => {});
     return run;
+  }
+
+  function wlLog(wallet, action, detail) {
+    s.wlHistory.push({ id: s.wlHistory.length + 1, wallet, action, detail: JSON.stringify(detail ?? null), at: Date.now() });
   }
 
   const inScope = (r, chainId, cutoff) => r.chainId === chainId && (cutoff === null || cutoff === undefined || r.ts < cutoff);
@@ -273,6 +285,68 @@ export function createMemoryStore() {
     },
     async auditLog(limit = 100) {
       return s.auditRows.slice(-limit).reverse();
+    },
+    wlApply(a) {
+      return serial(async () => {
+        const cur = s.wl.get(a.wallet);
+        if (cur && cur.status !== "pending") return { conflict: "reviewed" };
+        const lc = a.xHandle.toLowerCase();
+        // One X handle per live (not rejected) application, like the Postgres partial unique index.
+        for (const r of s.wl.values()) if (r.wallet !== a.wallet && r.status !== "rejected" && r.xHandle.toLowerCase() === lc) return { conflict: "handle" };
+        const fields = { xHandle: a.xHandle, shareUrl: a.shareUrl, replyUrl: a.replyUrl, message: a.message, signature: a.signature, ipHash: a.ipHash ?? null, updatedAt: a.ts };
+        const row = cur
+          ? Object.assign(cur, fields)
+          : { wallet: a.wallet, status: "pending", note: null, reviewedBy: null, reviewedAt: null, createdAt: a.ts, ...fields };
+        s.wl.set(a.wallet, row);
+        wlLog(a.wallet, cur ? "update" : "apply", { xHandle: a.xHandle, shareUrl: a.shareUrl, replyUrl: a.replyUrl, ipHash: row.ipHash });
+        return { row: { ...row } };
+      });
+    },
+    async wlGet(wallet) {
+      const r = s.wl.get(wallet);
+      return r ? { ...r } : null;
+    },
+    async wlList({ status = null, q = null, limit = null, offset = 0 } = {}) {
+      const all = [...s.wl.values()];
+      const ipCount = new Map();
+      for (const r of all) if (r.ipHash) ipCount.set(r.ipHash, (ipCount.get(r.ipHash) ?? 0) + 1);
+      const counts = { pending: 0, approved: 0, rejected: 0 };
+      for (const r of all) counts[r.status]++;
+      const rows = all
+        .filter((r) => (!status || r.status === status) && (!q || r.wallet.includes(q) || r.xHandle.toLowerCase().includes(q)))
+        .sort((x, y) => x.createdAt - y.createdAt || (x.wallet < y.wallet ? -1 : 1));
+      const page = limit === null ? rows.slice(offset) : rows.slice(offset, offset + limit);
+      return { total: rows.length, counts, rows: page.map((r) => ({ ...r, sameIp: r.ipHash ? ipCount.get(r.ipHash) : 1 })) };
+    },
+    wlReview(wallets, status, note, admin, ts) {
+      return serial(async () => {
+        if (status !== "rejected") {
+          // Refuse (changing nothing) when un-rejecting would leave two live applications on one handle.
+          const live = new Map();
+          for (const r of s.wl.values()) if (wallets.includes(r.wallet) || r.status !== "rejected") {
+            const k = r.xHandle.toLowerCase();
+            if (live.has(k)) throw Object.assign(new Error("an X handle in this review is held by another live application"), { code: "WL_HANDLE_TAKEN" });
+            live.set(k, r.wallet);
+          }
+        }
+        let updated = 0;
+        for (const w of wallets) {
+          const r = s.wl.get(w);
+          if (!r) continue;
+          const from = r.status;
+          r.status = status;
+          if (note !== undefined) r.note = note;
+          r.reviewedBy = admin;
+          r.reviewedAt = ts;
+          r.updatedAt = ts;
+          wlLog(w, "review", { from, to: status, note: r.note, admin });
+          updated++;
+        }
+        return updated;
+      });
+    },
+    async wlHistory(wallet = null) {
+      return s.wlHistory.filter((h) => wallet === null || h.wallet === wallet).map((h) => ({ ...h }));
     },
     /** Test helper. */
     _state: () => s,
