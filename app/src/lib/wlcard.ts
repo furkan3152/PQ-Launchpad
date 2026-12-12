@@ -7,7 +7,7 @@
  * two bytes and picks a trait with the collection's weights (public/wl/genesis-traits.json, the
  * same data the contract stores: RLE pairs [count, value] over a 32x32 grid, value 0 = empty,
  * else palette[value - 1], categories drawn in order, Background first; see brand/genesis).
- * Other bytes pick one of five colourways, the card code and the sky details.
+ * Other bytes pick the card code and the sky details; the colourway follows the X handle.
  *
  * The scene is drawn on a 400x225 grid and scaled x4 with nearest neighbour, so every pixel is a
  * 4x4 block; the penguin is drawn at 3 grid px per art pixel (x12 = 384 px). Text is drawn at full
@@ -141,6 +141,19 @@ export const COLOURWAYS: Colourway[] = [
     title: "#ffd6e6",
     lattice: "#b4508f",
   },
+  {
+    name: "Sunrise",
+    sky: ["#140b02", "#2a1704", "#4a2a06", "#7a4a0a", "#b8780f"],
+    aurora: ["#ffd24a", "#fff1a8"],
+    mtnBack: "#5a3508",
+    mtnFront: "#7a4a12",
+    cap: "#ffe08a",
+    snow: ["#fffaf0", "#f6e6c4", "#d1aa6a"],
+    accent: "#ffd24a",
+    accentLo: "#b8780f",
+    title: "#fff1a8",
+    lattice: "#9a6414",
+  },
 ];
 
 export interface WlCardInfo {
@@ -150,8 +163,12 @@ export interface WlCardInfo {
   code: string;
 }
 
-/** The wallet's penguin, colourway and card code (no drawing). */
-export async function wlCardInfo(wallet: string): Promise<WlCardInfo> {
+/**
+ * The wallet's penguin and card code, and the card's colourway (no drawing). The colourway follows
+ * the X handle (any case) when one is given, so it changes live as the handle is typed; without a
+ * handle it falls back to the wallet.
+ */
+export async function wlCardInfo(wallet: string, handle?: string): Promise<WlCardInfo> {
   const data = await loadTraits();
   const hash = keccak256(toBytes(wallet.toLowerCase() + "|qwaddle-wl"));
   const b = hexToBytes(hash);
@@ -173,7 +190,7 @@ export async function wlCardInfo(wallet: string): Promise<WlCardInfo> {
   return {
     hash,
     traits,
-    colourway: COLOURWAYS[b[20] % COLOURWAYS.length],
+    colourway: COLOURWAYS[(handle ? hexToBytes(keccak256(toBytes(handle.toLowerCase() + "|qwaddle-wl-colour")))[0] : b[20]) % COLOURWAYS.length],
     code: `QW-${hex(24)}${hex(25)}-${hex(26)}${hex(27)}`,
   };
 }
@@ -667,7 +684,7 @@ export interface WlCardInput {
 
 /** Draws the card for a wallet and X handle (handle without "@"). */
 export async function renderWlCard({ wallet, handle }: WlCardInput): Promise<HTMLCanvasElement> {
-  const [data, info] = await Promise.all([loadTraits(), wlCardInfo(wallet), loadFonts()]);
+  const [data, info] = await Promise.all([loadTraits(), wlCardInfo(wallet, handle), loadFonts()]);
   const cw = info.colourway;
   const seedBytes = hexToBytes(info.hash);
   const rand = rng((seedBytes[28] << 24) | (seedBytes[29] << 16) | (seedBytes[30] << 8) | seedBytes[31]);
@@ -725,12 +742,9 @@ export async function renderWlCard({ wallet, handle }: WlCardInput): Promise<HTM
 
   // the FIRST seal line
   const LEAD = "FIRST";
-  const REST = "PQ NFT MARKETPLACE · ROBINHOOD CHAIN";
+  const REST = "POST-QUANTUM NFT MARKETPLACE ON ROBINHOOD CHAIN";
   const FIRST_Y = 768;
-  const MARK_GAP = 24; // text to first mark
-  const MARK = 12; // square size
-  const MARK_STEP = 24;
-  const markSpan = MARK_GAP + MARK + 2 * MARK_STEP; // 84
+  const markSpan = 0; // no end marks: the plain line reads best
   const firstSize = fitFont(ctx, `${LEAD} ${REST}`, 400, SMALL, 32, CARD_W - 2 * (MARGIN * U + 32) - 2 * markSpan, 20, 4);
   const wLead = ctx.measureText(`${LEAD} `).width;
   const wAll = ctx.measureText(`${LEAD} ${REST}`).width;
@@ -822,22 +836,9 @@ export async function renderWlCard({ wallet, handle }: WlCardInput): Promise<HTM
   ctx.fillStyle = "#f5fbff";
   ctx.fillText(h, C, HANDLE_Y);
 
-  // 5 · the FIRST seal: gold FIRST, pale rest, between mirrored hash-chain end marks
+  // 5 · the FIRST line: gold FIRST, pale rest
   ctx.font = `400 ${firstSize}px ${SMALL}`;
   ctx.textAlign = "left";
-  const markY = r4(FIRST_Y - capF / 2 - MARK / 2);
-  for (const s of [-1, 1]) {
-    const inner = s < 0 ? fx - MARK_GAP - MARK : fx + wAll + MARK_GAP;
-    const far = inner + s * 2 * MARK_STEP;
-    ctx.fillStyle = INK;
-    ctx.fillRect(Math.min(inner, far) - 4, markY - 4, 2 * MARK_STEP + MARK + 8, MARK + 8);
-    ctx.fillStyle = cw.accentLo;
-    ctx.fillRect(Math.min(inner, far) + MARK, markY + 4, 2 * MARK_STEP - MARK, 4);
-    for (let i = 0; i < 3; i++) {
-      ctx.fillStyle = i === 0 ? GOLD : cw.accent;
-      ctx.fillRect(inner + s * i * MARK_STEP, markY, MARK, MARK);
-    }
-  }
   ctx.fillStyle = INK;
   for (const [dx, dy] of [
     [-4, 0],
