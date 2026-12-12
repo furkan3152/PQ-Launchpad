@@ -1,6 +1,6 @@
 /**
  * #/wl: Genesis WL campaign. Five steps: connect the wallet, follow @QwaddlePad, like and reply to
- * the Genesis WL post (like, repost, reply), make the personal WL card (lib/wlcard.ts) and post it, then send the two post
+ * the Genesis WL post (like, reply), make the personal WL card (lib/wlcard.ts) and quote the post with it, then send the two post
  * links signed by the wallet (lib/wl.ts). The team reviews every application by hand; approved
  * wallets free mint Genesis on mainnet in the free-mint window with the same wallet.
  *
@@ -22,7 +22,7 @@ import {
   followUrl,
   getWlApplication,
   getWlConfig,
-  likeUrl, repostUrl,
+  likeUrl,
   parsePostUrl,
   postUrl,
   replyUrl,
@@ -36,7 +36,6 @@ import { cardFileName, featuredTraits, renderWlCard, toPngBlob, wlCardInfo, type
 import { MAINNET_URL } from "../lib/launch";
 import { Badge, Button, Callout, Field, Icon, Input, Kicker, Qelvin, short, type IconName } from "../components/ui";
 
-const SHARE_PAGE = "https://qwaddle.app/#/wl";
 /** Card shown before a wallet is connected. */
 const SAMPLE_WALLET = "0x51ed000000000000000000000000000000c0ffee";
 const HERO_WALLETS = ["0x7777777777777777777777777777777777777777", "0xabcdefabcdefabcdefabcdefabcdefabcdef0001", "0x00000000000000000000000000000000000000aa"];
@@ -45,7 +44,7 @@ const HERO_HANDLES = ["penguin_pal", "icefloe", "qwaddler"];
 // ------------------------------------------------------------------ local drafts
 
 interface Draft {
-  opened: { follow?: boolean; like?: boolean; repost?: boolean; reply?: boolean; post?: boolean };
+  opened: { follow?: boolean; like?: boolean; reply?: boolean; post?: boolean };
   handle: string;
   shareUrl: string;
   replyLink: string;
@@ -221,7 +220,7 @@ export function Wl() {
   const steps = {
     wallet: !!wallet,
     follow: !!draft.opened.follow || !!app,
-    article: !!(draft.opened.like && draft.opened.repost && draft.opened.reply) || !!app,
+    article: !!(draft.opened.like && draft.opened.reply) || !!app,
     card: !!(handle && wallet && draft.opened.post) || !!app,
     submit: !!app,
   };
@@ -268,20 +267,17 @@ export function Wl() {
           </div>
         </Step>
 
-        <Step n={3} title="Like, repost and reply" done={steps.article} doneLabel="Opened">
+        <Step n={3} title="Like and reply" done={steps.article} doneLabel="Opened">
           <p className="wl-p">
             Open the{" "}
             <a className="wl-link" href={postUrl(account, tweetId)} target="_blank" rel="noreferrer noopener">
               Genesis WL post <Icon name="ext" size="sm" />
             </a>
-            , like it, repost it and leave a reply. You will paste the link to your reply in step 5.
+            , like it and leave a reply. You will paste the link to your reply in step 5.
           </p>
           <div className="wl-actions">
             <XButton href={likeUrl(tweetId)} onClick={() => markOpened("like")} icon="star" done={draft.opened.like}>
               Like
-            </XButton>
-            <XButton href={repostUrl(tweetId)} onClick={() => markOpened("repost")} icon="refresh" done={draft.opened.repost}>
-              Repost
             </XButton>
             <XButton href={replyUrl(tweetId)} onClick={() => markOpened("reply")} icon="send" done={draft.opened.reply}>
               Reply
@@ -289,8 +285,8 @@ export function Wl() {
           </div>
         </Step>
 
-        <Step n={4} title="Make your WL card and post it" done={steps.card} doneLabel="Posted" wide>
-          <CardStep wallet={wallet} handleRaw={draft.handle} handle={handle} account={account} onHandle={(v) => setDraft((d) => ({ ...d, handle: v }))} onPosted={() => markOpened("post")} locked={!canEdit && !!app} appHandle={app?.xHandle} />
+        <Step n={4} title="Quote our post with your card" done={steps.card} doneLabel="Posted" wide>
+          <CardStep wallet={wallet} handleRaw={draft.handle} handle={handle} account={account} tweetId={tweetId} onHandle={(v) => setDraft((d) => ({ ...d, handle: v }))} onPosted={() => markOpened("post")} locked={!canEdit && !!app} appHandle={app?.xHandle} />
         </Step>
 
         <Step n={5} title="Send your application" done={steps.submit} doneLabel={status === "approved" ? "Approved" : status === "rejected" ? "Reviewed" : "Received"}>
@@ -312,7 +308,7 @@ export function Wl() {
             <aside className="wl-next" aria-labelledby="wl-next-h">
               <h3 id="wl-next-h">What happens next</h3>
               <ol>
-                <li>The team checks your follow, like, reply and card post.</li>
+                <li>The team checks your follow, like, reply and card quote.</li>
                 <li>Approved wallets go on the Genesis free-mint list. Check back here with the same wallet to see your status.</li>
                 <li>
                   WL holders free mint Genesis on mainnet: <b>Fri Dec 18, 13:30–14:30 UTC</b>, with the same wallet.
@@ -324,7 +320,7 @@ export function Wl() {
       </ol>
 
       <p className="wl-foot small">
-        The team checks every application by hand: follows, likes, replies and card posts. Apply once, with one wallet and one X account. Bot and look-alike accounts are not approved.
+        The team checks every application by hand: follows, likes, replies and card quotes. Apply once, with one wallet and one X account. Bot and look-alike accounts are not approved.
       </p>
     </div>
   );
@@ -434,6 +430,7 @@ function CardStep({
   handleRaw,
   handle,
   account,
+  tweetId,
   onHandle,
   onPosted,
   locked,
@@ -443,6 +440,7 @@ function CardStep({
   handleRaw: string;
   handle: string | null;
   account: string;
+  tweetId: string;
   onHandle: (v: string) => void;
   onPosted: () => void;
   locked: boolean;
@@ -472,7 +470,8 @@ function CardStep({
     }
   }, [file]);
   const [shareErr, setShareErr] = useState<string | null>(null);
-  const text = `My Qwaddle Genesis WL card is ready. WL holders free mint Genesis on mainnet, Fri Dec 18. @${account}`;
+  const quote = postUrl(account, tweetId);
+  const text = `Applied for the Qwaddle Genesis WL 🐧 The first post-quantum NFT marketplace on Robinhood Chain.`;
 
   const download = () => {
     if (!card || !handle) return;
@@ -487,10 +486,10 @@ function CardStep({
     if (!file) return;
     setShareErr(null);
     try {
-      await navigator.share({ files: [file], text: `${text} ${SHARE_PAGE}` });
+      await navigator.share({ files: [file], text: `${text} ${quote}` });
       onPosted();
     } catch (e) {
-      if ((e as Error)?.name !== "AbortError") setShareErr("Sharing did not work on this device. Download the card and attach it to your post instead.");
+      if ((e as Error)?.name !== "AbortError") setShareErr("Sharing did not work on this device. Download the card and attach it to your quote instead.");
     }
   };
 
@@ -498,7 +497,7 @@ function CardStep({
   return (
     <div className="wl-card-step">
       <div className="wl-card-form">
-        <p className="wl-p">Every wallet gets its own Genesis penguin, colours and card code. Add your X handle, then post the card on X with @{account} tagged.</p>
+        <p className="wl-p">Every wallet gets its own Genesis penguin, colours and card code. Add your X handle, download your card, then quote our Genesis WL post with the card attached.</p>
         <Field label="Your X handle" hint={handleErr ? undefined : locked ? "Your application uses this handle." : "Without the @. It goes on your card and in your application."} error={handleErr}>
           {(id, d) => (
             <Input
@@ -536,14 +535,14 @@ function CardStep({
             Download card
           </Button>
           {ready ? (
-            <a className="btn primary wl-xbtn" href={shareIntent(text, SHARE_PAGE)} target="_blank" rel="noreferrer noopener" onClick={onPosted}>
+            <a className="btn primary wl-xbtn" href={shareIntent(text, quote)} target="_blank" rel="noreferrer noopener" onClick={onPosted}>
               <Icon name="send" />
-              Post on X
+              Quote on X
               <Icon name="ext" size="sm" />
             </a>
           ) : (
             <Button variant="primary" icon="send" disabled disabledReason={sample ? "Connect your wallet first" : "Add your X handle first"}>
-              Post on X
+              Quote on X
             </Button>
           )}
           {canShareFile && ready && (
@@ -553,7 +552,7 @@ function CardStep({
           )}
         </div>
         <p className="small wl-hint">
-          <Icon name="info" size="sm" /> X does not attach images from a link: download the card first, then add the image to your post before you send it.
+          <Icon name="info" size="sm" /> X cannot attach the image for you: download the card first, then add it to your quote before you send it.
         </p>
         {shareErr && (
           <Callout tone="feet" icon="alert">
@@ -623,13 +622,13 @@ function SubmitStep({
   const reply = parsePostUrl(draft.replyLink);
   const h = handle?.toLowerCase();
   const shareErr = !draft.shareUrl.trim()
-    ? "Paste the link to the post with your card."
+    ? "Paste the link to your quote with the card."
     : !share
       ? "This is not a link to an X post (https://x.com/you/status/…)."
       : h && share.handle.toLowerCase() !== h
         ? `This post is by @${share.handle}, not @${handle}.`
         : share.id === tweetId
-          ? "This is the Genesis WL post. Paste the link to your own post with the card."
+          ? "This is our post. Paste the link to your own quote with the card."
           : null;
   const replyErr = !draft.replyLink.trim()
     ? "Paste the link to your reply under the Genesis WL post."
@@ -640,7 +639,7 @@ function SubmitStep({
         : reply.id === tweetId
           ? "This is the Genesis WL post itself. Open your reply and copy its link."
           : share && reply.id === share.id
-            ? "The reply and the card post must be two different posts."
+            ? "The reply and the card quote must be two different posts."
             : null;
   const ok = !!wallet && !!handle && !shareErr && !replyErr;
 
@@ -677,7 +676,7 @@ function SubmitStep({
         Paste both links. Your wallet then signs one message that ties it to {handle ? <b>@{handle}</b> : "your X handle"}: no transaction, no gas.
         {app ? " You can update your links while your application is under review." : ""}
       </p>
-      <Field label="Link to your card post" error={show("share") ? shareErr : null} hint={show("share") && shareErr ? undefined : "Open your post on X, tap Share, then Copy link."}>
+      <Field label="Link to your quote with the card" error={show("share") ? shareErr : null} hint={show("share") && shareErr ? undefined : "Open your quote on X, tap Share, then Copy link."}>
         {(id, d) => (
           <Input
             id={id}

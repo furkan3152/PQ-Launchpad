@@ -2,7 +2,7 @@
  * Genesis WL (whitelist) campaign: the browser side of the gateway's /pebbles/wl/* API.
  *
  * Applicants connect a wallet, do the X tasks (follow the Qwaddle account, like and reply to the
- * Genesis WL post: like, repost, reply), make their personal WL card (lib/wlcard.ts), post it on X, then sign one
+ * Genesis WL post: like, reply, quote it with the card), make their personal WL card (lib/wlcard.ts), post it on X, then sign one
  * message that ties their wallet to their X handle and send the two post links. The team reviews
  * every application in the admin panel (Pebbles admin, "WL applications"). Approved wallets go into
  * the Genesis free-mint claim list (claims list label "wl") and mint one Genesis free in the free-mint
@@ -15,7 +15,7 @@ import { request, qs, PEBBLES_API } from "./pebbles";
 
 export { PEBBLES_API };
 
-/** X account to follow and the Genesis WL post to like, repost and reply to (overridable by /pebbles/wl/config). */
+/** X account to follow and the Genesis WL post to like, reply to and quote (overridable by /pebbles/wl/config). */
 export const WL_X_ACCOUNT = "QwaddlePad";
 export const WL_TWEET_ID = "2131776913291063634";
 /** Applications close (unix seconds): Thu Dec 17 2026, 20:00 UTC, with the testnet season. */
