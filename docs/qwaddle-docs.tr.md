@@ -504,7 +504,7 @@ Hayır. Krediler yalnızca bir PQ hesabının Qwaddle'da koleksiyon başlatması
 Cüzdanınız Perşembe 17 Aralık 20:00 UTC'de testnet Pebbles'ı en yüksek 111 cüzdan arasındaysa, evet. Cuma 18 Aralık 13:30 ile 14:30 UTC arasında aynı cüzdanı mainnet'te bağlayın, yoksa bir PQ hesabı açın ve ücretsiz Genesis'inizi basın. Listedeki her cüzdan bir ürünü, bir kez, yalnızca gas ödeyerek basabilir. 14:30 UTC'den sonra ücretsiz mint biter ve basılmamış yerler halka açık mint'e geçer; halka açık aşamada yine basabilirsiniz.
 
 **Genesis WL'ye nasıl girerim?**
-Perşembe 17 Aralık 20:00 UTC'den önce qwaddle.app'te [Genesis WL](#/wl) sayfasını açın: X'te @QwaddlePad'i takip edin, sabitlenmiş makale gönderisini beğenip yanıtlayın, WL kartınızı oluşturup paylaşın, ardından iki gönderi linkini gönderip cüzdanınızla tek bir mesaj imzalayın. Ekip her başvuruyu inceler. WL sahipleri Cuma 18 Aralık 13:30–14:30 UTC'deki ücretsiz mint'te aynı cüzdanla bir Genesis'i ücretsiz basar.
+Perşembe 17 Aralık 20:00 UTC'den önce qwaddle.app'te [Genesis WL](#/wl) sayfasını açın: X'te @QwaddlePad'i takip edin, Genesis WL gönderisini beğenip repostlayın ve yanıtlayın, WL kartınızı oluşturup paylaşın, ardından iki gönderi linkini gönderip cüzdanınızla tek bir mesaj imzalayın. Ekip her başvuruyu inceler. WL sahipleri Cuma 18 Aralık 13:30–14:30 UTC'deki ücretsiz mint'te aynı cüzdanla bir Genesis'i ücretsiz basar.
 
 **Pebbles'ın bir değeri var mı?**
 Hayır. Qwaddle sunucusunun tuttuğu puanlardır, token değildir; satılamaz ve gönderilemez. Testnet 1. sezon Pebbles'ı ilk 111 ücretsiz mint listesini belirler; mainnet Pebbles'ı için duyurulmuş bir kullanım yoktur.

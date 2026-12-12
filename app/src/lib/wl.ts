@@ -2,7 +2,7 @@
  * Genesis WL (whitelist) campaign: the browser side of the gateway's /pebbles/wl/* API.
  *
  * Applicants connect a wallet, do the X tasks (follow the Qwaddle account, like and reply to the
- * pinned article post), make their personal WL card (lib/wlcard.ts), post it on X, then sign one
+ * Genesis WL post: like, repost, reply), make their personal WL card (lib/wlcard.ts), post it on X, then sign one
  * message that ties their wallet to their X handle and send the two post links. The team reviews
  * every application in the admin panel (Pebbles admin, "WL applications"). Approved wallets go into
  * the Genesis free-mint claim list (claims list label "wl") and mint one Genesis free in the free-mint
@@ -15,9 +15,9 @@ import { request, qs, PEBBLES_API } from "./pebbles";
 
 export { PEBBLES_API };
 
-/** X account to follow and the article post to like and reply to (overridable by /pebbles/wl/config). */
+/** X account to follow and the Genesis WL post to like, repost and reply to (overridable by /pebbles/wl/config). */
 export const WL_X_ACCOUNT = "QwaddlePad";
-export const WL_TWEET_ID = "2130648756240486846";
+export const WL_TWEET_ID = "2131776913291063634";
 /** Applications close (unix seconds): Thu Dec 17 2026, 20:00 UTC, with the testnet season. */
 export const WL_CLOSE_FALLBACK = 1797537600;
 
@@ -87,6 +87,7 @@ export function wlMessage(wallet: string, handle: string, issued = new Date().to
 
 export const followUrl = (account = WL_X_ACCOUNT) => `https://x.com/intent/follow?screen_name=${encodeURIComponent(account)}`;
 export const likeUrl = (tweetId = WL_TWEET_ID) => `https://x.com/intent/like?tweet_id=${encodeURIComponent(tweetId)}`;
+export const repostUrl = (tweetId = WL_TWEET_ID) => `https://x.com/intent/retweet?tweet_id=${encodeURIComponent(tweetId)}`;
 export const replyUrl = (tweetId = WL_TWEET_ID) => `https://x.com/intent/tweet?in_reply_to=${encodeURIComponent(tweetId)}`;
 export const postUrl = (account = WL_X_ACCOUNT, tweetId = WL_TWEET_ID) => `https://x.com/${account}/status/${tweetId}`;
 export const shareIntent = (text: string, url: string) => `https://x.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`;

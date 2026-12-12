@@ -1,6 +1,6 @@
 /**
  * #/wl: Genesis WL campaign. Five steps: connect the wallet, follow @QwaddlePad, like and reply to
- * the article post, make the personal WL card (lib/wlcard.ts) and post it, then send the two post
+ * the Genesis WL post (like, repost, reply), make the personal WL card (lib/wlcard.ts) and post it, then send the two post
  * links signed by the wallet (lib/wl.ts). The team reviews every application by hand; approved
  * wallets free mint Genesis on mainnet in the free-mint window with the same wallet.
  *
@@ -22,7 +22,7 @@ import {
   followUrl,
   getWlApplication,
   getWlConfig,
-  likeUrl,
+  likeUrl, repostUrl,
   parsePostUrl,
   postUrl,
   replyUrl,
@@ -45,7 +45,7 @@ const HERO_HANDLES = ["penguin_pal", "icefloe", "qwaddler"];
 // ------------------------------------------------------------------ local drafts
 
 interface Draft {
-  opened: { follow?: boolean; like?: boolean; reply?: boolean; post?: boolean };
+  opened: { follow?: boolean; like?: boolean; repost?: boolean; reply?: boolean; post?: boolean };
   handle: string;
   shareUrl: string;
   replyLink: string;
@@ -221,7 +221,7 @@ export function Wl() {
   const steps = {
     wallet: !!wallet,
     follow: !!draft.opened.follow || !!app,
-    article: !!(draft.opened.like && draft.opened.reply) || !!app,
+    article: !!(draft.opened.like && draft.opened.repost && draft.opened.reply) || !!app,
     card: !!(handle && wallet && draft.opened.post) || !!app,
     submit: !!app,
   };
@@ -268,17 +268,20 @@ export function Wl() {
           </div>
         </Step>
 
-        <Step n={3} title="Like and reply to the article" done={steps.article} doneLabel="Opened">
+        <Step n={3} title="Like, repost and reply" done={steps.article} doneLabel="Opened">
           <p className="wl-p">
-            Read the{" "}
+            Open the{" "}
             <a className="wl-link" href={postUrl(account, tweetId)} target="_blank" rel="noreferrer noopener">
-              Qwaddle article <Icon name="ext" size="sm" />
+              Genesis WL post <Icon name="ext" size="sm" />
             </a>
-            , give it a like and leave a reply. You will paste the link to your reply in step 5.
+            , like it, repost it and leave a reply. You will paste the link to your reply in step 5.
           </p>
           <div className="wl-actions">
             <XButton href={likeUrl(tweetId)} onClick={() => markOpened("like")} icon="star" done={draft.opened.like}>
-              Like the post
+              Like
+            </XButton>
+            <XButton href={repostUrl(tweetId)} onClick={() => markOpened("repost")} icon="refresh" done={draft.opened.repost}>
+              Repost
             </XButton>
             <XButton href={replyUrl(tweetId)} onClick={() => markOpened("reply")} icon="send" done={draft.opened.reply}>
               Reply
@@ -626,16 +629,16 @@ function SubmitStep({
       : h && share.handle.toLowerCase() !== h
         ? `This post is by @${share.handle}, not @${handle}.`
         : share.id === tweetId
-          ? "This is the Qwaddle article. Paste the link to your own post with the card."
+          ? "This is the Genesis WL post. Paste the link to your own post with the card."
           : null;
   const replyErr = !draft.replyLink.trim()
-    ? "Paste the link to your reply under the article."
+    ? "Paste the link to your reply under the Genesis WL post."
     : !reply
       ? "This is not a link to an X post (https://x.com/you/status/…)."
       : h && reply.handle.toLowerCase() !== h
         ? `This reply is by @${reply.handle}, not @${handle}.`
         : reply.id === tweetId
-          ? "This is the article itself. Open your reply and copy its link."
+          ? "This is the Genesis WL post itself. Open your reply and copy its link."
           : share && reply.id === share.id
             ? "The reply and the card post must be two different posts."
             : null;
@@ -690,7 +693,7 @@ function SubmitStep({
           />
         )}
       </Field>
-      <Field label="Link to your reply under the article" error={show("reply") ? replyErr : null} hint={show("reply") && replyErr ? undefined : "Open your reply, tap Share, then Copy link."}>
+      <Field label="Link to your reply under the Genesis WL post" error={show("reply") ? replyErr : null} hint={show("reply") && replyErr ? undefined : "Open your reply, tap Share, then Copy link."}>
         {(id, d) => (
           <Input
             id={id}

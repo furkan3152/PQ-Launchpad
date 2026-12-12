@@ -8,7 +8,7 @@ const ADDR = /^0x[0-9a-fA-F]{40}$/;
 /** Genesis WL campaign defaults: applications close with the testnet season. */
 export const DEFAULT_WL_CLOSE = 1797537600; // 2026-12-17 20:00 UTC
 export const DEFAULT_WL_ACCOUNT = "QwaddlePad";
-export const DEFAULT_WL_TWEET_ID = "2130648756240486846";
+export const DEFAULT_WL_TWEET_ID = "2131776913291063634";
 export const HANDLE_RE = /^[A-Za-z0-9_]{1,15}$/;
 
 function num(v, fallback, min = 0) {

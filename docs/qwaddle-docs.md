@@ -514,7 +514,7 @@ No. Credits only let a PQ account launch a collection on Qwaddle. They cannot be
 If your wallet is among the 111 with the most testnet Pebbles at Thu Dec 17, 20:00 UTC, yes. On Fri Dec 18 between 13:30 and 14:30 UTC, connect that same wallet on mainnet, open a PQ account if you have none, and mint your free Genesis. Each listed wallet can mint one item, once, for gas only. After 14:30 UTC the free mint is over and unminted spots go to the public mint; you can still mint in the public phase.
 
 **How do I get on the Genesis WL?**
-Open [Genesis WL](#/wl) on qwaddle.app before Thu Dec 17, 20:00 UTC: follow @QwaddlePad on X, like and reply to the pinned article post, make your WL card and post it, then send the two post links and sign one message with your wallet. The team reviews every application. WL holders mint one Genesis free in the free mint, Fri Dec 18, 13:30–14:30 UTC, with the same wallet.
+Open [Genesis WL](#/wl) on qwaddle.app before Thu Dec 17, 20:00 UTC: follow @QwaddlePad on X, like, repost and reply to the Genesis WL post, make your WL card and post it, then send the two post links and sign one message with your wallet. The team reviews every application. WL holders mint one Genesis free in the free mint, Fri Dec 18, 13:30–14:30 UTC, with the same wallet.
 
 **Are Pebbles worth anything?**
 No. They are points kept by the Qwaddle server, not a token, and cannot be sold or sent. Testnet season 1 Pebbles decide the top 111 free-mint list; no use for mainnet Pebbles has been announced.

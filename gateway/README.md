@@ -125,7 +125,7 @@ these wallets (bans, adjustments, claim lists for the mainnet allowlist).
 | `ADMIN_WALLETS` | Comma list of admin wallet addresses. |
 | `ADMIN_TOKEN_SECRET` | HMAC key for admin tokens, at least 32 characters. Unset, short, or no `ADMIN_WALLETS`: every `/pebbles/admin/*` route answers 503. |
 | `WL_OPEN_TS`, `WL_CLOSE_TS` | Genesis WL application window, unix seconds. `WL_OPEN_TS` unset: open now; `WL_CLOSE_TS` default `1797537600` (2026-12-17 20:00 UTC). |
-| `WL_X_ACCOUNT` (`QwaddlePad`), `WL_TWEET_ID` (`2130648756240486846`) | X account to follow and the article post to like and reply to, shown by `GET /pebbles/wl/config`. A bad value of any `WL_*` variable is reported in admin `status` errors and keeps applications closed. |
+| `WL_X_ACCOUNT` (`QwaddlePad`), `WL_TWEET_ID` (`2131776913291063634`) | X account to follow and the Genesis WL post to like, repost and reply to, shown by `GET /pebbles/wl/config`. A bad value of any `WL_*` variable is reported in admin `status` errors and keeps applications closed. |
 | `PEBBLES_CHUNK_BLOCKS` (2000), `PEBBLES_CONFIRMATIONS` (20), `PEBBLES_POLL_MS` (15000), `PEBBLES_CHUNK_PAUSE_MS` (300), `PEBBLES_CURSOR_FLUSH_MS` (600000), `PEBBLES_DEPLOYMENT_RECHECK_MS` (600000), `PEBBLES_RPC_TIMEOUT_MS` (15000), `PEBBLES_CACHE_MS` (10000), `PEBBLES_DB_POOL_MAX` (4), `PEBBLES_SEASON_CHAIN` | Tuning. |
 
 **`PEBBLES_CHAINS` to use in production** (one line; both chains read their addresses from the

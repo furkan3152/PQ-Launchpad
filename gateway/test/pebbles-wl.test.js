@@ -55,7 +55,7 @@ async function setup(t, S, env = {}, startSec = CLOSE - 86400) {
 
 test("WL config: defaults, overrides and validation", () => {
   const d = loadPebblesConfig({});
-  assert.deepEqual(d.wl, { opensAt: null, closesAt: 1797537600, account: "QwaddlePad", tweetId: "2130648756240486846", disabled: null });
+  assert.deepEqual(d.wl, { opensAt: null, closesAt: 1797537600, account: "QwaddlePad", tweetId: "2131776913291063634", disabled: null });
   assert.deepEqual(d.errors, []);
   const o = loadPebblesConfig({ WL_OPEN_TS: "1797000000", WL_CLOSE_TS: "1797100000", WL_X_ACCOUNT: "@Other_1", WL_TWEET_ID: "123" });
   assert.deepEqual(o.wl, { opensAt: 1797000000, closesAt: 1797100000, account: "Other_1", tweetId: "123", disabled: null });
@@ -83,7 +83,7 @@ for (const S of STORES) {
   test(`[${S.name}] WL apply: happy path, status, config`, async (t) => {
     const c = await setup(t, S);
     const cfg = await (await c.api("/pebbles/wl/config")).json();
-    assert.deepEqual(cfg, { open: true, opensAt: null, closesAt: CLOSE, account: "QwaddlePad", tweetId: "2130648756240486846", message: "Qwaddle Genesis WL\nWallet: <wallet>\nX: @<handle>\nIssued: <ISO 8601 UTC>" });
+    assert.deepEqual(cfg, { open: true, opensAt: null, closesAt: CLOSE, account: "QwaddlePad", tweetId: "2131776913291063634", message: "Qwaddle Genesis WL\nWallet: <wallet>\nX: @<handle>\nIssued: <ISO 8601 UTC>" });
     assert.equal((await c.api(`/pebbles/wl/application/${lc(ALICE)}`)).status, 404);
     assert.equal((await (await c.api(`/pebbles/wl/application/${lc(ALICE)}`)).json()).error, "no application");
     assert.equal((await c.api("/pebbles/wl/application/0x12")).status, 400);
@@ -119,7 +119,7 @@ for (const S of STORES) {
     await err(await c.apply(ALICE, { msgHandle: "someone_else" }), 400, /does not match the signed message/);
     await err(await c.apply(ALICE, { handle: "bad handle!" }), 400, /not a Qwaddle|xHandle/);
     await err(await c.apply(ALICE, { shareUrl: "https://x.com/someone_else/status/111" }), 400, /shareUrl must be a post of @alice_pq/);
-    await err(await c.apply(ALICE, { replyUrl: "https://x.com/QwaddlePad/status/2130648756240486846" }), 400, /replyUrl must be a post of/);
+    await err(await c.apply(ALICE, { replyUrl: "https://x.com/QwaddlePad/status/2131776913291063634" }), 400, /replyUrl must be a post of/);
     await err(await c.apply(ALICE, { shareUrl: "http://x.com/alice_pq/status/111" }), 400, /shareUrl must be a link/);
     await err(await c.apply(ALICE, { shareUrl: "https://x.com.evil.io/alice_pq/status/111" }), 400, /shareUrl must be a link/);
     await err(await c.apply(ALICE, { replyUrl: "https://x.com/alice_pq/status/111?ref=2" }), 400, /two different posts/);
