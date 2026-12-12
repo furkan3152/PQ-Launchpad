@@ -221,17 +221,23 @@ export function Home({ query }: { query: string }) {
 
 // ---------------------------------------------------------------- Genesis WL call to action
 
-/** One slim line to the Genesis WL page while applications are open. */
+/** Genesis WL banner at the top of Home while applications are open: sample cards and one big button. */
 function WlCta() {
   if (Date.now() / 1000 >= WL_CLOSE_FALLBACK) return null;
   return (
-    <a className="wl-cta px-frame rise" href="#/wl">
-      <span className="wl-cta-tag">WL</span>
-      <span className="wl-cta-txt">
-        <b>Genesis WL is open.</b> <span className="wl-cta-sub">Make your WL card. WL holders free mint Genesis.</span>
+    <a className="wl-cta px-frame rise" href="#/wl" aria-label="Genesis WL is open: get your WL card">
+      <span className="wl-cta-cards" aria-hidden>
+        <img src="/wl/sample-2.png" alt="" width={480} height={270} />
+        <img src="/wl/sample-3.png" alt="" width={480} height={270} />
+        <img src="/wl/sample-1.png" alt="" width={480} height={270} />
       </span>
-      <span className="wl-cta-go">
-        Get your card <Icon name="arrow" size="sm" />
+      <span className="wl-cta-body">
+        <span className="wl-cta-tag">Genesis WL · open</span>
+        <span className="wl-cta-title">Get your WL card</span>
+        <span className="wl-cta-sub">Every wallet gets its own Genesis penguin card. Post it on X and apply: WL holders free mint Genesis, Fri Dec 18.</span>
+        <span className="wl-cta-go">
+          Get your WL card <Icon name="arrow" size="sm" />
+        </span>
       </span>
     </a>
   );

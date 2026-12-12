@@ -169,6 +169,9 @@ export function TestnetIntro({ onClose, closed = false }: { onClose: () => void;
                   Get test ETH
                 </button>
               </div>
+              <button type="button" className="tn-wl" onClick={() => close(() => go("/wl"))}>
+                <span className="tn-wl-tag">WL</span> <b>Get your Genesis WL card</b> <span aria-hidden>→</span>
+              </button>
             </>
           )}
           <p className="tn-fine">Test ETH has no value. Nothing here costs real money.</p>

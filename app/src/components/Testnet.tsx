@@ -178,6 +178,11 @@ function Ribbon() {
         <span className="tn-ribbon-tag">TESTNET</span>
         <span className="tn-ribbon-txt">{RIBBON_TEXT[phase]}</span>
       </a>
+      {phase === "season" && (
+        <a className="tn-ribbon-wl" href="#/wl">
+          Genesis WL: get your card <Icon name="arrow" size="sm" />
+        </a>
+      )}
       {phase !== "live" && (
         <a className="tn-ribbon-link hide-s" href={MAINNET_URL} target="_blank" rel="noreferrer noopener" tabIndex={-1}>
           qwaddle.app <Icon name="ext" size="sm" />

@@ -46,33 +46,71 @@
 
 /* ================================================================ Home call to action */
 .wl-cta {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   align-items: center;
-  gap: var(--s-3);
-  margin-bottom: var(--s-4);
-  padding: var(--s-2) var(--s-4) var(--s-2) var(--s-2);
-  --fr: var(--gold-edge);
-  background: var(--night-2);
+  gap: var(--s-5);
+  margin-bottom: var(--s-5);
+  padding: var(--s-5) var(--s-6);
+  --fr: var(--gold);
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgba(255, 210, 74, 0.14), transparent 60%),
+    var(--night-2);
   color: var(--text);
   text-decoration: none;
-  transition: background-color var(--dur-2) var(--ease-out);
+  transition: background-color var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out);
 }
-.wl-cta:hover { background: var(--night-3); --fr: var(--gold); }
+.wl-cta:hover { background-color: var(--night-3); }
+.wl-cta:hover .wl-cta-go { background: #ffe07a; }
+.wl-cta:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+.wl-cta-cards { position: relative; display: block; aspect-ratio: 16 / 9; max-height: 260px; }
+.wl-cta-cards img {
+  position: absolute;
+  width: 72%;
+  height: auto;
+  image-rendering: pixelated;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+  transition: transform var(--dur-3) var(--ease-out);
+}
+.wl-cta-cards img:nth-child(1) { left: 0; top: 14%; transform: rotate(-7deg); }
+.wl-cta-cards img:nth-child(2) { right: 0; top: 14%; transform: rotate(7deg); }
+.wl-cta-cards img:nth-child(3) { left: 14%; top: 4%; z-index: 1; }
+.wl-cta:hover .wl-cta-cards img:nth-child(1) { transform: rotate(-10deg) translateX(-6px); }
+.wl-cta:hover .wl-cta-cards img:nth-child(2) { transform: rotate(10deg) translateX(6px); }
+.wl-cta:hover .wl-cta-cards img:nth-child(3) { transform: translateY(-6px); }
+.wl-cta-body { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); min-width: 0; }
 .wl-cta-tag {
-  flex: none;
-  padding: 4px 8px;
+  padding: 4px 10px;
   font-family: var(--font-pixel);
   font-size: var(--fs-12);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   color: var(--text-inv);
   background: var(--gold);
-  box-shadow: inset 0 -2px 0 var(--gold-2);
 }
-.wl-cta-txt { flex: 1; min-width: 0; font-size: var(--fs-14); }
-.wl-cta-txt b { font-family: var(--font-brand); font-weight: 700; color: var(--gold); }
-.wl-cta-sub { color: var(--text-2); }
-.wl-cta-go { flex: none; display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-brand); font-weight: 600; font-size: var(--fs-14); color: var(--text); }
-@media (max-width: 639px) {
-  .wl-cta-sub { display: none; }
+.wl-cta-title { font-family: var(--font-brand); font-weight: 700; font-size: clamp(28px, 3.4vw, 44px); line-height: 1.05; color: var(--text); }
+.wl-cta-sub { color: var(--text-2); font-size: var(--fs-16); line-height: 1.5; max-width: 46ch; }
+.wl-cta-go {
+  margin-top: var(--s-2);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 20px;
+  font-family: var(--font-brand);
+  font-weight: 700;
+  font-size: var(--fs-16);
+  color: #0a0e24;
+  background: var(--gold);
+  box-shadow: 0 4px 0 #b8780f;
+  transition: background-color var(--dur-2) var(--ease-out);
+}
+@media (max-width: 799px) {
+  .wl-cta { grid-template-columns: 1fr; padding: var(--s-4); gap: var(--s-4); }
+  .wl-cta-cards { max-height: none; width: 100%; }
+  .wl-cta-go { align-self: stretch; justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wl-cta-cards img { transition: none; }
 }
 
 /* ================================================================ page */
@@ -324,3 +362,10 @@
   .wl-shine, .wl-nav-dot, .wl-fan-card { animation: none; }
   .wl-holo { transition: none; }
 }
+
+/* ================================================================ testnet intro: WL line */
+.tn-wl { display: inline-flex; align-items: center; gap: 8px; margin-top: var(--s-3); padding: 6px 10px; border: 0; background: rgba(255, 210, 74, 0.08); color: var(--text-2); font: inherit; font-size: var(--fs-14); cursor: pointer; }
+.tn-wl b { color: var(--gold); font-weight: 600; }
+.tn-wl:hover { background: rgba(255, 210, 74, 0.16); color: var(--text); }
+.tn-wl:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.tn-wl-tag { padding: 2px 6px; font-family: var(--font-pixel); font-size: var(--fs-12); color: var(--text-inv); background: var(--gold); }

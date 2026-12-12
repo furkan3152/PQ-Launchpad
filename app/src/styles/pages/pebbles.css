@@ -47,6 +47,8 @@
 .tn-ribbon-txt { font-family: var(--font-brand); font-size: var(--fs-13); }
 .tn-ribbon-link { display: inline-flex; align-items: center; gap: 3px; color: var(--text-inv); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
 .tn-ribbon-link:hover { color: var(--px-N); }
+.tn-ribbon-wl { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; font-family: var(--font-pixel); font-size: var(--fs-12); color: var(--gold); background: #0a0e24; text-decoration: none; white-space: nowrap; }
+.tn-ribbon-wl:hover { color: #fff1a8; }
 @media (max-width: 639px) {
   /* two text lines before the launch; the shorter "live" text keeps the same height (no shift at launch) */
   .tn-ribbon { gap: var(--s-2); padding: 4px 36px; min-height: 36px; }
