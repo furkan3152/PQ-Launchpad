@@ -1,5 +1,6 @@
 /**
- * Personal Genesis WL card: a landscape 1600x900 (16:9) pixel-art image made in the browser.
+ * Personal Genesis WL card ("the vault window"): a landscape 1600x900 (16:9)
+ * pixel-art image made in the browser. Centred, mirror-symmetric layout; see the layout notes below.
  *
  * The card shows the holder's own Genesis penguin, rolled deterministically from the wallet:
  * keccak256(wallet lowercase + "|qwaddle-wl") gives 32 bytes; each trait category reads its own
@@ -9,7 +10,7 @@
  * Other bytes pick one of five colourways, the card code and the sky details.
  *
  * The scene is drawn on a 400x225 grid and scaled x4 with nearest neighbour, so every pixel is a
- * 4x4 block; the penguin is drawn at 4 grid px per art pixel (x16 = 512 px). Text is drawn at full
+ * 4x4 block; the penguin is drawn at 3 grid px per art pixel (x12 = 384 px). Text is drawn at full
  * resolution in the app's pixel fonts (Pixelify Sans, Silkscreen) after document.fonts.load.
  *
  * Copy rule: no counts, no scarcity, no price or value. "WL holders free mint Genesis".
@@ -246,18 +247,55 @@ const INK = "#0a0e24";
 /** Pixelify Sans joins "fi" / "fl" into one glyph; a zero-width non-joiner keeps them apart. */
 const noLig = (s: string) => s.replace(/f(?=[il])/g, "f‌");
 
-// ------------------------------------------------------------------ scene (grid px)
+// ------------------------------------------------------------------ layout (grid px, 1 grid px = 4 real px)
+//
+// "The vault window": one centred, mirror-symmetric composition on an 8 px (2 grid px) rhythm.
+// The holder's penguin hangs in the middle like a museum piece, framed by a Merkle hash tree
+// (leaf pairs hashed into parent nodes = the post-quantum, hash-based seal), with a quantum lock
+// and two orbiting qubits at the top of the frame and a gold FREE MINT ribbon across its foot.
+// The hero word is split around the frame: W on the left, L on the right, each centred in its
+// field. Everything else is small, centred on the axis, or mirrored left/right.
 
-/** Grid area behind the title, handle and wallet: no sparkles or snowflakes there. */
-const inText = (x: number, y: number) => x > 170 && x < 392 && y > 30 && y < 112;
+const CX = GW / 2; // 200: the mirror axis (between grid columns 199 and 200)
+const ART_K = 3; // grid px per art px (penguin 96 grid = 384 real)
+const PS = ART * ART_K; // 96
+const PCY = 90; // penguin centre (grid y), also the frame's centre line
+const PX0 = CX - PS / 2; // 152
+const PY0 = PCY - PS / 2; // 42
+const RING = 8; // leaf ring sits 8 grid px outside the art
+const LX = PX0 - RING; // 144: left leaf line (right one is its mirror, 255)
+const TY = PY0 - RING; // 34: top leaf line (bottom one is its mirror, 145)
+const BY = 2 * PCY - 1 - TY; // 145
+const OUT = 6; // parent ring, 6 grid px outside the leaf ring
+const CLASP = 27; // half-width of the clear clasp under the lock on the top edge
+const QX = 24; // qubits sit on the top leaf line, CX ± 24
+const LOCK_R = 11;
+const MARGIN = 16; // 64 real: outer margin for footer text
+const SNOW_LIP = 200; // grid y where the snow ground starts
 
-function drawScene(g: CanvasRenderingContext2D, cw: Colourway, rand: () => number) {
+type Rect = [number, number, number, number]; // grid x0, y0, x1, y1 (inclusive)
+
+/** Fills a grid rect and its mirror image about the vertical axis. */
+function mx(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, c: string) {
+  g.fillStyle = c;
+  g.fillRect(x, y, w, h);
+  g.fillRect(2 * CX - x - w, y, w, h);
+}
+/** As mx, plus the mirror about the frame's horizontal centre line. */
+function mq(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, c: string) {
+  mx(g, x, y, w, h, c);
+  mx(g, x, 2 * PCY - y - h, w, h, c);
+}
+
+function drawScene(g: CanvasRenderingContext2D, cw: Colourway, rand: () => number, clear: (x: number, y: number) => boolean, heroFields: Rect[]) {
   const px = (x: number, y: number, c: string, w = 1, h = 1) => {
     g.fillStyle = c;
     g.fillRect(x, y, w, h);
   };
+  const inRect = (x: number, y: number, rs: Rect[]) => rs.some(([a, b, c, d]) => x >= a && x <= c && y >= b && y <= d);
   // sky: flat bands with a checker dither at each seam
   const horizon = 150;
+  px(0, 0, cw.sky[cw.sky.length - 1], GW, GH); // base fill: no transparent gaps below the horizon
   const band = Math.ceil(horizon / cw.sky.length);
   for (let i = 0; i < cw.sky.length; i++) px(0, i * band, cw.sky[i], GW, band);
   for (let i = 1; i < cw.sky.length; i++) {
@@ -269,27 +307,19 @@ function drawScene(g: CanvasRenderingContext2D, cw: Colourway, rand: () => numbe
         if (keep) px(x, y, above ? cw.sky[i] : cw.sky[i - 1]);
       }
   }
-  // lattice: a quiet grid of points and links (the post-quantum nod), right half only
-  g.globalAlpha = 0.28;
-  for (let j = 0; j < 14; j++)
-    for (let i = 0; i < 26; i++) {
-      const x = 190 + i * 8 + (j % 2) * 4;
-      const y = 8 + j * 8;
-      if (x >= GW - 8) continue;
-      px(x, y, cw.lattice);
-      if ((i * 7 + j * 3) % 5 === 0) for (let k = 1; k < 4; k++) px(x + k, y + k, cw.lattice);
-    }
-  g.globalAlpha = 1;
   // stars
   for (let i = 0; i < 90; i++) {
     const x = Math.floor(rand() * GW);
     const y = Math.floor(rand() * 130);
-    px(x, y, rand() < 0.2 ? cw.aurora[1] : "#cfe9fb");
+    const blue = rand() < 0.2;
+    if (!clear(x, y)) continue;
+    px(x, y, blue ? cw.aurora[1] : "#cfe9fb");
   }
+  // a few sparkles, never near the type or the frame
   for (let i = 0; i < 9; i++) {
     const x = 6 + Math.floor(rand() * (GW - 12));
     const y = 6 + Math.floor(rand() * 90);
-    if (inText(x, y)) continue;
+    if (!clear(x, y) || inRect(x, y, heroFields)) continue;
     px(x, y - 2, "#f5fbff", 1, 5);
     px(x - 2, y, "#f5fbff", 5, 1);
     g.globalAlpha = 0.5;
@@ -309,13 +339,12 @@ function drawScene(g: CanvasRenderingContext2D, cw: Colourway, rand: () => numbe
       for (let y = Math.floor(c - t); y < c + t * 0.6; y++) {
         const d = Math.abs(y - c) / t; // 0 at the core
         const lvl = d < 0.25 ? 3 : d < 0.55 ? 2 : 1;
-        const on = lvl === 3 ? (x + y) % 2 === 0 : lvl === 2 ? (x % 2 === 0 && y % 2 === 0) : (x % 4 === 0 && y % 2 === 0) || (x % 4 === 2 && y % 2 === 1 && (x + y) % 8 === 3);
+        const on = lvl === 3 ? (x + y) % 2 === 0 : lvl === 2 ? x % 2 === 0 && y % 2 === 0 : (x % 4 === 0 && y % 2 === 0) || (x % 4 === 2 && y % 2 === 1 && (x + y) % 8 === 3);
         if (on) {
           g.globalAlpha = lvl === 3 ? 0.55 : lvl === 2 ? 0.45 : 0.35;
           px(x, y, r.col);
         }
       }
-      // curtain drips below the ribbon
       if (x % 3 === 0 && Math.sin(x * 0.4 + ph) > 0.3) {
         g.globalAlpha = 0.12;
         px(x, Math.floor(c + t * 0.6), r.col, 1, Math.floor(3 + 6 * Math.abs(Math.sin(x * 0.13))));
@@ -323,7 +352,9 @@ function drawScene(g: CanvasRenderingContext2D, cw: Colourway, rand: () => numbe
     }
   }
   g.globalAlpha = 1;
-  // mountains: stepped pixel ridges, back then front, lit from the left, with snow caps
+  // mountains: stepped pixel ridges, back then front, lit from the left, with snow caps. Peaks
+  // near the frame keep no cap, so the focal point stays calm.
+  const capOk = (peakX: number) => Math.abs(peakX - CX) > 100;
   const ridge = (baseY: number, peaks: [number, number][], body: string, shade: string, cap: string, capDepth: number) => {
     for (let x = 0; x < GW; x++) {
       let top = GH;
@@ -338,7 +369,7 @@ function drawScene(g: CanvasRenderingContext2D, cw: Colourway, rand: () => numbe
       if (top >= baseY) top = baseY;
       px(x, top, x > best[0] ? shade : body, 1, GH - top);
       const capEnd = baseY - best[1] + capDepth + ((x * 7) % 3);
-      if (capEnd > top && best[1] > capDepth + 4) px(x, top, cap, 1, capEnd - top);
+      if (capEnd > top && best[1] > capDepth + 4 && capOk(best[0])) px(x, top, cap, 1, capEnd - top);
     }
   };
   const peaksBack: [number, number][] = [];
@@ -348,28 +379,55 @@ function drawScene(g: CanvasRenderingContext2D, cw: Colourway, rand: () => numbe
   for (let i = 0; i < 5; i++) peaksFront.push([Math.floor(i * 95 + 30 + rand() * 40), 16 + Math.floor(rand() * 16)]);
   ridge(196, peaksFront, cw.mtnFront, cw.mtnBack, cw.snow[1], 5);
   // ground: snow with a shadow lip and a few drifts
-  px(0, 200, cw.snow[1], GW, GH - 200);
-  px(0, 200, cw.snow[0], GW, 2);
-  for (let x = 0; x < GW; x++) if ((x * 13) % 7 < 2) px(x, 202, cw.snow[0]);
+  px(0, SNOW_LIP, cw.snow[1], GW, GH - SNOW_LIP);
+  px(0, SNOW_LIP, cw.snow[0], GW, 2);
+  for (let x = 0; x < GW; x++) if ((x * 13) % 7 < 2) px(x, SNOW_LIP + 2, cw.snow[0]);
   for (let i = 0; i < 26; i++) {
     const x = Math.floor(rand() * GW);
     const y = 206 + Math.floor(rand() * 16);
     const w = 6 + Math.floor(rand() * 16);
+    if (y > 205 && y < 220) continue; // keep the footer row clean
     px(x, y, cw.snow[2], w, 1);
     px(x + 2, y - 1, cw.snow[0], Math.max(1, w - 4), 1);
   }
   // falling snow
   for (let i = 0; i < 70; i++) {
     const x = Math.floor(rand() * GW);
-    const y = Math.floor(rand() * 200);
-    if (inText(x, y)) continue;
-    g.globalAlpha = 0.35 + rand() * 0.4;
-    px(x, y, "#f5fbff", rand() < 0.15 ? 2 : 1, rand() < 0.15 ? 2 : 1);
+    const y = Math.floor(rand() * SNOW_LIP);
+    const a = 0.35 + rand() * 0.4;
+    const big = rand() < 0.15;
+    if (!clear(x, y) || !clear(x + 1, y + 1)) continue;
+    g.globalAlpha = a;
+    px(x, y, "#f5fbff", big ? 2 : 1, big ? 2 : 1);
   }
   g.globalAlpha = 1;
 }
 
-/** 2-px pixel frame with notched corners (grid px). */
+/** Very soft accent glow around the frame: ordered dither that fades out, mirror-symmetric. */
+function focalHalo(g: CanvasRenderingContext2D, cw: Colourway) {
+  const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+  const hx = CX - (LX - OUT); // 62: half width of the frame's outer ring
+  const hy = PCY - (TY - OUT); // 62
+  const reach = 30;
+  g.fillStyle = cw.accent;
+  for (let y = 0; y < SNOW_LIP; y++)
+    for (let x = 0; x < GW; x++) {
+      const ax = Math.abs(x + 0.5 - CX);
+      const dx = Math.max(0, ax - hx);
+      const dy = Math.max(0, Math.abs(y + 0.5 - PCY) - hy);
+      const d = Math.hypot(dx, dy);
+      if (d <= 0 || d >= reach) continue;
+      const t = 1 - d / reach;
+      const bx = Math.floor(ax) & 3; // mirrored dither index
+      if (t * t * 0.75 > BAYER[(y & 3) * 4 + bx] / 16) {
+        g.globalAlpha = 0.08 + 0.12 * t;
+        g.fillRect(x, y, 1, 1);
+      }
+    }
+  g.globalAlpha = 1;
+}
+
+/** 1-px frame with notched corners (grid px). */
 function frame(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, c: string, t = 1) {
   g.fillStyle = c;
   g.fillRect(x + t, y, w - 2 * t, t);
@@ -378,22 +436,172 @@ function frame(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: 
   g.fillRect(x + w - t, y + t, t, h - 2 * t);
 }
 
-/** Panel: ink shadow, fill, notched frame (grid px). */
-function panel(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, fill: string, edge: string, alpha = 1) {
-  g.fillStyle = "#02040c";
-  g.fillRect(x + 1, y + 2, w, h);
-  g.globalAlpha = alpha;
-  g.fillStyle = fill;
-  g.fillRect(x + 1, y + 1, w - 2, h - 2);
+/**
+ * The Merkle frame around the art. The leaf ring is a dotted line 8 grid px outside the art;
+ * leaves come in pairs, each pair joined by a small bracket to its parent node on the outer ring
+ * (a hash of the two), and the outer ring links the parents to the four gold corner roots.
+ * Mirror-symmetric about both axes; the top centre is left clear for the lock.
+ */
+function merkleFrame(g: CanvasRenderingContext2D, cw: Colourway) {
+  // leaf ring: dotted link line
+  for (let x = LX; x < CX; x += 2) {
+    mx(g, x, TY, 1, 1, cw.accentLo);
+    mx(g, x, BY, 1, 1, cw.accentLo);
+  }
+  for (let y = TY; y < PCY; y += 2) mq(g, LX, y, 1, 1, cw.accentLo);
+  // parent ring: fainter dotted line one tree level out, open under the lock
+  g.globalAlpha = 0.6;
+  for (let x = LX - OUT; x < CX; x += 2) {
+    if (x <= CX - CLASP) mx(g, x, TY - OUT, 1, 1, cw.lattice);
+    mx(g, x, BY + OUT, 1, 1, cw.lattice);
+  }
+  for (let y = TY - OUT; y < PCY; y += 2) mq(g, LX - OUT, y, 1, 1, cw.lattice);
   g.globalAlpha = 1;
-  frame(g, x, y, w, h, edge);
+  // horizontal pair (top edge, mirrored to the bottom), centred on grid boundary c
+  const pairH = (c: number) => {
+    mq(g, c - 3, TY - 3, 1, 2, cw.lattice); // stems
+    mq(g, c + 2, TY - 3, 1, 2, cw.lattice);
+    mq(g, c - 3, TY - 4, 6, 1, cw.lattice); // bar
+    mq(g, c - 1, TY - 6, 2, 2, cw.accent); // parent
+    mq(g, c - 4, TY - 1, 2, 2, "#f5fbff"); // leaves
+    mq(g, c + 2, TY - 1, 2, 2, "#f5fbff");
+  };
+  // vertical pair (left edge, mirrored right and bottom), centred on grid boundary c
+  const pairV = (c: number) => {
+    mq(g, LX - 3, c - 3, 2, 1, cw.lattice);
+    mq(g, LX - 3, c + 2, 2, 1, cw.lattice);
+    mq(g, LX - 4, c - 3, 1, 6, cw.lattice);
+    mq(g, LX - 6, c - 1, 2, 2, cw.accent);
+    mq(g, LX - 1, c - 4, 2, 2, "#f5fbff");
+    mq(g, LX - 1, c + 2, 2, 2, "#f5fbff");
+  };
+  pairH(LX + 16); // one pair either side of the lock clasp
+  pairV(TY + 14); // two pairs per half side: 48 and 76 (mirrored to 104 and 132)
+  pairV(TY + 42);
+  // corner roots: gold nodes with an ink core
+  mq(g, LX - 3, TY - 3, 6, 6, cw.title);
+  mq(g, LX - 1, TY - 1, 2, 2, INK);
+  // inner mat + gold hairline hugging the art
+  frame(g, PX0 - 3, PY0 - 3, PS + 6, PS + 6, cw.title);
+  g.fillStyle = INK;
+  g.fillRect(PX0 - 2, PY0 - 2, PS + 4, PS + 4);
+}
+
+/** Quantum lock: a round ink seal with a pixel padlock, sitting on the top leaf line. */
+function quantumLock(g: CanvasRenderingContext2D, cw: Colourway, cx: number, cy: number) {
+  const R = LOCK_R;
+  for (let y = -R; y < R; y++)
+    for (let x = -R; x < R; x++) {
+      const d = Math.hypot(x + 0.5, y + 0.5);
+      if (d >= R) continue;
+      g.fillStyle = d > R - 1.5 ? cw.accent : d > R - 2.6 ? INK : Math.abs(d - (R - 3.4)) < 0.5 ? cw.accentLo : INK;
+      g.fillRect(cx + x, cy + y, 1, 1);
+    }
+  // padlock (mirror-symmetric about the axis): shackle, body, keyhole
+  const L = cw.title;
+  mx(g, cx - 3, cy - 7, 3, 1, L);
+  mx(g, cx - 4, cy - 6, 2, 4, L);
+  mx(g, cx - 5, cy - 2, 5, 8, L);
+  mx(g, cx - 5, cy - 2, 5, 1, "#ffffff");
+  mx(g, cx - 1, cy, 1, 3, INK);
+}
+
+/** The qubit orbit: a dotted ellipse over the lock with two lit qubits on its horizontal axis. */
+function qubitOrbit(g: CanvasRenderingContext2D, cw: Colourway, cx: number, cy: number) {
+  const rx = QX;
+  const ry = 13;
+  const seen = new Set<string>();
+  for (let k = 0; k <= 40; k++) {
+    const a = (k / 40) * (Math.PI / 2);
+    const x = Math.floor(cx - rx * Math.cos(a));
+    const y = Math.round(cy - ry * Math.sin(a));
+    if (cx - x < LOCK_R + 1 && cy - y < LOCK_R + 1) continue;
+    if (cx - x > rx - 3 && cy - y < 3) continue; // leave room around the qubit
+    const key = `${x},${y}`;
+    if (seen.has(key) || (x + y) % 2) continue;
+    seen.add(key);
+    g.globalAlpha = 0.85;
+    mx(g, x, y, 1, 1, cw.accent);
+  }
+  g.globalAlpha = 1;
+  // qubits: glow, ink rim, lit core
+  const qx = cx - QX - 2;
+  const qy = cy - 2;
+  g.globalAlpha = 0.35;
+  mx(g, qx - 2, qy + 1, 8, 2, cw.accent);
+  mx(g, qx + 1, qy - 2, 2, 8, cw.accent);
+  g.globalAlpha = 1;
+  mx(g, qx - 1, qy - 1, 6, 6, INK);
+  mx(g, qx, qy, 4, 4, cw.accent);
+  mx(g, qx + 1, qy + 1, 1, 1, "#ffffff");
+}
+
+/** Gold ribbon across the foot of the frame, folded tails behind (grid px). */
+function ribbon(g: CanvasRenderingContext2D, cy: number, w: number, h: number) {
+  const x0 = CX - w / 2;
+  const y0 = cy - h / 2;
+  // tails: lower, darker, V-notched outer ends (shadows fall straight down: strict symmetry)
+  const tw = 14;
+  const ty = y0 + 4;
+  for (let r = 0; r < h; r++) {
+    const notch = Math.floor(Math.abs(r - (h - 1) / 2) / 1.3);
+    const edge = Math.max(0, 5 - notch);
+    mx(g, x0 - tw + edge, ty + r + 2, tw - edge, 1, "#02040c");
+  }
+  for (let r = 0; r < h; r++) {
+    const notch = Math.floor(Math.abs(r - (h - 1) / 2) / 1.3);
+    const edge = Math.max(0, 5 - notch);
+    mx(g, x0 - tw + edge, ty + r, tw - edge, 1, r < 1 ? "#e0a92e" : "#b8891e");
+  }
+  // fold shadows where the band meets the tails
+  mx(g, x0 - 2, ty + h - 4, 2, 4, "#6e4f12");
+  // band
+  g.fillStyle = "#02040c";
+  g.fillRect(x0, y0 + 2, w, h);
+  g.fillStyle = GOLD;
+  g.fillRect(x0, y0, w, h);
+  g.fillStyle = "#ffe596";
+  g.fillRect(x0, y0, w, 2);
+  g.fillStyle = "#b8891e";
+  g.fillRect(x0, y0 + h - 2, w, 2);
+  // stitched inner lines
+  for (let x = x0 + 3; x < CX; x += 2) {
+    mx(g, x, y0 + 3, 1, 1, "#b8891e");
+    mx(g, x, y0 + h - 4, 1, 1, "#e0a92e");
+  }
+}
+
+/**
+ * Dark halo behind the frame: the frame's own outline (outer ring rect + every drawn pixel of the
+ * frame layer) grown by 2 grid px, so there is no pasted rectangle around the lock or ribbon.
+ */
+function backing(g: CanvasRenderingContext2D, fg: HTMLCanvasElement) {
+  const src = fg.getContext("2d")!.getImageData(0, 0, GW, GH).data;
+  const solid = new Uint8Array(GW * GH);
+  for (let i = 0; i < solid.length; i++) solid[i] = src[i * 4 + 3] > 0 ? 1 : 0;
+  for (let y = TY - OUT; y <= BY + OUT; y++) for (let x = LX - OUT; x <= 2 * CX - 1 - (LX - OUT); x++) solid[y * GW + x] = 1;
+  g.fillStyle = "#02040c";
+  g.globalAlpha = 0.82;
+  for (let y = 0; y < GH; y++)
+    for (let x = 0; x < GW; x++) {
+      let hit = false;
+      for (let dy = -2; dy <= 2 && !hit; dy++)
+        for (let dx = -2; dx <= 2 && !hit; dx++) {
+          if (dx * dx + dy * dy > 5) continue;
+          const xx = x + dx;
+          const yy = y + dy;
+          if (xx >= 0 && yy >= 0 && xx < GW && yy < GH && solid[yy * GW + xx]) hit = true;
+        }
+      if (hit) g.fillRect(x, y, 1, 1);
+    }
+  g.globalAlpha = 1;
 }
 
 // ------------------------------------------------------------------ text (real px)
 
-function fitFont(ctx: CanvasRenderingContext2D, text: string, weight: number, family: string, max: number, maxWidth: number, min = 18) {
+function fitFont(ctx: CanvasRenderingContext2D, text: string, weight: number, family: string, max: number, maxWidth: number, min = 18, step = 2) {
   let size = max;
-  for (; size > min; size -= 2) {
+  for (; size > min; size -= step) {
     ctx.font = `${weight} ${size}px ${family}`;
     if (ctx.measureText(text).width <= maxWidth) break;
   }
@@ -401,12 +609,54 @@ function fitFont(ctx: CanvasRenderingContext2D, text: string, weight: number, fa
   return size;
 }
 
-function shadowText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, fill: string, shadow: string, off: number) {
-  ctx.fillStyle = shadow;
-  ctx.fillText(text, x + off, y + off);
-  ctx.fillStyle = fill;
-  ctx.fillText(text, x, y);
+/** Width of tracked text (letter spacing drawn by hand; canvas letterSpacing is not everywhere yet). */
+function spacedWidth(ctx: CanvasRenderingContext2D, text: string, track: number) {
+  const chars = [...text];
+  return chars.reduce((s, c) => s + ctx.measureText(c).width, 0) + track * (chars.length - 1);
 }
+
+function spaced(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, track: number, align: "center" | "left" | "right" = "center") {
+  const chars = [...text];
+  const total = spacedWidth(ctx, text, track);
+  let cx = align === "center" ? x - total / 2 : align === "right" ? x - total : x;
+  const prev = ctx.textAlign;
+  ctx.textAlign = "left";
+  for (const c of chars) {
+    ctx.fillText(c, cx, y);
+    cx += ctx.measureText(c).width + track;
+  }
+  ctx.textAlign = prev;
+  return total;
+}
+
+/** Exact ink bounds of a glyph (font metrics are a few px off for pixel fonts), as TextMetrics fields. */
+function inkBox(font: string, ch: string) {
+  const S = 640;
+  const o = 160;
+  const c = document.createElement("canvas");
+  c.width = S;
+  c.height = S;
+  const x = c.getContext("2d", { willReadFrequently: true })!;
+  x.font = font;
+  x.textBaseline = "alphabetic";
+  x.fillStyle = "#000";
+  x.fillText(ch, o, S - o);
+  const d = x.getImageData(0, 0, S, S).data;
+  let x0 = S, x1 = -1, y0 = S, y1 = -1;
+  for (let y = 0; y < S; y++)
+    for (let i = 0; i < S; i++)
+      if (d[(y * S + i) * 4 + 3] > 127) {
+        if (i < x0) x0 = i;
+        if (i > x1) x1 = i;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+  return { actualBoundingBoxLeft: o - x0, actualBoundingBoxRight: x1 + 1 - o, actualBoundingBoxAscent: S - o - y0, actualBoundingBoxDescent: y1 + 1 - (S - o) };
+}
+
+const GOLD = "#ffd24a"; // the FREE MINT ribbon gold; FIRST uses the same hex in every colourway
+const r4 = (v: number) => Math.round(v / 4) * 4;
+const toGrid = (x0: number, y0: number, x1: number, y1: number, pad = 2): Rect => [Math.floor(x0 / U) - pad, Math.floor(y0 / U) - pad, Math.ceil(x1 / U) + pad, Math.ceil(y1 / U) + pad];
 
 // ------------------------------------------------------------------ public API
 
@@ -417,10 +667,78 @@ export interface WlCardInput {
 
 /** Draws the card for a wallet and X handle (handle without "@"). */
 export async function renderWlCard({ wallet, handle }: WlCardInput): Promise<HTMLCanvasElement> {
-  const [data, info, mark, qelvin] = await Promise.all([loadTraits(), wlCardInfo(wallet), loadImage("/qwaddle-mark.png"), loadImage("/ui/qelvin/wave.png"), loadFonts()]);
+  const [data, info] = await Promise.all([loadTraits(), wlCardInfo(wallet), loadFonts()]);
   const cw = info.colourway;
   const seedBytes = hexToBytes(info.hash);
   const rand = rng((seedBytes[28] << 24) | (seedBytes[29] << 16) | (seedBytes[30] << 8) | seedBytes[31]);
+
+  const out = document.createElement("canvas");
+  out.width = CARD_W;
+  out.height = CARD_H;
+  const ctx = out.getContext("2d")!;
+  ctx.imageSmoothingEnabled = false;
+  ctx.textBaseline = "alphabetic";
+  const C = CX * U; // 800
+
+  // ---- measure the type first: it defines the areas the snow and sparkles keep clear of
+  const keepClear: Rect[] = [];
+
+  // kicker
+  const KICK_Y = 64;
+  ctx.font = `400 28px ${SMALL}`;
+  const kw = spacedWidth(ctx, "QWADDLE GENESIS", 6);
+  keepClear.push(toGrid(C - kw / 2 - 96, KICK_Y - 28, C + kw / 2 + 96, KICK_Y + 6));
+
+  // hero W | frame | L: each glyph (with its outward extrusion) centred in its field, between the
+  // card's inner hairline and the frame's outer ring, and centred on the frame's centre line.
+  ctx.font = `700 320px ${PIXEL}`;
+  const SH = 12; // extrusion depth (two steps of 6)
+  const mW = inkBox(ctx.font, "W");
+  const mL = inkBox(ctx.font, "L");
+  const asc = Math.max(mW.actualBoundingBoxAscent, mL.actualBoundingBoxAscent);
+  const desc = Math.max(mW.actualBoundingBoxDescent, mL.actualBoundingBoxDescent);
+  const heroY = Math.round(PCY * U + (asc - desc) / 2);
+  const fieldL = 7 * U; // inner edge of the card hairline (grid 6)
+  const fieldR = (LX - OUT) * U; // outer ring of the frame
+  const fieldC = (fieldL + fieldR) / 2;
+  const wx = Math.round(fieldC - (mW.actualBoundingBoxRight - mW.actualBoundingBoxLeft - SH) / 2);
+  const lx = Math.round(CARD_W - fieldC - (mL.actualBoundingBoxRight - mL.actualBoundingBoxLeft + SH) / 2);
+  const wBox = [wx - mW.actualBoundingBoxLeft - SH, heroY - asc, wx + mW.actualBoundingBoxRight, heroY + desc + SH];
+  const lBox = [lx - mL.actualBoundingBoxLeft, heroY - asc, lx + mL.actualBoundingBoxRight + SH, heroY + desc + SH];
+  keepClear.push(toGrid(wBox[0], wBox[1], wBox[2], wBox[3]), toGrid(lBox[0], lBox[1], lBox[2], lBox[3]));
+  const heroFields: Rect[] = [
+    [8, 30, LX - OUT - 8, 140],
+    [2 * CX - (LX - OUT) + 8, 30, GW - 8, 140],
+  ];
+
+  // the frame block: outer ring, lock, orbit and ribbon tails
+  keepClear.push([LX - OUT - 6, TY - 18, 2 * CX - 1 - (LX - OUT) + 6, BY + 14]);
+
+  // @handle: as large as the cap allows, shrunk to fit between the inner edges of W and L
+  const HANDLE_Y = 712; // on the 8 px grid
+  const h = noLig(`@${handle}`);
+  const handleMax = lBox[0] - wBox[2] - 64;
+  const handleSize = fitFont(ctx, h, 700, PIXEL, 72, Math.min(handleMax, 720), 28, 4);
+  const mH = ctx.measureText(h);
+  const hx0 = C - mH.width / 2;
+  keepClear.push(toGrid(hx0 - mH.actualBoundingBoxLeft, HANDLE_Y - mH.actualBoundingBoxAscent, hx0 + mH.actualBoundingBoxRight + 4, HANDLE_Y + mH.actualBoundingBoxDescent + 4));
+
+  // the FIRST seal line
+  const LEAD = "FIRST";
+  const REST = "PQ NFT MARKETPLACE · ROBINHOOD CHAIN";
+  const FIRST_Y = 768;
+  const MARK_GAP = 24; // text to first mark
+  const MARK = 12; // square size
+  const MARK_STEP = 24;
+  const markSpan = MARK_GAP + MARK + 2 * MARK_STEP; // 84
+  const firstSize = fitFont(ctx, `${LEAD} ${REST}`, 400, SMALL, 32, CARD_W - 2 * (MARGIN * U + 32) - 2 * markSpan, 20, 4);
+  const wLead = ctx.measureText(`${LEAD} `).width;
+  const wAll = ctx.measureText(`${LEAD} ${REST}`).width;
+  const capF = ctx.measureText("F").actualBoundingBoxAscent;
+  const fx = r4(C - wAll / 2);
+  keepClear.push(toGrid(fx - markSpan - 8, FIRST_Y - capF - 8, fx + wAll + markSpan + 8, FIRST_Y + 8));
+
+  const clear = (x: number, y: number) => !keepClear.some(([a, b, c, d]) => x >= a && x <= c && y >= b && y <= d);
 
   // ---- grid layer (400x225)
   const low = document.createElement("canvas");
@@ -428,31 +746,19 @@ export async function renderWlCard({ wallet, handle }: WlCardInput): Promise<HTM
   low.height = GH;
   const g = low.getContext("2d")!;
   g.imageSmoothingEnabled = false;
-  drawScene(g, cw, rand);
+  drawScene(g, cw, rand, clear, heroFields);
+  focalHalo(g, cw);
 
-  // outer card frame
-  frame(g, 3, 3, GW - 6, GH - 6, INK, 2);
-  frame(g, 5, 5, GW - 10, GH - 10, cw.accent, 1);
-  // corner gems
-  for (const [cx, cy] of [
-    [7, 7],
-    [GW - 10, 7],
-    [7, GH - 10],
-    [GW - 10, GH - 10],
-  ]) {
-    g.fillStyle = cw.title;
-    g.fillRect(cx + 1, cy, 1, 3);
-    g.fillRect(cx, cy + 1, 3, 1);
-  }
+  // outer frame: ink + accent hairline, 6 grid px in on every side
+  frame(g, 5, 5, GW - 10, GH - 10, INK, 1);
+  frame(g, 6, 6, GW - 12, GH - 12, cw.accent, 1);
 
-  // portrait: framed, penguin 128x128 grid px (x16 real)
-  const PX = 22;
-  const PY = 34;
-  const PS = 128;
-  panel(g, PX - 6, PY - 6, PS + 12, PS + 12, INK, cw.accent);
-  frame(g, PX - 3, PY - 3, PS + 6, PS + 6, cw.title);
-  g.fillStyle = INK;
-  g.fillRect(PX - 2, PY - 2, PS + 4, PS + 4);
+  // the vault window, drawn on its own layer so its dark halo can follow its outline
+  const fg = document.createElement("canvas");
+  fg.width = GW;
+  fg.height = GH;
+  const f = fg.getContext("2d")!;
+  merkleFrame(f, cw);
   const sel = Object.fromEntries(info.traits.map((t) => [t.category, t.trait]));
   const pal = data.palette;
   const comp = new Uint8Array(ART * ART);
@@ -461,141 +767,105 @@ export async function renderWlCard({ wallet, handle }: WlCardInput): Promise<HTM
     const layer = decodeRle(tr.rle);
     for (let i = 0; i < layer.length; i++) if (layer[i]) comp[i] = layer[i];
   }
-  const k = PS / ART;
   for (let i = 0; i < comp.length; i++) {
     const v = comp[i];
     if (!v) continue;
-    g.fillStyle = pal[v - 1] ?? "#000";
-    g.fillRect(PX + (i % ART) * k, PY + Math.floor(i / ART) * k, k, k);
+    f.fillStyle = pal[v - 1] ?? "#000";
+    f.fillRect(PX0 + (i % ART) * ART_K, PY0 + Math.floor(i / ART) * ART_K, ART_K, ART_K);
   }
-  // nameplate under the portrait
-  panel(g, PX - 6, PY + PS + 10, PS + 12, 18, INK, cw.accentLo);
-
-  // right column panels
-  const RX = 176;
-  // trait chips (2x2)
-  const feats = featuredTraits(info);
-  const chipW = 100;
-  const chipH = 22;
-  const chipY = 118;
-  feats.forEach((_, i) => {
-    const x = RX + (i % 2) * (chipW + 6);
-    const y = chipY + Math.floor(i / 2) * (chipH + 5);
-    panel(g, x, y, chipW, chipH, INK, cw.accentLo, 0.82);
-  });
-  // gold ribbon with pointed pixel ends
-  const RBY = 176;
-  const RBW = 164;
-  const RBH = 20;
-  const ribbonRow = (y: number, inset: number, c: string, dx = 0, dy = 0) => {
-    g.fillStyle = c;
-    g.fillRect(RX + inset + dx, y + dy, RBW - 2 * inset, 1);
-  };
-  for (let r = 0; r < RBH; r++) {
-    const inset = Math.floor(Math.abs(r - (RBH - 1) / 2) / 2);
-    ribbonRow(RBY + r, inset, "#02040c", 1, 2);
-  }
-  for (let r = 0; r < RBH; r++) {
-    const inset = Math.floor(Math.abs(r - (RBH - 1) / 2) / 2);
-    ribbonRow(RBY + r, inset, r < 2 ? "#ffe596" : r >= RBH - 2 ? "#b8891e" : "#ffd24a");
-  }
-
-  // Qelvin cameo, waving from the snow (sprite frame 40x40, x1 grid = x4 real)
-  if (qelvin) g.drawImage(qelvin, 0, 0, 40, 40, RX + RBW + 8, GH - 54, 40, 40);
+  const RIB_Y = PY0 + PS + RING; // 146: the ribbon sits on the bottom leaf line
+  const RIB_W = 96;
+  const RIB_H = 16;
+  ribbon(f, RIB_Y, RIB_W, RIB_H);
+  quantumLock(f, cw, CX, TY);
+  backing(g, fg);
+  g.drawImage(fg, 0, 0);
+  qubitOrbit(g, cw, CX, TY);
 
   // ---- scale up
-  const out = document.createElement("canvas");
-  out.width = CARD_W;
-  out.height = CARD_H;
-  const ctx = out.getContext("2d")!;
-  ctx.imageSmoothingEnabled = false;
   ctx.drawImage(low, 0, 0, CARD_W, CARD_H);
-  ctx.textBaseline = "alphabetic";
-
-  const R = RX * U; // 704
-  const RW = (RBW + 6) * U; // right column width
-  // header: mark + QWADDLE GENESIS, code at right
-  if (mark) ctx.drawImage(mark, PX * U - 20, 50, 64, 64);
-  ctx.font = `400 36px ${SMALL}`;
-  shadowText(ctx, "QWADDLE GENESIS", PX * U + 58, 98, cw.accent, INK, 4);
-  ctx.textAlign = "right";
-  ctx.font = `400 26px ${SMALL}`;
-  const codeW = ctx.measureText(info.code).width;
-  ctx.fillStyle = "rgba(2,4,12,0.72)";
-  ctx.fillRect(CARD_W - 64 - codeW - 24, 62, codeW + 24, 44);
-  ctx.fillStyle = cw.accent;
-  ctx.fillRect(CARD_W - 64 - codeW - 24, 102, codeW + 24, 4);
-  ctx.fillStyle = "#f5fbff";
-  ctx.fillText(info.code, CARD_W - 76, 94);
-  ctx.textAlign = "left";
-
-  // WL CARD
-  ctx.font = `700 168px ${PIXEL}`;
-  ctx.fillStyle = INK;
-  ctx.fillText("WL CARD", R + 10, 286 + 10);
-  ctx.fillStyle = cw.accentLo;
-  ctx.fillText("WL CARD", R + 5, 286 + 5);
-  ctx.fillStyle = cw.title;
-  ctx.fillText("WL CARD", R, 286);
-
-  // @handle
-  const h = noLig(`@${handle}`);
-  fitFont(ctx, h, 700, PIXEL, 84, RW - 10, 36);
-  shadowText(ctx, h, R, 378, "#f5fbff", INK, 5);
-  // wallet
-  ctx.font = `500 32px ${MONO}`;
-  shadowText(ctx, shortWallet(wallet), R + 2, 432, "#cfe9fb", INK, 3);
-  const ww = ctx.measureText(shortWallet(wallet)).width;
-  ctx.font = `400 20px ${SMALL}`;
-  ctx.fillStyle = cw.accent;
-  ctx.fillText(cw.name.toUpperCase() + " EDITION", R + ww + 26, 430);
-
-  // traits
-  feats.forEach((f, i) => {
-    const x = (RX + (i % 2) * (chipW + 6)) * U + 22;
-    const y = (chipY + Math.floor(i / 2) * (chipH + 5)) * U;
-    ctx.font = `400 18px ${SMALL}`;
-    ctx.fillStyle = cw.accent;
-    ctx.fillText(f.category.toUpperCase(), x, y + 34);
-    const t = noLig(f.trait);
-    fitFont(ctx, t, 600, PIXEL, 34, chipW * U - 44, 20);
-    ctx.fillStyle = "#f5fbff";
-    ctx.fillText(t, x, y + 72);
-  });
-
-  // ribbon text
-  const rib = "WL HOLDERS FREE MINT GENESIS";
-  fitFont(ctx, rib, 700, PIXEL, 42, RBW * U - 72, 24);
   ctx.textAlign = "center";
+
+  // 1 · kicker: QWADDLE GENESIS, tracked, with mirrored rules
+  ctx.font = `400 28px ${SMALL}`;
+  ctx.fillStyle = cw.accent;
+  spaced(ctx, "QWADDLE GENESIS", C, KICK_Y, 6);
+  for (const s of [-1, 1]) ctx.fillRect(s < 0 ? C - kw / 2 - 24 - 64 : C + kw / 2 + 24, KICK_Y - 12, 64, 4);
+
+  // 2 · hero W and L, extruded outward (away from the frame) so the pair mirrors exactly
+  ctx.font = `700 320px ${PIXEL}`;
+  ctx.textAlign = "left";
+  for (const [ch, x, s] of [
+    ["W", wx, -1],
+    ["L", lx, 1],
+  ] as const) {
+    ctx.fillStyle = INK;
+    ctx.fillText(ch, x + s * SH, heroY + SH);
+    ctx.fillStyle = cw.accentLo;
+    ctx.fillText(ch, x + (s * SH) / 2, heroY + SH / 2);
+    ctx.fillStyle = cw.title;
+    ctx.fillText(ch, x, heroY);
+  }
+  ctx.textAlign = "center";
+
+  // 3 · FREE MINT on the ribbon
+  ctx.font = `700 44px ${PIXEL}`;
   ctx.fillStyle = "#b8891e";
-  ctx.fillText(rib, (RX + RBW / 2) * U + 2, RBY * U + 58 + 3);
+  spaced(ctx, "FREE MINT", C, RIB_Y * U + 16 + 4, 4);
   ctx.fillStyle = INK;
-  ctx.fillText(rib, (RX + RBW / 2) * U, RBY * U + 58);
-  ctx.textAlign = "left";
+  spaced(ctx, "FREE MINT", C, RIB_Y * U + 16, 4);
 
-  // under the portrait: nameplate tag
-  const tag = "POST-QUANTUM VAULT · LMS + ECDSA";
+  // 4 · @handle
+  ctx.font = `700 ${handleSize}px ${PIXEL}`;
+  ctx.fillStyle = INK;
+  ctx.fillText(h, C + 4, HANDLE_Y + 4);
+  ctx.fillStyle = "#f5fbff";
+  ctx.fillText(h, C, HANDLE_Y);
+
+  // 5 · the FIRST seal: gold FIRST, pale rest, between mirrored hash-chain end marks
+  ctx.font = `400 ${firstSize}px ${SMALL}`;
+  ctx.textAlign = "left";
+  const markY = r4(FIRST_Y - capF / 2 - MARK / 2);
+  for (const s of [-1, 1]) {
+    const inner = s < 0 ? fx - MARK_GAP - MARK : fx + wAll + MARK_GAP;
+    const far = inner + s * 2 * MARK_STEP;
+    ctx.fillStyle = INK;
+    ctx.fillRect(Math.min(inner, far) - 4, markY - 4, 2 * MARK_STEP + MARK + 8, MARK + 8);
+    ctx.fillStyle = cw.accentLo;
+    ctx.fillRect(Math.min(inner, far) + MARK, markY + 4, 2 * MARK_STEP - MARK, 4);
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = i === 0 ? GOLD : cw.accent;
+      ctx.fillRect(inner + s * i * MARK_STEP, markY, MARK, MARK);
+    }
+  }
+  ctx.fillStyle = INK;
+  for (const [dx, dy] of [
+    [-4, 0],
+    [4, 0],
+    [0, -4],
+    [0, 4],
+    [4, 4],
+    [-4, 4],
+  ])
+    ctx.fillText(`${LEAD} ${REST}`, fx + dx, FIRST_Y + dy);
+  ctx.fillStyle = GOLD;
+  ctx.fillText(LEAD, fx, FIRST_Y);
+  ctx.fillStyle = cw.snow[0];
+  ctx.fillText(REST, fx + wLead, FIRST_Y);
+
+  // 6 · footer on the snow, mirrored: date left, site right, card code on the axis, one baseline
+  const FOOT_Y = 856;
+  ctx.font = `700 32px ${PIXEL}`;
+  ctx.fillStyle = INK;
+  ctx.textAlign = "left";
+  ctx.fillText(noLig("Fri Dec 18"), MARGIN * U, FOOT_Y);
+  ctx.textAlign = "right";
+  ctx.fillText("qwaddle.app", CARD_W - MARGIN * U, FOOT_Y);
   ctx.textAlign = "center";
-  fitFont(ctx, tag, 400, SMALL, 22, (PS + 4) * U, 12);
-  ctx.fillStyle = "#cfe9fb";
-  ctx.fillText(tag, (PX + PS / 2) * U, (PY + PS + 10) * U + 46);
+  ctx.font = `400 16px ${SMALL}`;
+  ctx.fillStyle = cw.accentLo;
+  spaced(ctx, info.code, C, FOOT_Y, 4);
   ctx.textAlign = "left";
-
-  // footer chips on the snow
-  const chip = (text: string, x: number, align: "left" | "right", fill: string, color: string) => {
-    ctx.font = `700 32px ${PIXEL}`;
-    const w = ctx.measureText(text).width + 36;
-    const x0 = align === "left" ? x : x - w;
-    ctx.fillStyle = "#02040c";
-    ctx.fillRect(x0 + 4, 818 + 6, w, 52);
-    ctx.fillStyle = fill;
-    ctx.fillRect(x0, 818, w, 52);
-    ctx.fillStyle = color;
-    ctx.textAlign = "left";
-    ctx.fillText(text, x0 + 18, 856);
-  };
-  chip("Mainnet · Fri Dec 18", PX * U - 24, "left", INK, "#f5fbff");
-  chip("qwaddle.app", (RX + RBW) * U, "right", INK, cw.title);
   return out;
 }
 
