@@ -473,10 +473,10 @@ A signature therefore cannot be replayed on another chain, another vault deploym
 
 | Network | Chain ID | Vault | Factory | Deploy block |
 |---|---|---|---|---|
-| Robinhood Chain | 4663 | `0xf663a71fc2a8d7a3a5dab78c982a96edcef4fb3f` | `0xc3e8bb6a3f6617750a483edc44faec8aa4c8874f` | 134849618 |
+| Robinhood Chain | 4663 | `0x78dfa651a703a29fc0411f0a07d5d8a015a317b9` | `0x13d60c8af71818a9e819cea1f28a467c224f718e` | 137885867 |
 | Robinhood Chain testnet | 46630 | `0xe5b97f1965675396013f85b3981834671ea613e0` | `0xa8355ccd4bef22884b4dd6d81d09ac2a173fa612` | 162695430 |
 
-Mainnet Genesis: `0x99FD6E50C10464Ea22D24977939eB9E0f79a669A`. Testnet Genesis: `0x2A72481Eb6ede67186C68eceeB96685352bF30AC`.
+Mainnet Genesis: `0xA889977804b36F5A5953F35baD9c351aeC3B737f`. Testnet Genesis: `0x2A72481Eb6ede67186C68eceeB96685352bF30AC`.
 
 The app reads these from `app/public/deployments/<chainId>.json`; the in-app version of this page shows the addresses it uses in [Verify the contracts yourself](#verify-the-contracts-yourself). The testnet deployment above runs the previous contract version (Genesis in a single public phase, its 333 reserve already minted). The mainnet Genesis for the launch on Fri Dec 18 runs the version described in this document (a 111 team reserve, the paid 13:30–14:30 UTC GTD window, 2 per wallet across both phases and the automatic release of the unminted team reserve to the public mint). Earlier mainnet test deployments are closed: their Genesis mints revert.
 
