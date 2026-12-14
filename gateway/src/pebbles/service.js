@@ -384,10 +384,12 @@ export function createPebbles({ cfg, store, fetchImpl = fetch, log = (l) => cons
       for (const l of v) if (!known.includes(l)) throw bad(`unknown list ${l.slice(0, 64)}`);
       return [...new Set(v)];
     };
-    // labels: event lists ADDED to the claim list. Default: none. The mainnet Genesis plan is
-    // top 111 by testnet Pebbles claiming with claimReserve; event winners are minted by the team
-    // (reserveMint) and are not in the claim list. excludeLabels: lists whose wallets are skipped
-    // when taking the top N.
+    // labels: lists ADDED to the claim list (taken first). Default: none. The mainnet Genesis
+    // plan is the GTD list = labels ["wl"] (every approved Genesis WL wallet) + the top 111 by
+    // testnet Pebbles not already on it; each listed wallet may mint up to 2, paid (the mint
+    // price), with claimMint in the GTD window. The team's 111 reserve is minted with
+    // reserveMint and is not in the list. excludeLabels: lists whose wallets are skipped when
+    // taking the top N.
     const excludeLabels = labelList(body.excludeLabels, "excludeLabels");
     const labels = body.labels === undefined ? [] : labelList(body.labels, "labels");
     const both = labels.filter((l) => excludeLabels.includes(l));

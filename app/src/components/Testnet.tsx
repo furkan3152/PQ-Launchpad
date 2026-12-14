@@ -159,8 +159,8 @@ function TestEthModal({ open, onClose }: { open: boolean; onClose: () => void })
 // ------------------------------------------------------------------ ribbon
 
 const RIBBON_TEXT: Record<LaunchPhase, string> = {
-  season: "test ETH only · Genesis on mainnet Fri Dec 18: free mint for testnet winners 13:30 UTC, public 14:30 UTC",
-  closed: "Season 1 closed · Genesis on mainnet Fri Dec 18: free mint for testnet winners 13:30 UTC, public 14:30 UTC",
+  season: "test ETH only · Genesis on mainnet Fri Dec 18: guaranteed mint of 2 for testnet winners & WL 13:30 UTC, public 14:30 UTC",
+  closed: "Season 1 closed · Genesis on mainnet Fri Dec 18: guaranteed mint of 2 for testnet winners & WL 13:30 UTC, public 14:30 UTC",
   live: "Genesis is live on mainnet → qwaddle.app",
 };
 

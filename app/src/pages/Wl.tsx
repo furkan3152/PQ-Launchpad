@@ -2,14 +2,15 @@
  * #/wl: Genesis WL campaign. Five steps: connect the wallet, follow @QwaddlePad, like and reply to
  * the Genesis WL post (like, reply), make the personal WL card (lib/wlcard.ts) and quote the post with it, then send the two post
  * links signed by the wallet (lib/wl.ts). The team reviews every application by hand; approved
- * wallets free mint Genesis on mainnet in the free-mint window with the same wallet.
+ * wallets get a guaranteed (GTD) mint of 2 Genesis on mainnet in the GTD window with the same wallet.
  *
  * The X steps cannot be checked from here: clicking them only marks them "opened" (saved per
  * wallet in this browser), and the copy says the team checks every application.
  * Drafts (handle, links) are kept in localStorage so a reload or an API outage loses nothing.
  *
- * Copy rules: say "WL"; never say how many spots there are; "WL holders free mint Genesis";
- * no price, value or security superlatives.
+ * Copy rules: say "WL"; never say how many spots there are; "WL holders get a guaranteed mint
+ * of 2 Genesis"; the only price said is the platform fee ("free mint, 0.00048 ETH platform fee
+ * per NFT"); no value or security superlatives.
  */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useApp } from "../state";
@@ -244,11 +245,11 @@ export function Wl() {
         <Step n={1} title="Connect your wallet" done={steps.wallet} doneLabel="Connected">
           {wallet ? (
             <p className="wl-p">
-              Connected as <span className="mono wl-addr">{short(wallet)}</span>. This is the wallet that free mints, so apply with the one you will use on mainnet.
+              Connected as <span className="mono wl-addr">{short(wallet)}</span>. This is the wallet that mints, so apply with the one you will use on mainnet.
             </p>
           ) : (
             <>
-              <p className="wl-p">Use the wallet you will free mint with on mainnet. Applying only asks for a signature: no transaction, no gas.</p>
+              <p className="wl-p">Use the wallet you will mint with on mainnet. Applying only asks for a signature: no transaction, no gas.</p>
               <div className="wl-actions">
                 <Button variant="primary" icon="wallet" loading={busy === "Connect wallet"} disabled={!!busy} onClick={() => void connectWallet()}>
                   Connect wallet
@@ -309,9 +310,9 @@ export function Wl() {
               <h3 id="wl-next-h">What happens next</h3>
               <ol>
                 <li>The team checks your follow, like, reply and card quote.</li>
-                <li>Approved wallets go on the Genesis free-mint list. Check back here with the same wallet to see your status.</li>
+                <li>Approved wallets go on the Genesis guaranteed (GTD) mint list. Check back here with the same wallet to see your status.</li>
                 <li>
-                  WL holders free mint Genesis on mainnet: <b>Fri Dec 18, 13:30–14:30 UTC</b>, with the same wallet.
+                  WL holders get a guaranteed mint of 2 Genesis on mainnet: <b>Fri Dec 18, 13:30–14:30 UTC</b>, with the same wallet. Free mint, with a small platform fee of 0.00048 ETH per NFT.
                 </li>
               </ol>
             </aside>
@@ -361,7 +362,7 @@ function Hero({ closesAt, closed, notYet, opensAt }: { closesAt: number; closed:
         <h1 className="wl-title">
           Genesis <span className="wl-title-wl">WL</span>
         </h1>
-        <p className="wl-lede">WL holders free mint Genesis on mainnet, Fri Dec 18, 13:30–14:30 UTC.</p>
+        <p className="wl-lede">WL holders get a guaranteed mint of 2 Genesis on mainnet, Fri Dec 18, 13:30–14:30 UTC.</p>
         <div className="wl-hero-meta">
           {closed ? (
             <Badge tone="neutral" icon="clock">
@@ -614,7 +615,7 @@ function SubmitStep({
   const [okMsg, setOkMsg] = useState<string | null>(null);
 
   if (app && !canEdit) {
-    return <p className="wl-p">{app.status === "approved" ? "Your application was approved. See the free-mint steps above." : app.status === "rejected" ? "Your application was reviewed. See the result above." : "Applications are closed. Your application is with the team."}</p>;
+    return <p className="wl-p">{app.status === "approved" ? "Your application was approved. See the mint steps above." : app.status === "rejected" ? "Your application was reviewed. See the result above." : "Applications are closed. Your application is with the team."}</p>;
   }
   if (!app && closed) return <p className="wl-p">Applications are closed.</p>;
 
@@ -749,7 +750,7 @@ function StatusPanel({ app, wallet, closed }: { app: WlApplication; wallet: stri
           <h2 id="wl-st-h" className="t-brand-lg">
             You're on the Genesis WL
           </h2>
-          <p className="muted">WL holders free mint Genesis. Here is how, for @{app.xHandle}:</p>
+          <p className="muted">WL holders get a guaranteed mint of 2 Genesis. Here is how, for @{app.xHandle}:</p>
           <ol className="wl-howto">
             <li>
               Use this same wallet: <span className="mono">{short(wallet)}</span>.
@@ -762,7 +763,7 @@ function StatusPanel({ app, wallet, closed }: { app: WlApplication; wallet: stri
               .
             </li>
             <li>
-              Free mint: <b>Fri Dec 18, 13:30–14:30 UTC</b>, in the Genesis mint box on qwaddle.app.
+              Guaranteed mint of 2: <b>Fri Dec 18, 13:30–14:30 UTC</b>, in the Genesis mint box on qwaddle.app. Free mint, with a small platform fee of 0.00048 ETH per NFT (plus network fees).
             </li>
           </ol>
         </div>

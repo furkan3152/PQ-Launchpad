@@ -1,18 +1,20 @@
 /**
- * Genesis mint stages (OpenSea-style schedule): a Team stage, where the team mints its share
- * of the reserve into the house account, a Free mint stage for the testnet winners (when the
- * collection has a free-mint window on chain: claimStart / claimEnd), then the Public stage.
+ * Genesis mint stages (OpenSea-style schedule): a Team stage, where the team mints its reserve
+ * free into the house account, a guaranteed (GTD) stage for the testnet winners and WL (when
+ * the collection has a GTD window on chain: claimStart / claimEnd), then the Public stage.
  *
  * - The Team stage time is a published schedule from the deployment file
  *   (deployments/<chainId>.json: "genesisStages": { "teamAt": <unix seconds> }). It is not
  *   enforced on chain: reserveMint has no time gate.
+ * - The GTD stage is paid at the normal mint price (on Genesis a small platform fee), comes
+ *   from the public supply (not the reserve) and shares the per-wallet limit with the public.
  * - The Public stage always starts at the collection's on-chain startTime (immutable), never
  *   at a configured time, so the countdown and the mint button follow what the contract allows.
  *
  * All times are unix seconds. Text is shown in UTC so it reads the same for every visitor.
  */
 import type { Collection } from "./market";
-import { hasWindow, mintState, publicMinted, publicSupply, released } from "./market";
+import { hasWindow, mintState, publicLeft, publicMinted, publicSupply, released } from "./market";
 import type { GenesisStages } from "./chain";
 
 export type { GenesisStages };
@@ -84,7 +86,7 @@ export type StageStatus = "upcoming" | "live" | "ended" | "soldout";
 export interface Stage {
   key: StageKey;
   name: string;
-  /** "222 · 111 team · 111 event budget", "0.0014 ETH · max 3 per wallet" (the price text comes from the caller). */
+  /** "111 · minted to the treasury", "2 per wallet · 0.0014 ETH" (the price text comes from the caller). */
   sub: string;
   status: StageStatus;
   startsAt: number;
@@ -98,13 +100,9 @@ export interface Stage {
   active: boolean;
 }
 
-/**
- * Free-mint list facts for the stage view: `list` = wallets on the claims file (null until it
- * is published), `minted` = how many of them minted (claimed on chain; null when unknown).
- */
+/** GTD list facts for the stage view: `list` = wallets on the claims file (null until it is published). */
 export interface FreeMintInfo {
   list: number | null;
-  minted: number | null;
 }
 
 const fmt = (n: bigint | number) => Number(n).toLocaleString("en-US");
@@ -117,22 +115,23 @@ export function teamStageAt(col: Collection, stages: GenesisStages | undefined):
   return stages.teamAt;
 }
 
-/** The free-mint window [start, end) of a collection, or null when it has none (older contracts). */
+/** The GTD window [start, end) of a collection, or null when it has none (older contracts). */
 export function claimWindow(col: Collection): { start: number; end: number } | null {
   if (!hasWindow(col) || col.claimStart === null || col.claimEnd === null) return null;
   return { start: Number(col.claimStart), end: Number(col.claimEnd) };
 }
 
-/** Size of the free-mint list: the claims file when published, else the published plan (deployment file). */
+/** Size of the GTD list: the claims file when published, else the published plan (deployment file). */
 function listSize(info: FreeMintInfo | undefined, stages: GenesisStages | undefined): number | null {
   if (info?.list != null) return info.list;
   return stages?.freeMint ?? null;
 }
 
 /**
- * The stage rows at time `now`. `priceText` formats the mint price ("0.01 ETH" or "Free").
- * Collections with a free-mint window on chain get the three-phase view (Team, Free mint ·
- * Testnet winners, Public); older ones keep the earlier view (Team, Winners, Public).
+ * The stage rows at time `now`. `priceText` formats the mint price ("0.01 ETH", "Free", or
+ * "Free mint + 0.00048 ETH platform fee" on Genesis). Collections with a GTD window on chain
+ * get the three-phase view (Team, GTD · Testnet winners & WL, Public); older ones keep the
+ * earlier view (Team, Winners, Public).
  */
 export function mintStages(col: Collection, stages: GenesisStages | undefined, now: number, priceText: string, info?: FreeMintInfo): Stage[] {
   const win = claimWindow(col);
@@ -149,7 +148,7 @@ function publicStage(col: Collection, now: number, priceText: string, sub: strin
   return {
     key: "public",
     name: "Public",
-    sub: `${sub}${sub ? " · " : ""}${priceText} · max ${fmt(col.maxPerWallet)} per wallet`,
+    sub: `${sub}${sub ? " · " : ""}${perWallet(col)} · ${priceText}`,
     status,
     startsAt: start,
     endsAt: col.endTime !== 0n ? Number(col.endTime) : null,
@@ -159,11 +158,13 @@ function publicStage(col: Collection, now: number, priceText: string, sub: strin
   };
 }
 
+const perWallet = (col: Collection) => (col.maxPerWallet === 0n ? "no wallet limit" : `${fmt(col.maxPerWallet)} per wallet`);
+
 /**
  * Three phases, all read from chain except the team time (deployment file):
- *  1. Team: the team mints its share of the reserve (reserve minus the free-mint list) into
- *     the house account with reserveMint.
- *  2. Free mint · Testnet winners: wallets on the list mint one each, inside [claimStart, claimEnd).
+ *  1. Team: the team mints the whole reserve free into the house account with reserveMint.
+ *  2. GTD · Testnet winners & WL: wallets on the list mint up to maxPerWallet each, at the
+ *     mint price, inside [claimStart, claimEnd), from the public supply.
  *  3. Public: from startTime. Until claimEnd its supply is maxSupply - reserve plus whatever of
  *     the reserve is still unminted then; from claimEnd on the exact number is on chain.
  */
@@ -172,58 +173,42 @@ function windowStages(col: Collection, stages: GenesisStages | undefined, now: n
   const list = listSize(info, stages);
   const isReleased = released(col, now);
   const noList = /^0x0*$/.test(col.claimRoot ?? "0x0");
-  // Free mints cannot happen before the window or without a list on chain, so then every
-  // reserve mint is the team's.
-  const freeMinted = now < win.start || noList ? 0 : info?.minted ?? null;
-  const teamMinted = freeMinted === null ? null : col.reserveMinted > BigInt(freeMinted) ? col.reserveMinted - BigInt(freeMinted) : 0n;
   const teamAt = teamStageAt(col, stages);
   if (teamAt !== null) {
-    const share = list !== null && BigInt(list) < col.reserve ? col.reserve - BigInt(list) : null;
-    const event = share !== null && stages?.eventBudget && BigInt(stages.eventBudget) < share ? BigInt(stages.eventBudget) : null;
-    const done = share !== null && teamMinted !== null && teamMinted >= share;
+    const done = col.reserveMinted >= col.reserve;
     const status: StageStatus = now < teamAt ? "upcoming" : done || isReleased ? "ended" : "live";
     out.push({
       key: "team",
       name: "Team",
-      sub:
-        share === null
-          ? "Team share of the reserve · minted to the treasury"
-          : event !== null
-            ? `${fmt(share)} · ${fmt(share - event)} team · ${fmt(event)} event budget · minted to the treasury`
-            : `${fmt(share)} · minted to the treasury`,
+      sub: `${fmt(col.reserve)} · minted to the treasury`,
       status,
       startsAt: teamAt,
       endsAt: null,
-      detail: status === "upcoming" ? null : teamMinted !== null ? `${fmt(teamMinted)}${share !== null ? ` / ${fmt(share)}` : ""} minted` : `${fmt(col.reserveMinted)} / ${fmt(col.reserve)} reserve minted`,
+      detail: status === "upcoming" ? null : `${fmt(col.reserveMinted)} / ${fmt(col.reserve)} minted`,
       when: fmtUtc(teamAt),
       active: false,
     });
   }
-  const allIn = list !== null && freeMinted !== null && list > 0 && freeMinted >= list;
-  const wStatus: StageStatus = now < win.start ? "upcoming" : now >= win.end || allIn ? "ended" : "live";
+  const wStatus: StageStatus = now < win.start ? "upcoming" : now >= win.end ? "ended" : publicLeft(col, now) === 0n ? "soldout" : "live";
+  // Nobody but the list can mint from the public supply before the public start, so while the
+  // window runs (and the public start is not earlier) the public-supply count is the GTD count.
+  const gtdOnly = Number(col.startTime) >= win.end;
   out.push({
     key: "winners",
-    name: "Free mint · Testnet winners & WL",
-    sub: `${list !== null ? `${fmt(list)} · ` : ""}free · 1 per wallet`,
+    name: "GTD · Testnet winners & WL",
+    sub: `${list !== null ? `${fmt(list)} wallet${list === 1 ? "" : "s"} on the list · ` : ""}${perWallet(col)} · ${priceText}`,
     status: wStatus,
     startsAt: win.start,
     endsAt: win.end,
-    detail:
-      wStatus === "upcoming"
-        ? null
-        : noList
-          ? "No list on chain"
-          : freeMinted !== null
-            ? `${fmt(freeMinted)}${list !== null ? ` / ${fmt(list)}` : ""} minted`
-            : null,
+    detail: wStatus === "upcoming" ? null : noList ? "No list on chain" : wStatus === "live" && gtdOnly ? `${fmt(publicMinted(col))} minted` : null,
     when: fmtUtcRange(win.start, win.end),
     active: false,
   });
-  // Public supply: "3,000 + unminted free-mint spots" until the window ends, then exact.
+  // Public supply: "3,222 + unminted team reserve" until the window ends, then exact.
   const base = col.maxSupply > col.reserve ? col.maxSupply - col.reserve : 0n;
   const supply = publicSupply(col, now);
   out.push(
-    publicStage(col, now, priceText, isReleased ? fmt(supply) : `${fmt(base)} + unminted free-mint spots`, `${fmt(publicMinted(col))} / ${fmt(isReleased ? supply : base)} minted`),
+    publicStage(col, now, priceText, isReleased ? fmt(supply) : `${fmt(base)} + unminted team reserve`, `${fmt(publicMinted(col))} / ${fmt(isReleased ? supply : base)} minted`),
   );
   return out;
 }
@@ -271,7 +256,7 @@ function legacyStages(col: Collection, stages: GenesisStages | undefined, now: n
   return out;
 }
 
-/** The next stage start after `now` (team, free mint, public), for the big countdown; null once public is open. */
+/** The next stage start after `now` (team, GTD, public), for the big countdown; null once public is open. */
 export function nextStart(col: Collection, stages: GenesisStages | undefined, now: number): { key: StageKey; at: number } | null {
   const teamAt = teamStageAt(col, stages);
   if (teamAt !== null && now < teamAt) return { key: "team", at: teamAt };
@@ -297,14 +282,14 @@ function teamShare(col: Collection, info?: FreeMintInfo): bigint {
   return col.reserve > n ? col.reserve - n : col.reserve;
 }
 
-/** The collection has a free-claim list on chain (claimRoot != 0). */
+/** The collection has a GTD (claim) list on chain (claimRoot != 0). */
 export function hasClaims(col: Pick<Collection, "claimRoot" | "reserve">): boolean {
   return col.reserve > 0n && !!col.claimRoot && !/^0x0*$/.test(col.claimRoot);
 }
 
 /**
- * Whether a wallet on the claim list can mint its free token at `now`: inside the free-mint
- * window on collections that have one, else inside the public sale window (older contracts).
+ * Whether a wallet on the GTD list can mint at `now`: inside the GTD window on collections
+ * that have one, else inside the public sale window (older contracts).
  */
 export function freeMintOpen(col: Collection, now: number): boolean {
   if (!col.sealed) return false;

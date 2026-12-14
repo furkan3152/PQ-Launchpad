@@ -4,7 +4,7 @@
  * (from GET /pebbles/config) and a fair-play note. Every block loads on
  * its own and shows a skeleton / retry when the Pebbles API cannot be reached.
  *
- * Wording: on the testnet the top 111 at the cutoff get a free Genesis mint on mainnet. On
+ * Wording: on the testnet the top 111 at the cutoff get a guaranteed (GTD) mint of 2 Genesis on mainnet. On
  * mainnet Pebbles are only shown, with no promise of any kind.
  *
  * The copy follows the launch phase (lib/launch): season 1 running, closed (cutoff until the
@@ -91,7 +91,7 @@ export function Pebbles() {
       <div className="pb-fair">
         <Callout tone="feet" icon="shield">
           <b>Fair play.</b> Wash trading and sybil farms are excluded and can be banned.
-          {IS_TESTNET ? " The team reviews the final list before any free mint is given." : ""} Trades with yourself or between your own wallets earn nothing.
+          {IS_TESTNET ? " The team reviews the final list before any guaranteed mint is given." : ""} Trades with yourself or between your own wallets earn nothing.
         </Callout>
       </div>
     </div>
@@ -110,9 +110,9 @@ function SeasonBanner({ endTs, phase }: { endTs: number; phase: LaunchPhase }) {
           <h2 className="t-brand-md">Your Pebbles on mainnet</h2>
           <p className="muted small">Every vault, mint, listing, trade and launch on Qwaddle earns Pebbles. Your total and rank are below.</p>
           {IS_MAINNET && phase === "season" && (
-            <p className="small pb-season-note">Testnet season 1 ends Thu Dec 17, 20:00 UTC; the top {CLAIM_TOP} get a free Genesis mint here on Fri 13:30–14:30 UTC (public mint from 14:30 UTC).</p>
+            <p className="small pb-season-note">Testnet season 1 ends Thu Dec 17, 20:00 UTC; the top {CLAIM_TOP} get a guaranteed mint of 2 Genesis here on Fri 13:30–14:30 UTC (public mint from 14:30 UTC).</p>
           )}
-          {IS_MAINNET && phase === "closed" && <p className="small pb-season-note">Testnet winners: your free mint appears in the Genesis mint box Fri 13:30–14:30 UTC. Public mint from 14:30 UTC.</p>}
+          {IS_MAINNET && phase === "closed" && <p className="small pb-season-note">Testnet winners: your guaranteed mint (2 per wallet) appears in the Genesis mint box Fri 13:30–14:30 UTC. Public mint from 14:30 UTC.</p>}
           {IS_MAINNET && (
             <a className="small pb-season-link" href={TESTNET_URL} target="_blank" rel="noreferrer noopener">
               Practice on the testnet <Icon name="ext" size="sm" />
@@ -133,16 +133,16 @@ function SeasonBanner({ endTs, phase }: { endTs: number; phase: LaunchPhase }) {
           <Badge tone={over ? "neutral" : "live"}>{over ? "Season ended" : "Season live"}</Badge>
           <Badge tone="gold">Testnet season 1</Badge>
         </div>
-        <h2 className="t-brand-md">{!over ? `Top ${CLAIM_TOP} at the cutoff get a free Genesis mint on mainnet` : phase === "live" ? "Season 1 is over" : "Season 1 is closed"}</h2>
+        <h2 className="t-brand-md">{!over ? `Top ${CLAIM_TOP} at the cutoff get a guaranteed Genesis mint on mainnet` : phase === "live" ? "Season 1 is over" : "Season 1 is closed"}</h2>
         <p className="muted small">
           {!over ? (
             <>
-              Cutoff {fmtUtc(endTs)}. Rank in the top {CLAIM_TOP} by then to mint one free Genesis on mainnet in the free mint, Fri Dec 18, 13:30–14:30 UTC.
+              Cutoff {fmtUtc(endTs)}. Rank in the top {CLAIM_TOP} by then for a guaranteed mint of 2 Genesis on mainnet, Fri Dec 18, 13:30–14:30 UTC (free mint, 0.00048 ETH platform fee per NFT).
               Testnet ETH is free: <button type="button" className="link-btn" onClick={openTestEth}>get test ETH</button>.
             </>
           ) : phase === "live" ? (
             <>
-              Season 1 is over; testnet Pebbles still count all-time, no new season announced. Winners mint their free Genesis in the Genesis mint box on{" "}
+              Season 1 is over; testnet Pebbles still count all-time, no new season announced. Winners mint their 2 guaranteed Genesis in the Genesis mint box on{" "}
               <a href={MAINNET_URL} target="_blank" rel="noreferrer noopener">
                 qwaddle.app
               </a>
@@ -150,7 +150,7 @@ function SeasonBanner({ endTs, phase }: { endTs: number; phase: LaunchPhase }) {
             </>
           ) : (
             <>
-              The leaderboard below shows the final standings. The team reviews the final list; wallets on it can mint one free Genesis on{" "}
+              The leaderboard below shows the final standings. The team reviews the final list; wallets on it get a guaranteed mint of 2 Genesis on{" "}
               <a href={MAINNET_URL} target="_blank" rel="noreferrer noopener">
                 qwaddle.app
               </a>{" "}
@@ -243,16 +243,16 @@ function MyPebbles({ rules, phase, season }: { rules: PebblesRules; phase: Launc
         </div>
         {inZone && (
           <div className="pb-zone">
-            <Badge tone="gold">Free mint</Badge>
+            <Badge tone="gold">GTD mint</Badge>
             <span className="small">
               {phase === "season"
                 ? `You are in the top ${CLAIM_TOP}. Hold your spot until the cutoff.`
-                : `You finished in the top ${CLAIM_TOP}. After the team's review, your free mint shows in the Genesis mint box on qwaddle.app, Fri 13:30–14:30 UTC.`}
+                : `You finished in the top ${CLAIM_TOP}. After the team's review, your guaranteed mint of 2 shows in the Genesis mint box on qwaddle.app, Fri 13:30–14:30 UTC.`}
             </span>
           </div>
         )}
         {seasonView && phase === "season" && !inZone && data.rank !== null && !data.banned && (
-          <p className="small faint">Rank {CLAIM_TOP} or better at the cutoff to get a free Genesis mint on mainnet.</p>
+          <p className="small faint">Rank {CLAIM_TOP} or better at the cutoff to get a guaranteed Genesis mint on mainnet.</p>
         )}
         {kinds.length === 0 ? (
           <p className="small muted">
@@ -571,10 +571,10 @@ function Leaderboard({ phase, view, setView, season }: { phase: LaunchPhase; vie
       </div>
       {seasonView && (
         <p className="small muted pb-board-note">
-          <Badge tone="gold">Free mint</Badge>{" "}
+          <Badge tone="gold">GTD mint</Badge>{" "}
           {phase === "season"
-            ? `Top ${CLAIM_TOP} at the cutoff get a free Genesis mint on mainnet (Fri Dec 18, 13:30–14:30 UTC).`
-            : `Final standings at the cutoff. The top ${CLAIM_TOP}, after the team's review, get a free Genesis mint on mainnet (Fri Dec 18, 13:30–14:30 UTC).`}
+            ? `Top ${CLAIM_TOP} at the cutoff get a guaranteed mint of 2 Genesis on mainnet (Fri Dec 18, 13:30–14:30 UTC).`
+            : `Final standings at the cutoff. The top ${CLAIM_TOP}, after the team's review, get a guaranteed mint of 2 Genesis on mainnet (Fri Dec 18, 13:30–14:30 UTC).`}
         </p>
       )}
       {IS_TESTNET && !seasonView && <p className="small muted pb-board-note">All-time testnet Pebbles, including activity after the season 1 cutoff. No new season has been announced.</p>}
@@ -628,11 +628,11 @@ function Leaderboard({ phase, view, setView, season }: { phase: LaunchPhase; vie
                             {isMe && <Badge tone="ice">You</Badge>}
                             {zone && (
                               <span className="hide-m">
-                                <Badge tone="gold">Free mint</Badge>
+                                <Badge tone="gold">GTD mint</Badge>
                               </span>
                             )}
                             {zone && (
-                              <span className="show-m pb-zone-dot" title="Free mint" aria-label="Free mint">
+                              <span className="show-m pb-zone-dot" title="GTD mint" aria-label="GTD mint">
                                 ★
                               </span>
                             )}
@@ -646,10 +646,10 @@ function Leaderboard({ phase, view, setView, season }: { phase: LaunchPhase; vie
                         </Td>
                       </tr>
                       {cutAfter && (
-                        <tr className="pb-cutline" aria-label={`Top ${CLAIM_TOP} line: ranks 1 to ${CLAIM_TOP} get the free mint`}>
+                        <tr className="pb-cutline" aria-label={`Top ${CLAIM_TOP} line: ranks 1 to ${CLAIM_TOP} get the guaranteed mint`}>
                           <td colSpan={3}>
                             <span className="pb-cutline-l">
-                              <span className="pb-cutline-t">Top {CLAIM_TOP} · free mint</span>
+                              <span className="pb-cutline-t">Top {CLAIM_TOP} · GTD mint</span>
                             </span>
                           </td>
                         </tr>

@@ -1,5 +1,7 @@
 # X Article companion texts
 
+> **Superseded (Dec 14 2026).** Written for the earlier Dec 11 plan; see the note at the top of x-article.md and qwaddle-docs.md for the current Dec 18 plan.
+
 ## Quote-post (attach the cover image; no links in this post)
 
 The NSA just told US national security systems to move to post-quantum crypto now. Every EVM wallet still signs with ECDSA.

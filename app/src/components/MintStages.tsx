@@ -1,16 +1,16 @@
 /**
  * OpenSea-style mint schedule for a collection: a big framed DD:HH:MM:SS countdown to the
- * next stage start and a list of stage rows (Team, Free mint · Testnet winners, Public) with
+ * next stage start and a list of stage rows (Team, GTD · Testnet winners & WL, Public) with
  * status chips, counts and the exact UTC time of each.
- * Times come from lib/stages.ts: the team time from the deployment file, the free-mint window
+ * Times come from lib/stages.ts: the team time from the deployment file, the GTD window
  * (claimStart / claimEnd) and the public time (startTime) from the collection on chain.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useApp } from "../state";
-import type { Collection } from "../lib/market";
+import { hasWindow, type Collection } from "../lib/market";
 import type { GenesisStages } from "../lib/chain";
 import { fmtCountdown, fmtUtc, hasClaims, mintStages, msUntil, nextBoundary, nextStart, nowSec, onClockChange, parts, spokenCountdown, type FreeMintInfo, type Stage } from "../lib/stages";
-import { claimProgress } from "../lib/claims";
+import { claimCount } from "../lib/claims";
 import { Badge, type BadgeTone } from "./Badge";
 import { ethExact } from "./core";
 
@@ -81,9 +81,26 @@ export function useStageNow(col: Collection | undefined, stages: GenesisStages |
   return now;
 }
 
-const priceText = (wei: bigint) => (wei === 0n ? "Free" : `${ethExact(wei)} ETH`);
+/**
+ * Genesis is a "free mint" with a small platform fee: on chain that fee is the mint price,
+ * paid like any mint price. Shown that way only for the official collection with a GTD window
+ * and a nonzero price; every other collection keeps the plain price.
+ */
+export const isFeeMint = (col: Pick<Collection, "official" | "price" | "claimEnd" | "reserve">) => col.official && col.price > 0n && hasWindow(col);
 
-const STAGE_TITLE = { team: "Team stage", winners: "Free mint", public: "Public mint" } as const;
+/** Short price text: "Free mint + 0.00048 ETH platform fee" (Genesis), "0.01 ETH", or "Free". */
+export function mintPriceText(col: Pick<Collection, "official" | "price" | "claimEnd" | "reserve">): string {
+  if (col.price === 0n) return "Free";
+  return isFeeMint(col) ? `Free mint + ${ethExact(col.price)} ETH platform fee` : `${ethExact(col.price)} ETH`;
+}
+
+/** Per-NFT price line: "Free mint · 0.00048 ETH platform fee per NFT" (Genesis), "0.01 ETH per NFT", or "Free". */
+export function mintPriceLine(col: Pick<Collection, "official" | "price" | "claimEnd" | "reserve">): string {
+  if (col.price === 0n) return "Free";
+  return isFeeMint(col) ? `Free mint · ${ethExact(col.price)} ETH platform fee per NFT` : `${ethExact(col.price)} ETH per NFT`;
+}
+
+const STAGE_TITLE = { team: "Team stage", winners: "GTD mint", public: "Public mint" } as const;
 
 const CHIP: Record<Stage["status"], [BadgeTone, string]> = {
   upcoming: ["soon", "Upcoming"],
@@ -92,25 +109,22 @@ const CHIP: Record<Stage["status"], [BadgeTone, string]> = {
   soldout: ["ice", "Sold out"],
 };
 
-/**
- * The free-mint list size (claims file) and how many of its wallets minted (claimed on chain),
- * when the collection has a list on chain. Re-read whenever the reserve count moves.
- */
+/** The GTD list size (claims file), when the collection has a list on chain. */
 export function useFreeMintInfo(col: Collection): FreeMintInfo | undefined {
   const { reader } = useApp();
-  const [info, setInfo] = useState<FreeMintInfo>({ list: null, minted: null });
+  const [info, setInfo] = useState<FreeMintInfo>({ list: null });
   const on = hasClaims(col);
   useEffect(() => {
     if (!on || !reader) return;
     let live = true;
-    claimProgress(reader, col.address, col.claimRoot).then(
-      (p) => live && setInfo(p ? { list: p.list, minted: p.minted } : { list: null, minted: null }),
+    claimCount(reader.chainId, col.address, col.claimRoot).then(
+      (n) => live && setInfo({ list: n }),
       () => undefined,
     );
     return () => {
       live = false;
     };
-  }, [on, reader, col.address, col.claimRoot, col.reserveMinted]);
+  }, [on, reader, col.address, col.claimRoot]);
   return on ? info : undefined;
 }
 
@@ -199,7 +213,7 @@ function StageRow({ s, now }: { s: Stage; now: number }) {
 export function MintStages({ col, stages, big = true }: { col: Collection; stages: GenesisStages | undefined; big?: boolean }) {
   const now = useTick();
   const info = useFreeMintInfo(col);
-  const list = mintStages(col, stages, now, priceText(col.price), info);
+  const list = mintStages(col, stages, now, mintPriceText(col), info);
   const next = nextStart(col, stages, now);
   const current = list.find((s) => s.status === "live");
   const announce = current ? `${STAGE_TITLE[current.key]} is live.` : next ? `Next: ${STAGE_TITLE[next.key]} at ${fmtUtc(next.at)}.` : "";
@@ -242,7 +256,7 @@ export function NextStageCompact({ col, stages }: { col: Collection; stages: Gen
   const left = next.at - now;
   return (
     <span className="ms-compact" role="timer" aria-live="off" aria-label={`${STAGE_TITLE[next.key]} starts in ${spokenCountdown(left)}, ${fmtUtc(next.at)}`}>
-      <span aria-hidden>{next.key === "team" ? "Team stage in" : next.key === "winners" ? "Free mint in" : "Public mint in"}</span>{" "}
+      <span aria-hidden>{next.key === "team" ? "Team stage in" : next.key === "winners" ? "GTD mint in" : "Public mint in"}</span>{" "}
       <b className="num" aria-hidden>
         {fmtCountdown(left)}
       </b>

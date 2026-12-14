@@ -63,19 +63,22 @@ import {QwaddleRenderer} from "./QwaddleRenderer.sol";
  * it burns it for a launch credit (QwaddleVault OP_BURN_NFT). maxSupply counts every id ever
  * minted, so a burned id is never minted again.
  *
- * Reserve claims and the claim window: the creator account's cosigner may publish, with
- * setClaims(root, claimStart, claimEnd), a Merkle root of wallets that may each mint ONE token
- * of the unminted reserve free, themselves, with claimReserve, only inside
- * [claimStart, claimEnd). The public startTime does not apply to claims. setClaims can be
- * repeated (to fix the list or the times, or with all zeros to cancel) only until claimStart;
- * from then on the window is final. Claims share the reserve counter with reserveMint, so
- * team mints plus claims never exceed `reserve`.
+ * Guaranteed (GTD) phase and the claim window: the creator account's cosigner may publish,
+ * with setClaims(root, claimStart, claimEnd), a Merkle root of wallets that may mint early,
+ * themselves, with claimMint, only inside [claimStart, claimEnd). A GTD mint is a normal paid
+ * mint: same price (msg.value == price * quantity, paid out by the vault exactly like mint()),
+ * same maxPerWallet counted in the same mintedBy (so GTD plus public never exceed
+ * maxPerWallet per wallet), from the public supply (publicCap), never from the team reserve.
+ * The public startTime does not apply to it; set startTime = claimEnd so nobody else can mint
+ * during the window, which is what makes the list guaranteed while it is smaller than the
+ * supply. setClaims can be repeated (to fix the list or the times, or with all zeros to
+ * cancel) only until claimStart; from then on the window is final.
  *
- * Phases (all automatic, no extra transaction): before claimEnd the public mint always leaves
- * room for the unminted reserve (cap maxSupply - (reserve - reserveMinted)). From claimEnd on,
- * reserveMint and claims stop for good and the unminted reserve is released to the public
- * mint (cap maxSupply), see publicCap(). Without a window (claimEnd == 0) the reserve stays
- * held for reserveMint, as before. Leaves follow the OpenZeppelin merkle-tree package's
+ * Phases (all automatic, no extra transaction): before claimEnd the public and GTD mints
+ * always leave room for the unminted team reserve (cap maxSupply - (reserve - reserveMinted)).
+ * From claimEnd on, reserveMint and GTD mints stop for good and the unminted reserve is
+ * released to the public mint (cap maxSupply), see publicCap(). Without a window
+ * (claimEnd == 0) the reserve stays held for reserveMint, as before. Leaves follow the OpenZeppelin merkle-tree package's
  * StandardMerkleTree for ["address"]: keccak256(bytes.concat(keccak256(abi.encode(wallet)))).
  *
  * Tokens enter the vault only by minting or through QwaddleVault.depositNFT; a plain
@@ -164,14 +167,12 @@ contract QwaddleCollection is ERC721 {
     /// unminted part.
     uint256 public reserve;
     uint256 public reserveMinted;
-    /// Merkle root of the wallets that may each claim one reserve token (0 = no claims).
+    /// Merkle root of the wallets that may mint in the GTD window (0 = no GTD phase).
     bytes32 public claimRoot;
-    /// Claim window [claimStart, claimEnd), unix seconds (both 0 = no window). From claimEnd
+    /// GTD window [claimStart, claimEnd), unix seconds (both 0 = no window). From claimEnd
     /// on, the unminted reserve belongs to the public mint.
     uint64 public claimStart;
     uint64 public claimEnd;
-    /// Wallets that have claimed their reserve token. A root change never resets this.
-    mapping(address => bool) public claimed;
     Commit[] private _commits;
     mapping(uint256 => bytes32) private _batchSeed;
     /// Commits [0, revealedBatches) are settled: seed stored, or window missed (seed 0).
@@ -184,7 +185,8 @@ contract QwaddleCollection is ERC721 {
     event ReserveSet(uint256 reserve);
     event ReserveMinted(uint256 firstId, uint256 quantity);
     event ClaimsSet(bytes32 root, uint64 start, uint64 end);
-    event ReserveClaimed(address indexed wallet, uint256 indexed tokenId, uint256 accountId);
+    /// A paid GTD mint (claimMint) of `quantity` ids from `firstId` into `accountId`.
+    event ClaimMinted(address indexed wallet, uint256 indexed firstId, uint256 quantity, uint256 accountId);
     /// sourceBlock is the L2 block whose hash fixed the seed (the batch's target block), or
     /// 0 when the batch missed its window and uses the fallback traits.
     event Revealed(uint256 indexed batch, uint256 firstId, uint256 sourceBlock);
@@ -203,7 +205,6 @@ contract QwaddleCollection is ERC721 {
     error NoDirectDeposit();
     error NotVault();
     error ClaimClosed();
-    error AlreadyClaimed();
     error BadProof();
     error BadWindow();
     error ReserveReleased();
@@ -336,11 +337,18 @@ contract QwaddleCollection is ERC721 {
     function mint(uint256 quantity, uint256 toAccountId) external payable {
         if (!sealed_) revert NotSealed();
         if (block.timestamp < startTime || (endTime != 0 && block.timestamp > endTime)) revert MintClosed();
+        _paidMint(quantity, toAccountId);
+    }
+
+    /// Shared by mint and claimMint: public supply, per-wallet limit, exact payment.
+    /// Returns the first minted id.
+    function _paidMint(uint256 quantity, uint256 toAccountId) private returns (uint256 first) {
         if (quantity == 0 || quantity > MAX_BATCH) revert BadQuantity();
         if (totalMinted + quantity > publicCap()) revert SoldOut();
         if (mintedBy[msg.sender] + quantity > maxPerWallet) revert WalletLimit();
         if (msg.value != price * quantity) revert WrongPayment();
         mintedBy[msg.sender] += quantity;
+        first = totalMinted + 1;
         _mintBatch(quantity, toAccountId);
     }
 
@@ -350,10 +358,8 @@ contract QwaddleCollection is ERC721 {
     ///         vault transfer from PQ #1. Tokens join the same commit-reveal batches as
     ///         public mints, so their traits are drawn the same way and cannot be chosen.
     ///         Refused from claimEnd on: the unminted reserve then belongs to the public.
-    ///         Note: the unminted reserve is NOT protected by the LMS key. The same cosigner
-    ///         (a classical key) can publish any claim list before the window starts
-    ///         (setClaims), and every wallet on it can claim one unminted reserve token into
-    ///         any account.
+    ///         Mint the team share early (before claimEnd): what is still unminted at
+    ///         claimEnd is released to the public.
     function reserveMint(uint256 quantity) external {
         uint256 house = _onlyCosigner();
         if (!sealed_) revert NotSealed();
@@ -362,16 +368,17 @@ contract QwaddleCollection is ERC721 {
         emit ReserveMinted(_mintReserve(quantity, house), quantity);
     }
 
-    /// @notice Sets the claim list and its window [start, end) (unix seconds). Only the
+    /// @notice Sets the GTD list and its window [start, end) (unix seconds). Only the
     ///         creator account's current cosigner, only on a collection with a reserve, and
     ///         only before the current window starts: it may be called again to fix the
-    ///         values, or with (0, 0, 0) to cancel claims (the reserve is then held for
+    ///         values, or with (0, 0, 0) to cancel the GTD phase (the reserve is then held for
     ///         reserveMint with no release time). Otherwise needs now < start < end. Once
-    ///         claimStart is reached nothing can change: claims run until claimEnd and the
-    ///         unminted reserve is then released to the public mint. A wallet that already
-    ///         claimed stays claimed. Trust: this is a classical-key (ECDSA) right over the
-    ///         whole unminted reserve, so keep the cosigner key cold and mint the team share
-    ///         with reserveMint early; tokens already minted into PQ #1 are out of its reach.
+    ///         claimStart is reached nothing can change: GTD mints run until claimEnd and the
+    ///         unminted reserve is then released to the public mint. mintedBy is never reset.
+    ///         Trust: this is a classical-key (ECDSA) right: until claimStart the cosigner key
+    ///         decides who may mint (paid, within maxPerWallet) before the public startTime,
+    ///         and when the unminted reserve is released. Keep the cosigner key cold and
+    ///         mint the team share with reserveMint early.
     function setClaims(bytes32 root, uint64 start, uint64 end) external {
         _onlyCosigner();
         if (reserve == 0) revert SoldOut();
@@ -386,17 +393,17 @@ contract QwaddleCollection is ERC721 {
         emit ClaimsSet(root, start, end);
     }
 
-    /// @notice Mints one reserve token, free, into `toAccountId` for a wallet on the claim
-    ///         list (once per wallet), only inside [claimStart, claimEnd); the public
-    ///         startTime / endTime do not apply. Like mint(), anyone may mint into any
-    ///         existing vault account; the vault refuses an account that does not exist.
-    ///         Not counted in mintedBy. Not payable: any value is refused.
-    function claimReserve(bytes32[] calldata proof, uint256 toAccountId) external {
+    /// @notice GTD mint: a wallet on the list mints `quantity` tokens into `toAccountId`,
+    ///         only inside [claimStart, claimEnd); the public startTime / endTime do not
+    ///         apply. Otherwise exactly like mint(): same price (msg.value == price *
+    ///         quantity, paid out by the vault like any mint), from the public supply
+    ///         (publicCap, never the team reserve), counted in mintedBy against maxPerWallet
+    ///         together with public mints. Anyone may mint into any existing vault account.
+    function claimMint(bytes32[] calldata proof, uint256 quantity, uint256 toAccountId) external payable {
         if (!sealed_) revert NotSealed();
         bytes32 root = claimRoot;
         // root != 0 implies 0 < claimStart < claimEnd (setClaims).
         if (root == 0 || block.timestamp < claimStart || block.timestamp >= claimEnd) revert ClaimClosed();
-        if (claimed[msg.sender]) revert AlreadyClaimed();
         // leaf = keccak256(bytes.concat(keccak256(abi.encode(msg.sender)))), hashed in scratch
         // space (bytes 0..31) instead of allocating memory, to keep the bytecode small.
         bytes32 leaf;
@@ -406,12 +413,11 @@ contract QwaddleCollection is ERC721 {
             leaf := keccak256(0, 32)
         }
         if (!MerkleProof.verifyCalldata(proof, root, leaf)) revert BadProof();
-        claimed[msg.sender] = true;
-        emit ReserveClaimed(msg.sender, _mintReserve(1, toAccountId), toAccountId);
+        emit ClaimMinted(msg.sender, _paidMint(quantity, toAccountId), quantity, toAccountId);
     }
 
-    /// Shared by reserveMint and claimReserve: one reserve counter, so team mints plus
-    /// claims never exceed `reserve`. Returns the first minted id.
+    /// Team reserve mints (reserveMint): one reserve counter, never above `reserve`.
+    /// Returns the first minted id.
     function _mintReserve(uint256 quantity, uint256 toAccountId) private returns (uint256 first) {
         if (reserveMinted + quantity > reserve || totalMinted + quantity > maxSupply) revert SoldOut();
         reserveMinted += quantity;

@@ -13,7 +13,8 @@
  * 4x4 block; the penguin is drawn at 3 grid px per art pixel (x12 = 384 px). Text is drawn at full
  * resolution in the app's pixel fonts (Pixelify Sans, Silkscreen) after document.fonts.load.
  *
- * Copy rule: no counts, no scarcity, no price or value. "WL holders free mint Genesis".
+ * Copy rule: no counts, no scarcity, no price or value. The ribbon says "FREE MINT" (the mint is
+ * free apart from a small platform fee, which the WL page states).
  */
 import { hexToBytes, keccak256, toBytes } from "viem";
 

@@ -1,8 +1,9 @@
 /**
- * Genesis mint price: the ETH amount for a USD target (default 2 USD), from several
+ * Genesis mint price: the ETH amount for a USD target (default 0.70 USD, the Genesis
+ * "platform fee" that is its on-chain mint price; 0.00048 ETH for the Dec 18 plan), from several
  * independent ETH/USD sources. Read-only; sends nothing.
  *
- *   NODE_USE_ENV_PROXY=1 NODE_NO_WARNINGS=1 npx tsx scripts/genesis-price.ts [usd=2]
+ *   NODE_USE_ENV_PROXY=1 NODE_NO_WARNINGS=1 npx tsx scripts/genesis-price.ts [usd=0.70]
  *
  * Sources: Coinbase spot, Kraken last trade, and the Alchemy Prices API when
  * ALCHEMY_PRICES_URL is set (its base URL without a key, e.g. the Robinhood Chain mainnet
@@ -17,7 +18,7 @@
  */
 import { formatEther } from "viem";
 
-const usd = process.argv[2] ?? "2";
+const usd = process.argv[2] ?? "0.70";
 if (!/^\d+(\.\d{1,6})?$/.test(usd) || Number(usd) <= 0) throw new Error(`bad USD amount: ${usd}`);
 const maxSpread = Number(process.env.MAX_SPREAD || "0.02");
 // A non-number would make every spread pass (x > NaN is false).

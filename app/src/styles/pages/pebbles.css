@@ -526,6 +526,8 @@ body:has(.pb-ref) .tn-live { display: none; }
 .fc-row { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-14); color: var(--gold-hi); }
 .fc-row .i { color: var(--gold); }
 .fc .hint { margin: 0; }
+.fc-price { color: var(--gold-hi); }
+.fc-done .row { flex-wrap: wrap; gap: var(--s-2); }
 .fc-done { display: flex; gap: var(--s-3); align-items: flex-start; }
 .fc-art a { display: block; width: 56px; height: 56px; }
 .cp-left > .fc { margin-top: var(--s-4); max-width: 520px; }

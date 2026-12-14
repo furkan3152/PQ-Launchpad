@@ -55,13 +55,8 @@ export interface GenesisStages {
   /** Unix seconds when the team stage starts (published, not enforced on chain). */
   teamAt: number;
   /**
-   * Optional published split of the team's reserve share: how many of the tokens the team
-   * mints are an event budget (handed out later through community events). Text only.
-   */
-  eventBudget?: number;
-  /**
-   * Optional published size of the free-mint list (testnet winners), used only until the
-   * claims file is published; from then on the file's wallet count is shown.
+   * Optional published size of the guaranteed (GTD) mint list (testnet winners and WL), used
+   * only until the claims file is published; from then on the file's wallet count is shown.
    */
   freeMint?: number;
 }
@@ -73,11 +68,11 @@ export function parseGenesisStages(v: unknown): GenesisStages | undefined {
   // Unix seconds, after 2020 and before 2100: catches milliseconds and typos.
   if (typeof teamAt !== "number" || !Number.isFinite(teamAt) || !Number.isInteger(teamAt)) return undefined;
   if (teamAt < 1_577_836_800 || teamAt > 4_102_444_800) return undefined;
-  const count = (k: "eventBudget" | "freeMint") => {
+  const count = (k: "freeMint") => {
     const n = (v as Record<string, unknown>)[k];
     return typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 1_000_000 ? { [k]: n } : {};
   };
-  return { teamAt, ...count("eventBudget"), ...count("freeMint") };
+  return { teamAt, ...count("freeMint") };
 }
 
 /** Read-only view of a deployment; enough to browse without a wallet. */
@@ -451,9 +446,9 @@ const ERROR_TEXT: Record<string, string> = {
   NotLaunchPass: "Only the launch-pass collection (Genesis) can be burned for launch credits.",
   NotFactory: "Only the launchpad factory can spend launch credits.",
   NotVault: "Only the vault can burn an item.",
-  ClaimClosed: "The free mint is not open right now.",
+  ClaimClosed: "The guaranteed (GTD) mint is not open right now.",
   AlreadyClaimed: "This wallet already minted its free Genesis.",
-  BadProof: "This wallet is not on the free mint list (the proof was refused).",
-  ReserveReleased: "The free mint has ended: the remaining reserve went to the public mint.",
-  BadWindow: "The free-mint window must start in the future and end after it starts.",
+  BadProof: "This wallet is not on the guaranteed (GTD) mint list (the proof was refused).",
+  ReserveReleased: "The GTD window has ended: the unminted team reserve went to the public mint.",
+  BadWindow: "The GTD window must start in the future and end after it starts.",
 };

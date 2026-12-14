@@ -1,10 +1,14 @@
 /**
- * "Free mint · Testnet winners" section of the Genesis mint box: shown only to a connected
- * wallet that is on the collection's claim list (claimRoot on chain + /claims/<chain>-<collection>.json
- * with the same root). States: opens in (countdown to claimStart; startTime on older contracts
- * without a window), open (mint button), ended (after claimEnd: mint in the public phase), minted.
- * The claim goes through the same path as a mint: vault account, gas headroom, receipt,
- * then the trait reveal (lib/session.ts claimReserve + finishReveal).
+ * "Guaranteed · Testnet winners & WL" (GTD) section of the Genesis mint box: shown only to a
+ * connected wallet that is on the collection's GTD list (claimRoot on chain +
+ * /claims/<chain>-<collection>.json with the same root), on collections with a GTD window
+ * (claimStart / claimEnd). The wallet mints up to its remaining per-wallet allowance
+ * (maxPerWallet - mintedBy, 2 on Genesis, shared with the public phase), paying the normal
+ * mint price (on Genesis: free mint with a small platform fee), from the public supply.
+ * States: opens in (countdown to claimStart), open (quantity + mint button), ended (after
+ * claimEnd: mint in the public phase), all minted.
+ * The mint goes through the same path as a public mint: vault account, gas headroom, receipt,
+ * then the trait reveal (lib/session.ts claimMint + finishReveal).
  */
 import { useState, type ReactNode } from "react";
 import { BaseError, ContractFunctionRevertedError, parseEventLogs } from "viem";
@@ -12,52 +16,64 @@ import { collectionAbi } from "../abi.generated";
 import { useApp } from "../state";
 import { CLAIM_ERRORS, claimStateFor } from "../lib/claims";
 import { hasKeyFile } from "../lib/keystore";
-import type { Collection } from "../lib/market";
+import { publicLeft, type Collection } from "../lib/market";
 import { addPendingReveal, clearPendingReveal } from "../lib/pendingReveal";
-import { claimReserve, finishReveal } from "../lib/session";
+import { claimMint, finishReveal } from "../lib/session";
 import { claimWindow, fmtUtc, fmtUtcRange, freeMintOpen, hasClaims } from "../lib/stages";
 import { Badge } from "./Badge";
 import { Button, ButtonLink } from "./Button";
+import { Stepper } from "./Form";
 import { Icon } from "./Icon";
-import { Countdown, useTick } from "./MintStages";
-import { itemLink, Link, TokenImg, useLoad } from "./core";
+import { Countdown, mintPriceLine, useTick } from "./MintStages";
+import { ethExact, itemLink, Link, TokenImg, useLoad } from "./core";
 import { Celebrate } from "./Qelvin";
 
-/** Rethrows a claim revert with friendly text (ClaimClosed, AlreadyClaimed, BadProof, SoldOut, MintClosed, NotSealed). */
+/** Rethrows a GTD mint revert with friendly text (ClaimClosed, BadProof, WalletLimit, WrongPayment, SoldOut, NotSealed). */
 function claimError(e: unknown): never {
   if (e instanceof BaseError) {
     const revert = e.walk((x) => x instanceof ContractFunctionRevertedError);
     const name = revert instanceof ContractFunctionRevertedError ? revert.data?.errorName : undefined;
-    if (name && CLAIM_ERRORS[name]) throw Object.assign(new Error(CLAIM_ERRORS[name]), { noRetry: name === "AlreadyClaimed" || name === "BadProof" });
+    if (name && CLAIM_ERRORS[name]) throw Object.assign(new Error(CLAIM_ERRORS[name]), { noRetry: name === "WalletLimit" || name === "BadProof" });
   }
   throw e;
 }
 
+const priceEth = (wei: bigint) => (wei === 0n ? "Free" : `${ethExact(wei)} ETH`);
+
 export function FreeClaim({ col, wrap = (n) => n }: { col: Collection; wrap?: (node: ReactNode) => ReactNode }) {
   const { reader, chain, session, run, busy, version, connectWallet } = useApp();
-  const on = hasClaims(col);
-  const wallet = chain?.account ?? null;
-  const { data: st } = useLoad(() => (on && reader && wallet ? claimStateFor(reader, col.address, col.claimRoot, wallet) : null), [on, reader, wallet, col.address, col.claimRoot, version]);
-  const now = useTick(on && st?.kind === "eligible" && !st.claimed);
-  const [pending, setPending] = useState(false);
-  const [done, setDone] = useState<{ id: bigint | null; revealed: boolean } | null>(null);
-  if (!on || !st || st.kind !== "eligible") return null;
-
   const win = claimWindow(col);
-  const start = win ? win.start : Number(col.startTime);
-  const open = freeMintOpen(col, now);
-  const over = win ? now >= win.end : col.endTime !== 0n && now > Number(col.endTime);
-  const reserveLeft = col.reserve > col.reserveMinted;
+  // Only collections with a GTD window have claimMint; older ones (claimReserve) are not offered here.
+  const on = hasClaims(col) && win !== null;
+  const wallet = chain?.account ?? null;
+  const { data: st } = useLoad(
+    () => (on && reader && wallet ? claimStateFor(reader, col.address, col.claimRoot, col.maxPerWallet, wallet) : null),
+    [on, reader, wallet, col.address, col.claimRoot, col.maxPerWallet, version],
+  );
+  const now = useTick(on && st?.kind === "eligible" && st.remaining > 0n);
+  const [qty, setQty] = useState(2);
+  const [pending, setPending] = useState(false);
+  const [done, setDone] = useState<{ ids: bigint[]; revealed: boolean } | null>(null);
+  if (!on || !win || !st || st.kind !== "eligible") return null;
 
-  const claim = async () => {
+  const open = freeMintOpen(col, now);
+  const over = now >= win.end;
+  const left = publicLeft(col, now);
+  const cap = Number([st.remaining, left, 2n].reduce((m, v) => (v < m ? v : m)));
+  const q = Math.max(1, Math.min(qty, cap || 1));
+  const total = col.price * BigInt(q);
+  const perWallet = Number(col.maxPerWallet);
+
+  const mintNow = async () => {
     if (!chain || !session) return;
     setPending(true);
-    let id: bigint | null = null;
+    let ids: bigint[] = [];
     let revealed = false;
-    const ok = await run(`Free mint ${col.name}`, async (step) => {
-      step("Checking your free mint…");
-      const receipt = await claimReserve(chain, col.address, st.proof, session.accountId).catch(claimError);
-      id = parseEventLogs({ abi: collectionAbi, eventName: "ReserveClaimed", logs: receipt.logs })[0]?.args.tokenId ?? null;
+    const ok = await run(`Mint ${q} ${col.name} (GTD)`, async (step) => {
+      step("Checking your guaranteed mint…");
+      const receipt = await claimMint(chain, col.address, st.proof, BigInt(q), session.accountId, total).catch(claimError);
+      const ev = parseEventLogs({ abi: collectionAbi, eventName: "ClaimMinted", logs: receipt.logs })[0]?.args;
+      if (ev) ids = Array.from({ length: Number(ev.quantity) }, (_, i) => ev.firstId + BigInt(i));
       if (col.onchainTraits) {
         addPendingReveal({ chainId: chain.chainId, collection: col.address, name: col.name, block: receipt.blockNumber.toString() });
         try {
@@ -69,7 +85,10 @@ export function FreeClaim({ col, wrap = (n) => n }: { col: Collection; wrap?: (n
       }
     });
     setPending(false);
-    if (ok) setDone({ id, revealed });
+    if (ok) {
+      setDone({ ids, revealed });
+      setQty(2);
+    }
   };
 
   let body: ReactNode;
@@ -78,25 +97,31 @@ export function FreeClaim({ col, wrap = (n) => n }: { col: Collection; wrap?: (n
       <div className="fc-done" role="status">
         <Celebrate qelvin size={40} />
         <div className="stack tight grow">
-          <b>Your free {col.name} is in your vault</b>
+          <b>
+            {done.ids.length > 1 ? `Your ${done.ids.length} ${col.name} are` : `Your ${col.name} is`} in your vault
+          </b>
           <span className="small muted">
             {done.revealed || !col.onchainTraits ? "Traits are stored on chain." : "Traits are not stored yet: open the item and click Reveal now within about a minute."}
           </span>
-          {done.id !== null && (
-            <span className="fc-art">
-              <Link to={itemLink(col.address, done.id)} title={`${col.name} #${done.id}`}>
-                <TokenImg col={col} id={done.id} />
-              </Link>
+          {done.ids.length > 0 && (
+            <span className="row tight">
+              {done.ids.map((id) => (
+                <span className="fc-art" key={String(id)}>
+                  <Link to={itemLink(col.address, id)} title={`${col.name} #${id}`}>
+                    <TokenImg col={col} id={id} />
+                  </Link>
+                </span>
+              ))}
             </span>
           )}
         </div>
       </div>
     );
-  } else if (st.claimed) {
+  } else if (st.remaining <= 0n) {
     body = (
       <div className="fc-row">
         <Icon name="check" />
-        <span className="grow">This wallet already minted its free Genesis.</span>
+        <span className="grow">This wallet minted {perWallet} of {perWallet}, the limit per wallet.</span>
         <ButtonLink to="/me" size="sm" variant="ghost">
           Open vault
         </ButtonLink>
@@ -106,22 +131,22 @@ export function FreeClaim({ col, wrap = (n) => n }: { col: Collection; wrap?: (n
     body = (
       <div className="fc-row">
         <Icon name="clock" />
-        <span className="grow">Free mint ended — you can still mint in the public phase.</span>
+        <span className="grow">The GTD window has ended. You can still mint in the public phase (same price, {perWallet} per wallet in total).</span>
       </div>
     );
-  } else if (!reserveLeft) {
-    body = <p className="small muted">All free-mint spots are taken. You can still mint in the public phase.</p>;
+  } else if (left <= 0n) {
+    body = <p className="small muted">Sold out.</p>;
   } else if (!open) {
     body = (
       <div className="fc-row">
         <Icon name="clock" />
         <span className="grow">
-          {col.sealed && now < start ? (
+          {col.sealed && now < win.start ? (
             <>
-              Your free mint opens in <Countdown to={start} /> <span className="faint">({win ? fmtUtc(win.start) : fmtUtc(start)})</span>
+              Your guaranteed mint opens in <Countdown to={win.start} /> <span className="faint">({fmtUtc(win.start)})</span>
             </>
           ) : (
-            "Your free mint opens with the public mint."
+            "Your guaranteed mint has not opened yet."
           )}
         </span>
       </div>
@@ -129,35 +154,50 @@ export function FreeClaim({ col, wrap = (n) => n }: { col: Collection; wrap?: (n
   } else if (!chain) {
     body = (
       <Button variant="gold" size="lg" block onClick={() => void connectWallet()}>
-        Connect wallet to mint free
+        Connect wallet to mint
       </Button>
     );
   } else if (!session) {
     body = (
       <ButtonLink to="/me" variant="gold" size="lg" block icon="key">
-        {hasKeyFile(chain.chainId, chain.deployment.vault) ? "Unlock your vault to mint free" : "Create your vault to mint free"}
+        {hasKeyFile(chain.chainId, chain.deployment.vault) ? "Unlock your vault to mint" : "Create your vault to mint"}
       </ButtonLink>
     );
   } else {
     body = (
-      <Button variant="gold" size="lg" block loading={pending} disabled={!!busy && !pending} onClick={() => void claim()}>
-        Mint 1 free Genesis
-      </Button>
+      <div className="stack tight">
+        <div className="hm-mint-btns">
+          {cap > 1 && <Stepper value={q} onChange={setQty} max={cap} label="Quantity to mint" />}
+          <Button variant="gold" size="lg" className="grow" loading={pending} disabled={!!busy && !pending} onClick={() => void mintNow()}>
+            Mint {q} · {priceEth(total)}
+          </Button>
+        </div>
+        <span className="small muted">
+          Total {priceEth(total)} for {q} NFT{q === 1 ? "" : "s"}, plus network fees.
+        </span>
+      </div>
     );
   }
 
+  const minted = Number(st.minted);
   return wrap(
-    <div className="fc px-frame" aria-label="Free mint · Testnet winners & WL">
+    <div className="fc px-frame" aria-label="Guaranteed · Testnet winners & WL">
       <div className="fc-h">
         <Badge tone="gold" icon="star">
-          Free mint · Testnet winners & WL
+          Guaranteed · Testnet winners & WL
         </Badge>
         <span className="small muted">
-          You are on the free-mint list: 1 free {col.name}, no mint price{win ? `, ${fmtUtcRange(win.start, win.end)}` : ""}.
+          You are on the GTD list: up to {perWallet} {col.name} per wallet, {fmtUtcRange(win.start, win.end)}.
+          {minted > 0 && !done ? ` You minted ${minted} of ${perWallet}.` : ""}
         </span>
       </div>
+      <div className="fc-price small">
+        <b>{mintPriceLine(col)}</b>
+      </div>
       {body}
-      {!st.claimed && !done && !over && <p className="hint">Only network fees apply. It goes straight into your vault, like a mint.</p>}
+      {st.remaining > 0n && !done && !over && (
+        <p className="hint">Paid like any mint price, straight into your vault. The {perWallet} per wallet counts the GTD and public phases together.</p>
+      )}
     </div>,
   );
 }

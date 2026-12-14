@@ -1,10 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { parseAbi } from "viem";
 import { createIndexer } from "../src/pebbles/indexer.js";
 import { VAULT_ABI, FACTORY_ABI, COLLECTION_ABI } from "../src/pebbles/abi.js";
 import { STORES, CHAIN, VAULT, FACTORY, W, TX, pebblesCfg, encodeLog, fakeChain } from "./pebbles-helpers.js";
 
 const COL = W(0xc0);
+/** Paid GTD mint event (QwaddleCollection.claimMint); the indexer does not read it. */
+const GTD_ABI = parseAbi(["event ClaimMinted(address indexed wallet, uint256 indexed firstId, uint256 quantity, uint256 accountId)"]);
 const K16 = "0x" + "11".repeat(16);
 
 function chainLogs() {
@@ -58,6 +61,23 @@ for (const S of STORES) {
     chain.st.head = 10_020;
     await drain(ix);
     assert.equal(await pebblesOf(store, W(2)), 50 + 30);
+  });
+
+  test(`[${S.name}] indexer: a paid GTD mint (claimMint / ClaimMinted) earns mint Pebbles like a public mint`, async (t) => {
+    const store = await S.make();
+    t.after(() => store.close());
+    const cfg = pebblesCfg();
+    const logs = [
+      ...chainLogs(),
+      // NftMinted then ClaimMinted, same tx: not a reserve mint
+      encodeLog(VAULT_ABI, "NftMinted", { accountId: 2n, collection: COL, firstTokenId: 10n, quantity: 2n }, { address: VAULT, block: 2603, logIndex: 0, txHash: TX(9) }),
+      encodeLog(GTD_ABI, "ClaimMinted", { wallet: W(2), firstId: 10n, quantity: 2n, accountId: 2n }, { address: COL, block: 2603, logIndex: 1, txHash: TX(9) }),
+    ];
+    const chain = fakeChain({ head: 10_000, logs });
+    const ix = createIndexer({ store, chain: cfg.chains[0], cfg, fetchImpl: chain.fetchImpl });
+    await drain(ix);
+    assert.equal(await pebblesOf(store, W(2)), 50 + 20 + 20, "public 2 + paid GTD 2");
+    assert.equal(await pebblesOf(store, W(1)), 50 + 200 + 4 + 4, "the creator earns on the GTD mint too");
   });
 
   test(`[${S.name}] indexer: two instances on one range (deploy overlap) count once; restart resumes`, async (t) => {

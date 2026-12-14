@@ -10,6 +10,7 @@ import { factoryAbi, vaultAbi } from "../abi.generated";
 import { explorerAddress } from "../lib/chain";
 import { hasWindow, listCollections, publicSupply, released } from "../lib/market";
 import { fmtUtcRange } from "../lib/stages";
+import { isFeeMint } from "../components/MintStages";
 import { readLaunchPass } from "../lib/gate";
 import { useApp } from "../state";
 import { fmtDuration } from "../components/Security";
@@ -217,24 +218,24 @@ function LiveGenesis() {
   if (data === null) return <Callout icon="info">Genesis is not created on this network yet. The rules below are the deployment settings.</Callout>;
   return (
     <Live title="Genesis on this network">
-      <Row k="Price" v={data ? `${ethExact(data.price)} ETH` : undefined} />
+      <Row k="Price" v={data ? (isFeeMint(data) ? `Free mint · ${ethExact(data.price)} ETH platform fee per NFT (the on-chain mint price)` : `${ethExact(data.price)} ETH`) : undefined} />
       <Row k="Minted" v={data ? `${fmtInt(data.totalMinted)} / ${fmtInt(data.maxSupply)}` : undefined} />
       <Row
-        k={data && hasWindow(data) ? "Reserve (team + free mint)" : "Team reserve"}
+        k="Team reserve"
         v={
           data
             ? data.reserve === 0n
               ? "None"
               : hasWindow(data) && !released(data)
-                ? `${fmtInt(data.reserve)} (${fmtInt(data.reserveMinted)} minted) · public supply ${fmtInt(data.maxSupply - data.reserve)} + unminted free-mint spots`
+                ? `${fmtInt(data.reserve)} (${fmtInt(data.reserveMinted)} minted) · public supply (GTD + public) ${fmtInt(data.maxSupply - data.reserve)} + unminted team reserve`
                 : `${fmtInt(data.reserve)} (${fmtInt(data.reserveMinted)} minted) · public supply ${fmtInt(publicSupply(data))}`
             : undefined
         }
       />
       {data && hasWindow(data) && data.claimStart !== null && data.claimEnd !== null && (
-        <Row k="Free mint window" v={`${fmtUtcRange(Number(data.claimStart), Number(data.claimEnd))}${released(data) ? " · ended, unminted reserve released to the public" : ""}`} />
+        <Row k="GTD window (testnet winners & WL)" v={`${fmtUtcRange(Number(data.claimStart), Number(data.claimEnd))}${released(data) ? " · ended, unminted team reserve released to the public" : ""}`} />
       )}
-      <Row k="Per wallet" v={data ? fmtInt(data.maxPerWallet) : undefined} />
+      <Row k="Per wallet" v={data ? (hasWindow(data) ? `${fmtInt(data.maxPerWallet)} in total (GTD and public together)` : fmtInt(data.maxPerWallet)) : undefined} />
       <Row k="Royalty" v={data ? pct(data.royaltyBps) : undefined} />
       {data && (
         <Row

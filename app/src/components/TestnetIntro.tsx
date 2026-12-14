@@ -146,7 +146,7 @@ export function TestnetIntro({ onClose, closed = false }: { onClose: () => void;
           </h2>
           {closed ? (
             <>
-              <p id="tn-intro-d">Season 1 is closed. Winners mint a free Genesis on mainnet Fri 13:30–14:30 UTC; the public mint opens at 14:30 UTC.</p>
+              <p id="tn-intro-d">Season 1 is closed. Winners get a guaranteed mint of 2 Genesis on mainnet Fri 13:30–14:30 UTC (free mint, 0.00048 ETH platform fee per NFT); the public mint opens at 14:30 UTC.</p>
               <div className="tn-btns">
                 <button ref={primary} type="button" className="btn primary lg" onClick={() => close(() => go("/pebbles"))}>
                   See the leaderboard
@@ -159,7 +159,7 @@ export function TestnetIntro({ onClose, closed = false }: { onClose: () => void;
           ) : (
             <>
               <p id="tn-intro-d">
-                Collect Pebbles <span aria-hidden>🪨</span> — the top 111 get a free Genesis mint on mainnet.
+                Collect Pebbles <span aria-hidden>🪨</span> — the top 111 get a guaranteed mint of 2 Genesis on mainnet.
               </p>
               <div className="tn-btns">
                 <button ref={primary} type="button" className="btn primary lg" onClick={() => close(() => go("/pebbles"))}>

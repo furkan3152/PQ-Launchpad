@@ -19,8 +19,6 @@ type Filter = WlStatus | "all";
 type Api = ReturnType<typeof wlAdminApi>;
 
 const LIMIT = 50;
-/** Genesis event budget the WL is paid from (admin-only number: applicants are never told). */
-const WL_BUDGET = 111;
 const lc = (a: string) => a.toLowerCase();
 const isAuth = (e: unknown) => e instanceof PebblesError && e.status === 401;
 const errText = (e: unknown) => (isAuth(e) ? "Signed out: the admin token expired or is not valid. Sign in again." : e instanceof Error ? e.message : String(e));
@@ -215,16 +213,11 @@ export default function WlAdmin({ token, onAuthError, onSynced, onCounts }: { to
         </div>
       </div>
       <Callout icon="info">
-        The Genesis free-mint list = the top 111 testnet Pebbles wallets + the “wl” claims list. WL is paid from the {fmtInt(WL_BUDGET)} event budget of the 333 reserve: every approved wallet takes one
-        of them, even one already in the top 111 (the builder then takes the next leaderboard wallet). Review here, press <b>Sync approved to claim list</b> (it writes every approved wallet to “wl”),
-        then build the list under <b>Lists &amp; claim list</b> with “wl” included and publish it before the free mint. The team mints the event items the WL does not use. Applicants are never told
-        how many get WL.
+        The Genesis guaranteed (GTD) mint list = the top 111 testnet Pebbles wallets + the “wl” claims list (deduplicated). Every wallet on it may mint up to 2 Genesis in the GTD window
+        (13:30–14:30 UTC), paying the same 0.00048 ETH platform fee per NFT as the public, from the public supply: there is no WL budget and the team reserve is not touched. Review here, press{" "}
+        <b>Sync approved to claim list</b> (it writes every approved wallet to “wl”), then build the list under <b>Lists &amp; claim list</b> with “wl” included and publish it before the GTD window.
+        Applicants are never told how many get WL.
       </Callout>
-      {data && counts.approved > WL_BUDGET && (
-        <Callout tone="danger" icon="alert">
-          {fmtInt(counts.approved)} approved, more than the {fmtInt(WL_BUDGET)} event budget: the extra claims would come out of the team&apos;s 111. Move some back to pending or reject them before syncing.
-        </Callout>
-      )}
 
       <div className="wla-counts">
         {(["pending", "approved", "rejected"] as WlStatus[]).map((s) => (
@@ -232,7 +225,6 @@ export default function WlAdmin({ token, onAuthError, onSynced, onCounts }: { to
             <b className="num">{data ? fmtInt(counts[s]) : "…"}</b>
             <span className="faint small">
               {STATUS_BADGE[s].text.toLowerCase()}
-              {s === "approved" ? ` of ${fmtInt(WL_BUDGET)} budget` : ""}
             </span>
           </button>
         ))}
@@ -486,7 +478,7 @@ function BulkModal({ to, wallets, onClose, onSend }: { to: WlStatus | null; wall
       title={`${verb} ${fmtInt(wallets.length)} application${wallets.length === 1 ? "" : "s"}?`}
       description={
         to === "approved"
-          ? "Approved wallets go into the “wl” claims list at the next sync and can free mint Genesis with the same wallet."
+          ? "Approved wallets go into the “wl” claims list at the next sync and get the guaranteed 2-mint phase (GTD) of Genesis with the same wallet."
           : to === "rejected"
             ? "Rejected wallets stay in the records (applications are never deleted) and can be approved later."
             : undefined
@@ -539,7 +531,7 @@ function SyncModal({ open, api, approved, onClose, onDone, onAuthError }: { open
       onClose={() => !busy && onClose()}
       dismissible={!busy}
       title="Sync approved wallets to the claim list?"
-      description="This replaces the claims list “wl” (testnet season chain) with every wallet that is approved right now. Wallets approved earlier but no longer approved leave the list. Nothing goes on chain: build and publish the free-mint list afterwards."
+      description="This replaces the claims list “wl” (testnet season chain) with every wallet that is approved right now. Wallets approved earlier but no longer approved leave the list. Nothing goes on chain: build and publish the GTD mint list afterwards."
       footer={
         <>
           <Button onClick={onClose} disabled={busy}>
@@ -573,18 +565,12 @@ function SyncModal({ open, api, approved, onClose, onDone, onAuthError }: { open
           rows={[
             { k: "Approved now", v: <b className="num">{fmtInt(approved)}</b> },
             { k: "Claims list", v: <code className="mono">wl</code> },
-            { k: "Event budget", v: `${fmtInt(WL_BUDGET)} (WL claims come out of it)` },
-            { k: "Free-mint list", v: "top 111 testnet Pebbles + “wl” (deduplicated, banned wallets left out)" },
+            { k: "GTD mint list", v: "top 111 testnet Pebbles + “wl” (deduplicated, banned wallets left out); up to 2 each in the GTD window" },
           ]}
         />
         {approved === 0 && (
           <Callout tone="feet" icon="alert">
             No application is approved right now: syncing empties the “wl” list.
-          </Callout>
-        )}
-        {approved > WL_BUDGET && (
-          <Callout tone="danger" icon="alert">
-            {fmtInt(approved)} approved is more than the {fmtInt(WL_BUDGET)} event budget: the extra claims would come out of the team&apos;s share.
           </Callout>
         )}
         {err && (

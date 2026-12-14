@@ -29,7 +29,7 @@ import { isNotCollection } from "../lib/gate";
 import { addPendingReveal, clearPendingReveal } from "../lib/pendingReveal";
 import { useDocTitle } from "../lib/title";
 import { fmtUtc, freeMintOpen } from "../lib/stages";
-import { Countdown, MintStages, NextStageCompact, useGenesisStages, useStageNow } from "../components/MintStages";
+import { Countdown, MintStages, NextStageCompact, isFeeMint, mintPriceText, useGenesisStages, useStageNow } from "../components/MintStages";
 import { FreeClaim } from "../components/FreeClaim";
 import { LowBalanceHint } from "../components/Testnet";
 import type { GenesisStages } from "../lib/chain";
@@ -297,7 +297,7 @@ function CollectionView({
             {(state === "live" || state === "soon") && (
               <div className="cp-mint-inline px-frame show-m">
                 <div className="grow">
-                  <div className="cp-mintbar-p">{ethExact(col.price)} ETH</div>
+                  <div className="cp-mintbar-p">{mintPriceText(col)}</div>
                   <div className="hint">
                     {state === "soon" ? (
                       <NextStageCompact col={col} stages={stages} />
@@ -333,7 +333,7 @@ function CollectionView({
               <Stat label="Creator earnings" value={`${col.royaltyBps / 100}%`} />
             </div>
             <ReserveNote col={col} />
-            {/* Public mint over (sold out / ended) but free claims may still be open. */}
+            {/* Public mint over (sold out / ended) but the GTD mint may still be open. */}
             {!showMint && <FreeClaim col={col} />}
           </div>
           {showMint && <MintBox col={col} state={state} stages={stages} />}
@@ -519,7 +519,7 @@ const when = (t: bigint) => fmtUtc(Number(t));
 
 function MintBody({ col, state, stages, onDone }: { col: Collection; state: "live" | "soon"; stages: GenesisStages | undefined; onDone?: () => void }) {
   const { chain, session, run, connectWallet, busy } = useApp();
-  // While the free mint is open, a listed wallet sees its free mint first.
+  // While the GTD window is open, a listed wallet sees its guaranteed mint first.
   const freeFirst = freeMintOpen(col, useStageNow(col, stages));
   const info = useMintInfo(col);
   const [qty, setQty] = useState(1);
@@ -578,10 +578,17 @@ function MintBody({ col, state, stages, onDone }: { col: Collection; state: "liv
       </div>
       {freeFirst && <FreeClaim col={col} />}
       {(state === "soon" || (state === "live" && hasWindow(col))) && <MintStages col={col} stages={stages} big={state === "soon"} />}
-      <div className="cp-mint-price">
-        <b>{ethExact(col.price)}</b>
-        <span>ETH each</span>
-      </div>
+      {isFeeMint(col) ? (
+        <div className="cp-mint-price">
+          <b>Free mint</b>
+          <span>+ {ethExact(col.price)} ETH platform fee per NFT</span>
+        </div>
+      ) : (
+        <div className="cp-mint-price">
+          <b>{ethExact(col.price)}</b>
+          <span>ETH each</span>
+        </div>
+      )}
       <Progress
         value={Number(col.totalMinted)}
         max={Number(col.maxSupply)}
@@ -761,7 +768,7 @@ function MintMobile({
       <div className={`cp-mintbar show-m ${crowded ? "away" : ""}`} aria-hidden={crowded || undefined}>
         <Qelvin pose={state === "live" ? "idle" : "sleep"} size={40} />
         <div className="grow">
-          <div className="cp-mintbar-p">{ethExact(col.price)} ETH</div>
+          <div className="cp-mintbar-p">{mintPriceText(col)}</div>
           <div className="hint">
             {state === "soon" ? (
               <NextStageCompact col={col} stages={stages} />

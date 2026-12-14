@@ -1,3 +1,5 @@
+> **Superseded (Dec 14 2026).** This article describes the earlier Dec 11 plan. The current Genesis plan (Fri Dec 18, UTC): team 111 at 13:00; guaranteed (GTD) mint of up to 2 for the top 111 testnet Pebbles wallets and approved WL wallets 13:30–14:30; public from 14:30; free mint with a 0.00048 ETH platform fee per NFT (the on-chain mint price) for everyone; max 2 per wallet in total. Season 1 and WL close Thu Dec 17, 20:00 UTC. See qwaddle-docs.md.
+
 <!--
 Headline options:
 1. Qwaddle: a post-quantum NFT launchpad on Robinhood Chain

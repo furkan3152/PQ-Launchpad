@@ -141,7 +141,7 @@ followed without changing the env):
 | Action (event) | Pebbles | Limits |
 |---|---|---|
 | Open a PQ account (`AccountOpened`) | +50 | once per wallet per chain |
-| Mint (`NftMinted`, any collection, any price) | +10 per item | 30 items per wallet per UTC day; reserve mints (team `reserveMint` and Merkle `claimReserve`, seen by their `ReserveMinted` / `ReserveClaimed` log in the same tx) never count |
+| Mint (`NftMinted`, any collection, any price) | +10 per item | 30 items per wallet per UTC day; free reserve mints (team `reserveMint`, and the legacy Merkle `claimReserve` of older deployments, seen by their `ReserveMinted` / `ReserveClaimed` log in the same tx) never count. Paid GTD mints (`claimMint`, logged as `ClaimMinted`) count like any paid mint |
 | List (`Listed`) | +2 | 10 listings per wallet per UTC day |
 | Buy / sell (`Sold`) | +15 buyer, +15 seller | nothing if both sides are the same account or the same wallet, or the seller's wallet paid; price ≥ 0.0001 ETH; 3 earning trades per wallet pair per UTC day; 300 trade Pebbles per wallet per UTC day |
 | Launch a collection (`CollectionCreated`) | +200 | first 3 launches per wallet per chain |
@@ -174,8 +174,8 @@ had not yet seen the account, but made more than 24 h after the account opened, 
 
 One loop per chain: `eth_getLogs` over the vault and factory (all needed event topics in one call)
 in chunks of `PEBBLES_CHUNK_BLOCKS`, only up to `head - PEBBLES_CONFIRMATIONS`, so a reorg of the
-last blocks never reaches the database. For mints it also reads `ReserveMinted` and `ReserveClaimed` of the minted
-collections. Blocks with events get their timestamp (`eth_getBlockByNumber`, 4 at a time). A
+last blocks never reaches the database. For mints it also reads `ReserveMinted` and (legacy) `ReserveClaimed` of the minted
+collections; `ClaimMinted` is not read, so a GTD mint earns like a public mint. Blocks with events get their timestamp (`eth_getBlockByNumber`, 4 at a time). A
 chunk with events is one database transaction together with the cursor, and every event is
 applied at most once (`pebbles_seen` on `chainId, txHash, logIndex`), so a crash or two instances
 running at once during a deploy never double count. Empty chunks only move the cursor in memory;
@@ -219,7 +219,8 @@ Issued: 2026-12-12T12:00:00.000Z
 ```
 
 The team reviews every application by hand; approved wallets are written to the claims list `wl`
-(admin `wl/sync-list`) and free mint Genesis in the free-mint window with the same wallet.
+(admin `wl/sync-list`) and, with the same wallet, mint up to 2 Genesis (paid, the 0.00048 ETH
+platform fee per item, i.e. the mint price) with `claimMint` in the GTD window, 13:30–14:30 UTC.
 
 - `GET /pebbles/wl/config` → `{open, opensAt|null, closesAt, account, tweetId, message}` (`message`: the template above).
 - `POST /pebbles/wl/apply` `{message, signature, xHandle, shareUrl, replyUrl}` (body ≤ 8 KiB). `xHandle` (1-15 of `A-Za-z0-9_`, a leading `@` is dropped) must equal the handle in the message (any case); `shareUrl` (the card post) and `replyUrl` (the reply to the article) must be two different posts of that handle on `https://(www.|mobile.)?(x|twitter).com/<handle>/status/<id>`, stored as `https://x.com/<handle>/status/<id>`. → `{ok, application: {wallet, xHandle, status, createdAt, updatedAt}}` (unix seconds). Re-applying while `pending` updates the handle and links. 400 bad message/handle/links, stale or future time; 401 signer ≠ wallet; 403 `WL applications are closed` (outside `opensAt ≤ now < closesAt`); 409 `already reviewed` (approved or rejected) or `this X account already applied with another wallet` (one X account per live wallet application, enforced by a partial unique index on non-rejected rows: rejecting a squatter frees the handle); 413 body too large; 429 more than 30 apply calls from one IP in an hour (on top of the global limiter); 503 a bad `WL_*` setting.
@@ -244,7 +245,7 @@ is written to `pebbles_audit`.
 - `GET bans`, `POST ban {wallet, reason}`, `POST unban {wallet}` (bans apply on every chain)
 - `POST adjust {chain, wallet, points (±), reason, inSeason?}`: a ledger row of kind `admin`; `inSeason: true` dates it inside season testnet1 even after the cutoff
 - `GET lists?chain=`, `POST lists {chain, label, addresses}`: set or replace an event winners list (empty list deletes it)
-- `POST claimlist {chain?, season = "testnet1", top = 111, labels? (default none), excludeLabels? (default none; a list cannot be in both), name?}`: every unbanned address of the `labels` lists (taken first), plus the best `top` unbanned leaderboard wallets with Pebbles > 0 that are not already in, skipping every wallet on an `excludeLabels` list; deduplicated. The Genesis plan is 111 claims = the top 111 by testnet Pebbles (team and event winners, 222, are minted by the team with reserveMint at 13:00 UTC): `POST claimlist {}` and check `count` == 111. Returns the addresses, the Merkle root and every proof, computed exactly like OpenZeppelin `StandardMerkleTree.of(addresses.map(a => [a]), ["address"])` (on-chain: `MerkleProof.verify(proof, root, keccak256(bytes.concat(keccak256(abi.encode(account)))))`), and stores it as a draft snapshot.
+- `POST claimlist {chain?, season = "testnet1", top = 111, labels? (default none), excludeLabels? (default none; a list cannot be in both), name?}`: every unbanned address of the `labels` lists (taken first), plus the best `top` unbanned leaderboard wallets with Pebbles > 0 that are not already in, skipping every wallet on an `excludeLabels` list; deduplicated. The Genesis plan is the GTD list = the top 111 by testnet Pebbles plus every approved WL wallet (any number): `wl/sync-list`, then `POST claimlist {labels: ["wl"]}` and check that `count` == 111 + the number of approved WL wallets (the top 111 are taken among wallets not already on `wl`, so a WL wallet that is also in the testnet top 111 lets the next leaderboard wallet in). Every listed wallet may mint up to 2, paid, with `claimMint` in the GTD window; the team's 111 reserve is minted with `reserveMint` at 13:00 UTC and is not in the list. Returns the addresses, the Merkle root and every proof, computed exactly like OpenZeppelin `StandardMerkleTree.of(addresses.map(a => [a]), ["address"])` (on-chain: `MerkleProof.verify(proof, root, keccak256(bytes.concat(keccak256(abi.encode(account)))))`), and stores it as a draft snapshot.
 - `GET wl?status=pending|approved|rejected&q=<part of wallet or handle>&limit=100&offset=0` → `{total, counts: {pending, approved, rejected}, rows: [{wallet, xHandle, status, createdAt, updatedAt, shareUrl, replyUrl, note, reviewedBy, reviewedAt, ipHash, sameIp, pebbles, banned}]}`, oldest first (limit ≤ 1000). `total` counts the filtered rows, `counts` all applications; `sameIp` = applications sharing the `ipHash`; `pebbles` = testnet season total (null if none); `banned` from bans.
 - `POST wl/review {wallets: [≤ 500], status: pending|approved|rejected, note? (≤ 200; omitted keeps the note, "" clears it)}` → `{ok, updated}`; 409 (nothing changed) when un-rejecting would put two live applications on one X handle
 - `GET wl/export.csv`: every application, every column above (`wl-applications.csv`; text cells starting with `= + - @` are prefixed with `'`)

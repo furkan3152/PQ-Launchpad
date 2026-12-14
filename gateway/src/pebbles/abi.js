@@ -19,8 +19,10 @@ export const FACTORY_ABI = parseAbi(["event CollectionCreated(address indexed co
 
 /**
  * Emitted by a collection in the same tx as the vault's NftMinted of a reserve mint: a team
- * mint (ReserveMinted) or a Merkle reserve claim (ReserveClaimed, one token). Neither earns
- * mint Pebbles. A collection deployed before claims existed simply has no ReserveClaimed logs.
+ * mint (ReserveMinted) or, on older deployments only, a free Merkle reserve claim
+ * (ReserveClaimed, one token; current collections no longer have it). Neither earns mint
+ * Pebbles. The paid GTD mint of current collections (claimMint, event ClaimMinted) is
+ * deliberately NOT listed: it is a normal paid mint and earns mint Pebbles like a public mint.
  */
 export const COLLECTION_ABI = parseAbi([
   "event ReserveMinted(uint256 firstId, uint256 quantity)",

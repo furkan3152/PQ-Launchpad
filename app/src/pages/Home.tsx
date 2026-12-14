@@ -13,7 +13,7 @@ import { mint } from "../lib/session";
 import { hasKeyFile } from "../lib/keystore";
 import { MILESTONE_TITLES, launchMilestones } from "../lib/milestones";
 import { go } from "../router";
-import { Countdown, MintStages, NextStageCompact, useGenesisStages, useStageNow, useTick } from "../components/MintStages";
+import { Countdown, MintStages, NextStageCompact, isFeeMint, mintPriceText, useGenesisStages, useStageNow, useTick } from "../components/MintStages";
 import { FreeClaim } from "../components/FreeClaim";
 import { freeMintOpen } from "../lib/stages";
 import { PebblesTop10 } from "../components/PebblesTop10";
@@ -234,7 +234,7 @@ function WlCta() {
       <span className="wl-cta-body">
         <span className="wl-cta-tag">Genesis WL · open</span>
         <span className="wl-cta-title">Get your WL card</span>
-        <span className="wl-cta-sub">Every wallet gets its own Genesis penguin card. Post it on X and apply: WL holders free mint Genesis, Fri Dec 18.</span>
+        <span className="wl-cta-sub">Every wallet gets its own Genesis penguin card. Post it on X and apply: WL holders get a guaranteed mint of 2 Genesis, Fri Dec 18, 13:30–14:30 UTC.</span>
         <span className="wl-cta-go">
           Get your WL card <Icon name="arrow" size="sm" />
         </span>
@@ -290,7 +290,7 @@ function Hero({ col, data }: { col: Collection; data?: HomeData }) {
   // Ticks over at each stage start (not every second), so the mint opens without a reload.
   const now = useStageNow(col, stages);
   const state = mintState(col, BigInt(now));
-  // While the free mint is open, a listed wallet sees its free mint first.
+  // While the GTD window is open, a listed wallet sees its guaranteed mint first.
   const freeFirst = freeMintOpen(col, now) && state !== "soldout" && state !== "ended";
   const recent = data ? recentMints(data.acts, col.address, 4) : [];
   const [party, setParty] = useState<{ key: number; n: number; first: bigint | null } | null>(null);
@@ -339,7 +339,11 @@ function Hero({ col, data }: { col: Collection; data?: HomeData }) {
             ) : (
               <>
                 <div className="hm-mint-stats">
-                  <Stat label="Mint price" value={col.price === 0n ? "Free" : ethExact(col.price)} unit={col.price === 0n ? undefined : "ETH"} />
+                  {isFeeMint(col) ? (
+                    <Stat label="Mint price" value="Free mint" sub={`+ ${ethExact(col.price)} ETH platform fee per NFT`} />
+                  ) : (
+                    <Stat label="Mint price" value={col.price === 0n ? "Free" : ethExact(col.price)} unit={col.price === 0n ? undefined : "ETH"} />
+                  )}
                   <Stat label="Minted" value={<Ticker value={Number(col.totalMinted)} />} unit={`/ ${fmtInt(col.maxSupply)}`} />
                   <Stat label="Per wallet" value={fmtInt(col.maxPerWallet)} />
                 </div>
@@ -371,7 +375,7 @@ function Hero({ col, data }: { col: Collection; data?: HomeData }) {
         <>
           <div className={`hm-mbar px-frame ${boxVisible ? "" : "on"}`} aria-hidden={boxVisible}>
             <div className="grow">
-              <div className="hm-mbar-price">{priceText(col.price)}</div>
+              <div className="hm-mbar-price">{mintPriceText(col)}</div>
               <div className="hm-mbar-sub">
                 {state === "soon" ? (
                   <NextStageCompact col={col} stages={stages} />
@@ -389,7 +393,7 @@ function Hero({ col, data }: { col: Collection; data?: HomeData }) {
           <Sheet open={sheet} onClose={() => setSheet(false)} title={`Mint ${col.name}`}>
             <div className="stack loose">
               <div className="row between">
-                <Stat label="Mint price" value={priceText(col.price)} size="sm" />
+                <Stat label="Mint price" value={mintPriceText(col)} size="sm" />
                 <Stat label="Minted" value={`${fmtInt(col.totalMinted)} / ${fmtInt(col.maxSupply)}`} size="sm" />
               </div>
               <SupplyLine col={col} />
@@ -756,13 +760,13 @@ function PartnerRow({ col, now }: { col: Collection; now: number }) {
           {s === "ended" && <Badge>Ended</Badge>}
         </span>
         <span className="hm-drop-sub">
-          by <span className="mono">{byline(col)}</span> · {s === "soon" ? `Starts ${startsIn(col.startTime, now)}` : priceText(col.price)}
+          by <span className="mono">{byline(col)}</span> · {s === "soon" ? `Starts ${startsIn(col.startTime, now)}` : mintPriceText(col)}
         </span>
         {s === "soon" ? (
           <span className="hm-drop-prog">
             <Icon name="clock" size="sm" className="faint" />
             <span>
-              {priceText(col.price)} · {fmtInt(col.maxSupply)} supply
+              {mintPriceText(col)} · {fmtInt(col.maxSupply)} supply
             </span>
           </span>
         ) : (
@@ -1028,7 +1032,7 @@ function DropCard({ col, data, index }: { col: Collection; data: HomeData; index
         <div className="hm-dcard-ft">
           <div>
             <span>Price</span>
-            <b>{priceText(col.price)}</b>
+            <b>{mintPriceText(col)}</b>
           </div>
           <div className="r">
             <span>Minted</span>
@@ -1186,7 +1190,7 @@ function SearchResults({ data, query }: { data: HomeData; query: string }) {
                     <span className="grow">
                       <CollectionName col={c} />
                       <span className="hint">
-                        {fmtInt(c.totalMinted)} / {fmtInt(c.maxSupply)} minted · {priceText(c.price)}
+                        {fmtInt(c.totalMinted)} / {fmtInt(c.maxSupply)} minted · {mintPriceText(c)}
                       </span>
                     </span>
                     <Icon name="right" size="sm" className="faint" />

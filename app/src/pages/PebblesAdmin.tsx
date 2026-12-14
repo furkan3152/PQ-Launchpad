@@ -9,7 +9,7 @@
  * - claim list builder: top N of season testnet1 (default: top 111 + the "wl" list) -> counts,
  *   root, the claims JSON for app/public/claims/<chainId>-<genesis>.json, and
  *   setClaims(root, 13:30 UTC, 14:30 UTC) on Genesis from the house account's cosigner (enabled
- *   for that wallet only, after a confirm). Older collections without a free-mint window
+ *   for that wallet only, after a confirm). Older collections without a GTD window
  *   (testnet v6) get setClaimRoot(root) instead.
  * - CSV export
  */
@@ -66,10 +66,8 @@ import {
 const lc = (a: string) => a.toLowerCase();
 const errText = (e: unknown) => (e instanceof PebblesError ? (e.status === 401 ? "Signed out: the admin token expired or is not valid. Sign in again." : e.message) : e instanceof Error ? e.message : String(e));
 
-/** Genesis team reserve: the free-mint claims come out of it, the team mints whatever they leave. */
-const GENESIS_RESERVE = 333;
-/** Of the reserve: the event budget the Genesis WL is paid from (the other 111 + 111 are team and testnet winners). */
-const EVENT_BUDGET = 111;
+/** A GTD list longer than this is most likely a mistake (it is still allowed: the list mints from the public supply). */
+const LIST_WARN = 1000;
 
 type AdminTab = "wallets" | "wl" | "lists";
 
@@ -575,7 +573,7 @@ function ClaimBuilder({ api, genesis, seasonChain, nonce }: { api: Api; genesis:
   const { reader, chain, run, busy, version } = useApp();
   const [top, setTop] = useState(String(CLAIM_TOP));
   // The Genesis plan: the top 111 of the season + the approved WL wallets (list "wl"), no event
-  // list (event NFTs come from the team's event budget, handed out later).
+  // list. There is no budget: the list mints from the public supply, not the reserve.
   const [withEvent, setWithEvent] = useState(false);
   /** null: not chosen yet, which means "include wl when it exists". */
   const [withWl, setWithWl] = useState<boolean | null>(null);
@@ -613,7 +611,7 @@ function ClaimBuilder({ api, genesis, seasonChain, nonce }: { api: Api; genesis:
   const fileText = snap
     ? JSON.stringify({ root: snap.root, claims: Object.fromEntries(snap.addresses.map((a) => [getAddress(a), snap.proofs[lc(a)] ?? []])) }, null, 2) + "\n"
     : "";
-  // Collections with a free-mint window (claimStart / claimEnd) take setClaims(root, start, end);
+  // Collections with a GTD window (claimStart / claimEnd) take setClaims(root, start, end);
   // older ones (testnet v6) setClaimRoot(root).
   const windowed = !!genesis && genesis.claimStart !== null;
   const start = BigInt(MAINNET_FREE_MINT_AT);
@@ -622,11 +620,12 @@ function ClaimBuilder({ api, genesis, seasonChain, nonce }: { api: Api; genesis:
   const sameRoot = !!snap && !!onchain && lc(onchain) === lc(snap.root) && sameWindow;
   // The window is final from its start on (also an earlier window already on chain).
   const locked = windowed && ((genesis!.claimStart !== 0n && BigInt(nowSec()) >= genesis!.claimStart!) || BigInt(nowSec()) >= start);
-  // Every claim is one reserve token: the list may not hold more wallets than the reserve has left
-  // (GENESIS_RESERVE while the collection is not read yet). The team mints whatever is unclaimed.
-  const reserveLeft = genesis && genesis.reserve > 0n ? Number(genesis.reserve - genesis.reserveMinted) : GENESIS_RESERVE;
-  const tooMany = !!snap && snap.count > reserveLeft;
-  // Every proof is checked here exactly as claimReserve checks it, so a faulty list from the
+  // GTD mints come from the public supply and the list is far smaller than it, so its size is
+  // not capped (windowed collections). Older contracts (claimReserve) still claim from the reserve.
+  const reserveLeft = genesis && genesis.reserve > 0n ? Number(genesis.reserve - genesis.reserveMinted) : 0;
+  const tooMany = !!snap && !windowed && !!genesis && snap.count > reserveLeft;
+  const huge = !!snap && snap.count > LIST_WARN;
+  // Every proof is checked here exactly as claimMint checks it, so a faulty list from the
   // gateway can never be downloaded or put on chain.
   const broken = useMemo(() => (snap ? badProofs(snap.root, snap.addresses.map((a) => [a, snap.proofs[lc(a)] ?? []] as [string, Hex[]])) : []), [snap]);
   const sound = !!snap && snap.addresses.length === snap.count && broken.length === 0;
@@ -638,7 +637,7 @@ function ClaimBuilder({ api, genesis, seasonChain, nonce }: { api: Api; genesis:
         <span className="small faint">Season {SEASON} (chain {seasonChain})</span>
       </div>
       <p className="small muted">
-        The best N unbanned wallets of the season plus the wallets of the lists you tick (Genesis plan: top {fmtInt(CLAIM_TOP)} + the “wl” list of approved WL applications, no event list), deduplicated, each allowed one free Genesis (claimReserve) in the free mint, Fri {fmtUtcRange(MAINNET_FREE_MINT_AT, MAINNET_PUBLIC_AT)}. Every claim uses one of the {fmtInt(GENESIS_RESERVE)} reserve tokens: the plan is at most {fmtInt(CLAIM_TOP + EVENT_BUDGET)} (top {fmtInt(CLAIM_TOP)} + the {fmtInt(EVENT_BUDGET)} event budget for WL), and the list can never hold more than the reserve left ({fmtInt(reserveLeft)} now); the team mints the rest. Building stores a draft snapshot on the gateway.
+        The best N unbanned wallets of the season plus the wallets of the lists you tick (Genesis plan: top {fmtInt(CLAIM_TOP)} + the “wl” list of approved WL applications, any number, no event list), deduplicated. Every wallet on the list gets the guaranteed (GTD) mint: up to 2 Genesis (claimMint) in the GTD window, Fri {fmtUtcRange(MAINNET_FREE_MINT_AT, MAINNET_PUBLIC_AT)}, paying the same price as the public (0.00048 ETH platform fee per NFT). GTD mints come from the public supply and share the 2-per-wallet limit with the public phase; the team reserve is the team&apos;s alone (minted at 13:00 UTC). Building stores a draft snapshot on the gateway.
       </p>
       <div className="pba-grid">
         <Field label="Top N from the leaderboard" error={Number.isNaN(topN) ? "A whole number." : null}>
@@ -698,22 +697,22 @@ function ClaimBuilder({ api, genesis, seasonChain, nonce }: { api: Api; genesis:
           />
           {tooMany && (
             <Callout tone="danger" icon="alert">
-              {fmtInt(snap.count)} claims but only {fmtInt(reserveLeft)} reserve tokens are left: the last claimers would get SoldOut. Approve fewer WL wallets (and sync again) or build with a smaller top N.
+              {fmtInt(snap.count)} claims but only {fmtInt(reserveLeft)} reserve tokens are left on this older contract (claims there use the reserve): the last claimers would get SoldOut. Build a smaller list.
             </Callout>
           )}
-          {!tooMany && snap.count > CLAIM_TOP + EVENT_BUDGET && (
+          {huge && (
             <Callout tone="feet" icon="alert">
-              {fmtInt(snap.count)} claims is more than the top {fmtInt(CLAIM_TOP)} + the {fmtInt(EVENT_BUDGET)} event budget ({fmtInt(CLAIM_TOP + EVENT_BUDGET)}): the extra {fmtInt(snap.count - CLAIM_TOP - EVENT_BUDGET)} come out of the team&apos;s 111. Approve fewer WL wallets (and sync again) unless that is intended.
+              {fmtInt(snap.count)} wallets is a very large GTD list (more than {fmtInt(LIST_WARN)}). Each may mint 2 before the public opens; check the “wl” list and the top N before publishing.
             </Callout>
           )}
-          {!tooMany && snap.count > CLAIM_TOP && (
+          {windowed && !huge && (
             <p className="small muted">
-              {fmtInt(snap.count)} claims of {fmtInt(reserveLeft)} reserve tokens left: the team mints the other {fmtInt(reserveLeft - snap.count)} at 13:00 UTC. Claims not used by 14:30 UTC go to the public mint.
+              {fmtInt(snap.count)} wallets × 2 = at most {fmtInt(snap.count * 2)} GTD mints from the public supply. The team mints its reserve at 13:00 UTC; whatever of it is unminted at 14:30 UTC goes to the public mint.
             </p>
           )}
           {windowed && genesis!.startTime !== end && (
             <Callout tone="feet" icon="alert">
-              The public mint of this collection opens {fmtUtc(Number(genesis!.startTime))}, not at the end of the free mint ({fmtUtc(MAINNET_PUBLIC_AT)}). Check the times before sending.
+              The public mint of this collection opens {fmtUtc(Number(genesis!.startTime))}, not at the end of the GTD window ({fmtUtc(MAINNET_PUBLIC_AT)}). Check the times before sending.
             </Callout>
           )}
           {windowed && !locked && genesis!.claimStart !== 0n && !sameWindow && (
@@ -723,7 +722,7 @@ function ClaimBuilder({ api, genesis, seasonChain, nonce }: { api: Api; genesis:
           )}
           {locked && (
             <Callout tone="danger" icon="alert">
-              The free-mint window has started (or its start time has passed): the list can no longer change on chain.
+              The GTD window has started (or its start time has passed): the list can no longer change on chain.
             </Callout>
           )}
           {!sound && (
@@ -774,10 +773,10 @@ function ClaimBuilder({ api, genesis, seasonChain, nonce }: { api: Api; genesis:
       <Modal
         open={confirm && !!snap && !!genesis}
         onClose={() => setConfirm(false)}
-        title={windowed ? "Publish the free-mint list?" : "Publish the claim root?"}
+        title={windowed ? "Publish the GTD mint list?" : "Publish the claim root?"}
         description={
           windowed
-            ? `Every wallet on the list can mint one free Genesis from ${fmtUtc(MAINNET_FREE_MINT_AT)} until ${fmtUtc(MAINNET_PUBLIC_AT)}. It replaces any earlier list until the window starts; from then on it is final. Whatever of the reserve is unminted at ${fmtUtc(MAINNET_PUBLIC_AT)} goes to the public mint automatically.`
+            ? `Every wallet on the list can mint up to 2 Genesis (paid, same price as the public) from ${fmtUtc(MAINNET_FREE_MINT_AT)} until ${fmtUtc(MAINNET_PUBLIC_AT)}. It replaces any earlier list until the window starts; from then on it is final. Whatever of the team reserve is unminted at ${fmtUtc(MAINNET_PUBLIC_AT)} goes to the public mint automatically.`
             : "This lets every wallet on the list claim one free reserve token from the public start. It replaces any earlier root; wallets that already claimed stay claimed."
         }
         footer={
@@ -785,11 +784,11 @@ function ClaimBuilder({ api, genesis, seasonChain, nonce }: { api: Api; genesis:
             <Button onClick={() => setConfirm(false)}>Cancel</Button>
             <Button
               variant="gold"
-              loading={busy === "Set free-mint list"}
+              loading={busy === "Set GTD mint list"}
               disabled={!!busy}
               onClick={async () => {
                 if (!chain || !snap || !genesis || !sound || tooMany || locked) return;
-                const ok = await run("Set free-mint list", () =>
+                const ok = await run("Set GTD mint list", () =>
                   windowed ? setClaims(chain, genesis.address, snap.root as Hex, start, end) : setClaimRootLegacy(chain, genesis.address, snap.root as Hex),
                 );
                 if (ok) setConfirm(false);
@@ -805,15 +804,15 @@ function ClaimBuilder({ api, genesis, seasonChain, nonce }: { api: Api; genesis:
             rows={[
               { k: "Collection", v: <span className="mono small break">{genesis.address}</span> },
               { k: "Root", v: <code className="mono small break">{snap.root}</code> },
-              { k: "Wallets", v: `${fmtInt(snap.count)} of ${fmtInt(reserveLeft)} reserve left (${fmtInt(snap.params.fromBoard)} top${snap.params.winners ? ` + ${fmtInt(snap.params.winners)} more from ${snap.params.labels.join(" + ")}` : ""})` },
+              { k: "Wallets", v: `${fmtInt(snap.count)}${windowed ? " · up to 2 each" : ` of ${fmtInt(reserveLeft)} reserve left`} (${fmtInt(snap.params.fromBoard)} top${snap.params.winners ? ` + ${fmtInt(snap.params.winners)} more from ${snap.params.labels.join(" + ")}` : ""})` },
               ...(windowed
                 ? [
-                    { k: "Free mint opens", v: `${fmtUtc(MAINNET_FREE_MINT_AT)} (${MAINNET_FREE_MINT_AT})` },
-                    { k: "Free mint ends", v: `${fmtUtc(MAINNET_PUBLIC_AT)} (${MAINNET_PUBLIC_AT}) · public mint opens` },
+                    { k: "GTD window opens", v: `${fmtUtc(MAINNET_FREE_MINT_AT)} (${MAINNET_FREE_MINT_AT})` },
+                    { k: "GTD window ends", v: `${fmtUtc(MAINNET_PUBLIC_AT)} (${MAINNET_PUBLIC_AT}) · public mint opens` },
                     { k: "Call", v: <code className="mono small break">setClaims(root, {MAINNET_FREE_MINT_AT}, {MAINNET_PUBLIC_AT})</code> },
                   ]
                 : []),
-              { k: "Reserve left", v: fmtInt(genesis.reserve - genesis.reserveMinted) },
+              { k: "Team reserve left", v: fmtInt(genesis.reserve - genesis.reserveMinted) },
               { k: "From wallet", v: chain ? <span className="mono small">{short(chain.account)}</span> : "—" },
             ]}
           />

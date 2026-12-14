@@ -37,10 +37,15 @@
  *   RECOVERY_DELAY_SECONDS (3 days)
  *   DEPLOY_GENESIS=1       create and seal the Genesis collection (always on 31337).
  *                          GENESIS_PRICE_ETH is required off the dev chain (see
- *                          scripts/genesis-price.ts); GENESIS_SUPPLY (3333),
- *                          GENESIS_PER_WALLET (3), GENESIS_RESERVE (333: the free team reserve out
- *                          of the supply, set with setReserve before the seal; the public can mint
- *                          at most supply - reserve). Genesis is created by the deployer for
+ *                          scripts/genesis-price.ts; Dec 18 plan: 0.00048, shown in the app as
+ *                          "Free mint · 0.00048 ETH platform fee per NFT" (~0.70 USD), but on
+ *                          chain it is simply the mint price, paid in every GTD and public mint
+ *                          and paid out like any mint price: primary fee to PROTOCOL_PAYOUT, the
+ *                          rest to GENESIS_PAYOUT); GENESIS_SUPPLY (3333),
+ *                          GENESIS_PER_WALLET (2: in total, GTD and public mints together),
+ *                          GENESIS_RESERVE (111: the free team reserve out of the supply, set with
+ *                          setReserve before the seal; the public and GTD mints can reach at most
+ *                          supply - unminted reserve until CLAIM_END). Genesis is created by the deployer for
  *                          account 1, so it needs TREASURY_COSIGNER = deployer.
  *                          Off the dev chain the price must be inside GENESIS_PRICE_MIN_ETH
  *                          (0.0001) .. GENESIS_PRICE_MAX_ETH (0.01). GENESIS_PRICE_USD (optional,
@@ -49,21 +54,25 @@
  *                          public mint opening time. It is immutable once Genesis is created, so
  *                          off the dev chain it must be in the future and at most 30 days ahead.
  *   CLAIM_START, CLAIM_END (unix seconds, optional, both or neither; DEPLOY_GENESIS only): the
- *                          Genesis free-claim window [CLAIM_START, CLAIM_END). The script sends
+ *                          Genesis GTD (guaranteed) window [CLAIM_START, CLAIM_END): wallets on the
+ *                          Merkle list (testnet top 111 + approved WL) mint with claimMint, PAID at
+ *                          the normal price, up to GENESIS_PER_WALLET, from the public supply (not
+ *                          the reserve), counted in mintedBy with the public mint. The script sends
  *                          setClaims(0x0, CLAIM_START, CLAIM_END) after the seal, while the deployer
  *                          is still cosigner of account 1: NO claim root at deploy. The root is set
  *                          later (Thursday) by the cosigner of account 1 with
  *                          setClaims(root, CLAIM_START, CLAIM_END) (scripts/claim-root.ts prints
  *                          the exact arguments); that is possible until CLAIM_START, after which
- *                          the window is final. From CLAIM_END on, reserveMint and claims stop and
+ *                          the window is final. From CLAIM_END on, reserveMint and GTD mints stop and
  *                          every unminted reserve token joins the public supply automatically
  *                          (publicCap() = maxSupply). So the team must reserveMint its share BEFORE
  *                          CLAIM_END. CLAIM_END should equal GENESIS_START (the public opens when
- *                          the claims close); on mainnet a difference stops the script unless
+ *                          the GTD window closes, so nobody else can mint during it); on mainnet a difference stops the script unless
  *                          CLAIM_END_DIFFERS_OK=1. Both must be in the future, CLAIM_START < CLAIM_END,
  *                          at most 30 days ahead. Mainnet plan (Fri Dec 18 2026): GENESIS_START =
  *                          CLAIM_END = 1797604200 (14:30 UTC), CLAIM_START = 1797600600 (13:30 UTC);
- *                          team reserveMint of 222 at 13:00 UTC (1797598800). A window already on
+ *                          team reserveMint of 111 at 13:00 UTC (1797598800); price 0.00048 ETH,
+ *                          2 per wallet, reserve 111. A window already on
  *                          chain is left alone when it matches, has a root, or has started.
  *   GENESIS_RESUME=0x...   continue the setup of a Genesis collection that was created but not
  *                          sealed (a run that stopped halfway). Deploys nothing new: reads what
@@ -169,7 +178,7 @@ const genesisTraits = () =>
 const deploymentFile = join(here, "..", "..", "app", "public", "deployments", `${chainId}.json`);
 const TRAIT_BATCH = 6;
 /// Free team reserve of Genesis (setReserve before the seal). Also used by GENESIS_RESUME.
-const genesisReserve = BigInt(env("GENESIS_RESERVE", "333"));
+const genesisReserve = BigInt(env("GENESIS_RESERVE", "111"));
 /// Public mint opening time of Genesis (immutable once created).
 const genesisStart = BigInt(env("GENESIS_START", "0"));
 {
@@ -177,7 +186,7 @@ const genesisStart = BigInt(env("GENESIS_START", "0"));
   if (genesisStart < 0n || (genesisStart !== 0n && (genesisStart <= now || genesisStart > now + 30n * 86400n)))
     throw new Error(`GENESIS_START ${genesisStart} must be 0 or a unix time in the next 30 days`);
 }
-/// Free-claim window of Genesis (setClaims with root 0 after the seal); undefined = none.
+/// GTD window of Genesis (setClaims with root 0 after the seal); undefined = none.
 const claimWindow = (() => {
   const s = process.env.CLAIM_START ?? "";
   const e = process.env.CLAIM_END ?? "";
@@ -188,11 +197,11 @@ const claimWindow = (() => {
   const end = BigInt(e);
   const now = BigInt(Math.floor(Date.now() / 1000));
   if (start <= now || end <= start || end > now + 30n * 86400n) {
-    throw new Error(`claim window ${start}..${end} must satisfy now < CLAIM_START < CLAIM_END <= now + 30 days`);
+    throw new Error(`GTD window ${start}..${end} must satisfy now < CLAIM_START < CLAIM_END <= now + 30 days`);
   }
-  if (genesisReserve === 0n) throw new Error("a claim window needs GENESIS_RESERVE > 0");
+  if (genesisReserve === 0n) throw new Error("a GTD window needs GENESIS_RESERVE > 0 (setClaims requires a reserve)");
   if (genesisStart !== end) {
-    const msg = `CLAIM_END ${end} differs from GENESIS_START ${genesisStart}: the public mint would not open exactly when the claims close`;
+    const msg = `CLAIM_END ${end} differs from GENESIS_START ${genesisStart}: the public mint would not open exactly when the GTD window closes`;
     if (chainId === MAINNET && process.env.CLAIM_END_DIFFERS_OK !== "1") throw new Error(`${msg} (set CLAIM_END_DIFFERS_OK=1 if intended)`);
     console.log(`WARNING: ${msg}`);
   }
@@ -274,11 +283,11 @@ async function ensureClaimWindow(address: Address) {
   const [root, start, end] = await Promise.all([col.read.claimRoot(), col.read.claimStart(), col.read.claimEnd()]);
   const now = BigInt((await publicClient.getBlock({ blockTag: "latest" })).timestamp);
   if (start === claimWindow.start && end === claimWindow.end) {
-    console.log(`Genesis claim window already ${start}..${end}`);
+    console.log(`Genesis GTD window already ${start}..${end}`);
     return;
   }
   if (BigInt(root) !== 0n || (start !== 0n && now >= start)) {
-    console.log(`WARNING: Genesis claim window on-chain is ${start}..${end} (root ${root}); left as is`);
+    console.log(`WARNING: Genesis GTD window on-chain is ${start}..${end} (root ${root}); left as is`);
     return;
   }
   const r = await publicClient.waitForTransactionReceipt({
@@ -287,7 +296,7 @@ async function ensureClaimWindow(address: Address) {
   if (r.status !== "success") throw new Error(`setClaims ${r.transactionHash} reverted`);
   gasUsed += r.gasUsed;
   console.log(
-    `Genesis claim window set: ${new Date(Number(claimWindow.start) * 1000).toISOString()} .. ` +
+    `Genesis GTD window set: ${new Date(Number(claimWindow.start) * 1000).toISOString()} .. ` +
       `${new Date(Number(claimWindow.end) * 1000).toISOString()} (no root yet: the cosigner of account 1 sets it with setClaims before the start)`,
   );
 }
@@ -597,7 +606,7 @@ if (recoveryDelay < 3600n || recoveryDelay > 90n * 86_400n) throw new Error("REC
 
 const deployGenesis = DEV || process.env.DEPLOY_GENESIS === "1";
 const genesisSupply = BigInt(env("GENESIS_SUPPLY", "3333"));
-const genesisPerWallet = BigInt(env("GENESIS_PER_WALLET", "3"));
+const genesisPerWallet = BigInt(env("GENESIS_PER_WALLET", "2"));
 const genesisPrice = deployGenesis
   ? parseEther(DEV ? env("GENESIS_PRICE_ETH", "0.01") : required("GENESIS_PRICE_ETH", "off the dev chain when DEPLOY_GENESIS=1"))
   : 0n;
@@ -684,11 +693,11 @@ const summary: [string, string][] = [
   [
     "Genesis",
     deployGenesis
-      ? `yes: price ${formatEther(genesisPrice)} ETH${genesisUsd ? ` (~${genesisUsd} USD per genesis-price.ts)` : ""}, supply ${genesisSupply} (team reserve ${genesisReserve}, free), ${genesisPerWallet} per wallet, public mint opens ${genesisStart === 0n ? "when sealed" : new Date(Number(genesisStart) * 1000).toISOString()}`
+      ? `yes: price ${formatEther(genesisPrice)} ETH${genesisUsd ? ` (~${genesisUsd} USD per genesis-price.ts)` : ""}, supply ${genesisSupply} (team reserve ${genesisReserve}, free), ${genesisPerWallet} per wallet in total (GTD + public), public mint opens ${genesisStart === 0n ? "when sealed" : new Date(Number(genesisStart) * 1000).toISOString()}`
       : "no",
   ],
   [
-    "Genesis claim window",
+    "Genesis GTD window (paid)",
     deployGenesis && claimWindow
       ? `${new Date(Number(claimWindow.start) * 1000).toISOString()} .. ${new Date(Number(claimWindow.end) * 1000).toISOString()} ` +
         `(setClaims with no root; unminted reserve released to the public at the end)`

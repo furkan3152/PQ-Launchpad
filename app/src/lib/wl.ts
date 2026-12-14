@@ -5,8 +5,8 @@
  * Genesis WL post: like, reply, quote it with the card), make their personal WL card (lib/wlcard.ts), post it on X, then sign one
  * message that ties their wallet to their X handle and send the two post links. The team reviews
  * every application in the admin panel (Pebbles admin, "WL applications"). Approved wallets go into
- * the Genesis free-mint claim list (claims list label "wl") and mint one Genesis free in the free-mint
- * window on mainnet, with the same wallet.
+ * the Genesis guaranteed (GTD) mint list (claims list label "wl") and may mint up to 2 Genesis in the
+ * GTD window on mainnet (free mint with a 0.00048 ETH platform fee per NFT), with the same wallet.
  *
  * Message signed by the applicant's wallet (EIP-191 personal_sign), exactly:
  *   Qwaddle Genesis WL\nWallet: <0x address, lowercase>\nX: @<handle>\nIssued: <ISO 8601 UTC>

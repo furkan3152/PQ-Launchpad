@@ -74,12 +74,12 @@ export interface Collection {
   reserve: bigint;
   reserveMinted: bigint;
   /**
-   * Merkle root of the free reserve claims (claimReserve), 0x00…0 when there are none or the
-   * deployment predates claims.
+   * Merkle root of the guaranteed (GTD) mint list (claimMint; claimReserve on older
+   * deployments), 0x00…0 when there is none or the deployment predates claims.
    */
   claimRoot: Hex;
   /**
-   * Free-mint (claim) window [claimStart, claimEnd), unix seconds; 0n when none is set. null on
+   * GTD (claim) window [claimStart, claimEnd), unix seconds; 0n when none is set. null on
    * collections whose contract has no window (testnet v6 and older, partner drops): claims there
    * follow the public sale window, and the reserve is never released to the public.
    */
@@ -87,17 +87,17 @@ export interface Collection {
   claimEnd: bigint | null;
 }
 
-/** The collection has a free-mint window on chain (claimEnd set; the contract supports it). */
+/** The collection has a GTD window on chain (claimEnd set; the contract supports it). */
 export const hasWindow = (c: Pick<Collection, "claimEnd" | "reserve">) => c.reserve > 0n && c.claimEnd !== null && c.claimEnd > 0n;
 
 /**
- * True once the free-mint window has ended: the contract then releases every unminted reserve
+ * True once the GTD window has ended: the contract then releases every unminted reserve
  * token to the public mint (publicCap() = maxSupply) and reserveMint / claims stop for good.
  */
 export const released = (c: Pick<Collection, "claimEnd">, now: number = nowSec()) => c.claimEnd !== null && c.claimEnd > 0n && BigInt(now) >= c.claimEnd;
 
 /**
- * Supply the public mint sells: maxSupply minus the reserve, and once the free-mint window
+ * Supply the public mint sells (GTD mints included): maxSupply minus the reserve, and once the GTD window
  * has ended, maxSupply minus the reserve actually minted (the rest was released to the public).
  */
 export const publicSupply = (c: Collection, now: number = nowSec()) => {
@@ -105,12 +105,12 @@ export const publicSupply = (c: Collection, now: number = nowSec()) => {
   return c.maxSupply > held ? c.maxSupply - held : 0n;
 };
 
-/** Tokens the public mint has sold (team reserve mints and free mints left out). */
+/** Tokens sold from the public supply (GTD and public mints; team reserve mints left out). */
 export const publicMinted = (c: Collection) => (c.totalMinted > c.reserveMinted ? c.totalMinted - c.reserveMinted : 0n);
 
 /**
  * Tokens the public can still mint, as the contract's publicCap() counts them: the unminted
- * reserve is held back until the free-mint window ends, then it is for sale too.
+ * reserve is held back until the GTD window ends, then it is for sale too.
  */
 export const publicLeft = (c: Collection, now: number = nowSec()) => {
   const cap = released(c, now) ? c.maxSupply : c.maxSupply - (c.reserve - c.reserveMinted);
@@ -128,10 +128,10 @@ export function supplyText(c: Collection, opts: { reserveMinted?: boolean; now?:
   if (c.reserve === 0n) return null;
   const now = opts.now ?? nowSec();
   if (hasWindow(c)) {
-    // Team + free mint share the reserve; whatever of it is unminted when the free mint ends
-    // joins the public supply on chain.
-    if (released(c, now)) return `${fmtN(c.maxSupply)} total · ${fmtN(c.reserveMinted)} team + free mint · ${fmtN(publicSupply(c, now))} public`;
-    return `${fmtN(c.maxSupply)} total · ${fmtN(c.reserve)} team + free mint${opts.reserveMinted ? ` (${fmtN(c.reserveMinted)} minted)` : ""} · ${fmtN(publicSupply(c, now))} public + unminted free-mint spots`;
+    // The reserve is the team's only (the GTD phase mints from the public supply); whatever
+    // of it is unminted when the GTD window ends joins the public supply on chain.
+    if (released(c, now)) return `${fmtN(c.maxSupply)} total · ${fmtN(c.reserveMinted)} team · ${fmtN(publicSupply(c, now))} GTD & public`;
+    return `${fmtN(c.maxSupply)} total · ${fmtN(c.reserve)} team${opts.reserveMinted ? ` (${fmtN(c.reserveMinted)} minted)` : ""} · ${fmtN(publicSupply(c, now))} GTD & public + unminted team reserve`;
   }
   const res = opts.reserveMinted ? ` (${fmtN(c.reserveMinted)} minted)` : "";
   return `${fmtN(c.maxSupply)} total · ${fmtN(c.reserve)} team reserve${res} · ${fmtN(publicSupply(c))} public`;
@@ -190,7 +190,7 @@ export async function readCollection(r: Reader, address: Address): Promise<Colle
       read<bigint>("reserve").catch(() => 0n),
       read<bigint>("reserveMinted").catch(() => 0n),
       read<Hex>("claimRoot").catch(() => ZERO32),
-      // Missing on contracts without a free-mint window (testnet v6, partner drops): null.
+      // Missing on contracts without a GTD window (testnet v6, partner drops): null.
       read<bigint>("claimStart").then(BigInt, () => null),
       read<bigint>("claimEnd").then(BigInt, () => null),
     ]);

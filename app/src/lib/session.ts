@@ -865,23 +865,28 @@ export async function mint(c: Chain, collection: Address, quantity: bigint, toAc
 }
 
 /**
- * Claims one free reserve token for the connected wallet (collection.claimReserve) into
- * `toAccountId`, with the wallet's Merkle proof from the claim list. Free: no ETH is sent.
- * Simulated first, so a refused claim (not open, already claimed, bad proof) fails before
- * the wallet opens. The token joins the same commit-reveal draw as a mint.
+ * Mints `quantity` (1..2 on Genesis) in the guaranteed (GTD) phase for the connected wallet
+ * (collection.claimMint) into `toAccountId`, with the wallet's Merkle proof from the list.
+ * Paid like a public mint: `value` = price * quantity (on Genesis the price is the small
+ * platform fee), with the same primary fee split and payout. It counts toward the wallet's
+ * maxPerWallet together with public mints. Simulated first, so a refused mint (not open,
+ * wallet limit, bad proof, wrong payment) fails before the wallet opens. The tokens join the
+ * same commit-reveal draw as any mint.
  */
-export async function claimReserve(c: Chain, collection: Address, proof: readonly Hex[], toAccountId: bigint) {
+export async function claimMint(c: Chain, collection: Address, proof: readonly Hex[], quantity: bigint, toAccountId: bigint, value: bigint) {
+  // The payment goes straight to `collection`; never send it to a contract the factory did not make.
   await assertCollection(c, collection);
-  const args = [proof, toAccountId] as const;
-  await c.publicClient.simulateContract({ address: collection, abi: collectionAbi, functionName: "claimReserve", args, account: c.account });
+  const args = [proof, quantity, toAccountId] as const;
+  await c.publicClient.simulateContract({ address: collection, abi: collectionAbi, functionName: "claimMint", args, value, account: c.account });
   return wait(c, await c.walletClient.writeContract({
     address: collection,
     abi: collectionAbi,
-    functionName: "claimReserve",
+    functionName: "claimMint",
     args,
+    value,
     account: c.account,
     chain: c.walletClient.chain,
-    gas: await collectionGas(c, { address: collection, abi: collectionAbi, functionName: "claimReserve", args, account: c.account } as never),
+    gas: await collectionGas(c, { address: collection, abi: collectionAbi, functionName: "claimMint", args, value, account: c.account } as never),
   }));
 }
 
@@ -904,8 +909,8 @@ export async function reserveMint(c: Chain, collection: Address, quantity: bigin
 }
 
 /**
- * Sets the free-mint list and its window [start, end) (unix seconds) on a collection with a
- * reserve and a free-mint window (setClaims). Only the creator account's current cosigner
+ * Sets the GTD mint list and its window [start, end) (unix seconds) on a collection with a
+ * reserve and a GTD window (setClaims). Only the creator account's current cosigner
  * (the house account for Genesis) may call it, and only before the current window starts;
  * from then on it is final. Simulated first so a refusal costs nothing.
  */
@@ -915,7 +920,7 @@ export async function setClaims(c: Chain, collection: Address, root: Hex, start:
   return wait(c, await c.walletClient.writeContract({ ...request, account: c.account, chain: c.walletClient.chain }));
 }
 
-/** setClaimRoot(bytes32) of the collections deployed before the free-mint window (testnet v6). */
+/** setClaimRoot(bytes32) of the collections deployed before the GTD window (testnet v6). */
 const legacyClaimRootAbi = [
   { inputs: [{ internalType: "bytes32", name: "root", type: "bytes32" }], name: "setClaimRoot", outputs: [], stateMutability: "nonpayable", type: "function" },
 ] as const;

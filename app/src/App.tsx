@@ -90,7 +90,7 @@ function ResetNotice() {
   return (
     <div className="strip" role="status">
       <span>
-        Testnet was redeployed with the new contracts (free Genesis claims for winners, launches open to everyone). Vaults and NFTs from the earlier test contracts stay on those contracts and are not shown here; open a new vault to keep testing.
+        Testnet was redeployed with the new contracts (guaranteed Genesis mint for winners, launches open to everyone). Vaults and NFTs from the earlier test contracts stay on those contracts and are not shown here; open a new vault to keep testing.
       </span>
       <button
         type="button"

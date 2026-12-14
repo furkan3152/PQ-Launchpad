@@ -1,15 +1,17 @@
 /**
- * Reserve claim list: builds the Merkle root for QwaddleCollection.setClaims and one proof
- * per wallet for QwaddleCollection.claimReserve. Offline; reads one file, writes one file,
+ * GTD (guaranteed) mint list: builds the Merkle root for QwaddleCollection.setClaims and one
+ * proof per wallet for QwaddleCollection.claimMint. Offline; reads one file, writes one file,
  * sends nothing.
  *
  *   CLAIM_START=<unix> CLAIM_END=<unix> npx tsx scripts/claim-root.ts <addresses.json> [out.json=claims.json]
  *
- * CLAIM_START / CLAIM_END (optional, both or neither): the claim window [start, end). With
+ * CLAIM_START / CLAIM_END (optional, both or neither): the GTD window [start, end). With
  * them the script prints the exact setClaims(root, start, end) arguments to send. Use the
  * same values the deploy used (deploy.ts CLAIM_START / CLAIM_END), or read claimStart() and
  * claimEnd() from Genesis: resending different times moves the window. Mainnet plan
  * (Fri Dec 18 2026): CLAIM_START=1797600600 (13:30 UTC) CLAIM_END=1797604200 (14:30 UTC).
+ * The list is the top 111 testnet Pebbles season-1 wallets plus every approved Genesis WL
+ * wallet (no fixed size; it only has to stay far below the public supply).
  *
  * Input: a JSON array of wallet addresses (or {"addresses": [...]}). Every entry must be a
  * 20-byte hex address; a mixed-case address must carry a valid EIP-55 checksum (a typo is
@@ -18,7 +20,7 @@
  *
  * Output: {"root", "count", "claims": {"<checksummed address>": ["0x..", ...]}}. The tree is
  * @openzeppelin/merkle-tree's StandardMerkleTree for ["address"], whose leaf is
- * keccak256(bytes.concat(keccak256(abi.encode(wallet)))), exactly what claimReserve hashes.
+ * keccak256(bytes.concat(keccak256(abi.encode(wallet)))), exactly what claimMint hashes.
  * Before writing, every proof is checked twice: with StandardMerkleTree.verify, and with an
  * independent re-implementation of the contract's check (OpenZeppelin MerkleProof: sorted
  * pairs) using viem's keccak256. The script refuses to write anything if one fails.
@@ -26,8 +28,12 @@
  * Next steps (by the team, not this script): the house account's cosigner calls
  * setClaims(root, start, end) on Genesis BEFORE start (from start on the window is final and
  * cannot be changed or cancelled); the app serves each wallet its proof from the output file.
- * A wallet can claim once ever. From `end` on, claims and reserveMint stop and every unminted
- * reserve token joins the public supply automatically.
+ * Inside the window a listed wallet mints with claimMint(proof, quantity, accountId), PAYING
+ * the normal price (Genesis: 0.00048 ETH per NFT), up to maxPerWallet (2), from the public
+ * supply (not the team reserve). Those mints count in mintedBy, so the same wallet cannot mint
+ * more in the public phase. The public mint opens at `end` (GENESIS_START = CLAIM_END), so
+ * nobody else can mint during the window. From `end` on, GTD mints and reserveMint stop and
+ * every unminted team reserve token joins the public supply automatically.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { StandardMerkleTree } from "@openzeppelin/merkle-tree";
@@ -99,7 +105,7 @@ console.log(`root: ${root}`);
 console.log(`all ${wallets.length} proofs verified; wrote ${outPath}`);
 const iso = (t: bigint) => new Date(Number(t) * 1000).toISOString();
 if (claimWindow) {
-  console.log(`window: ${iso(claimWindow.start)} .. ${iso(claimWindow.end)} (claims allowed while start <= now < end)`);
+  console.log(`window: ${iso(claimWindow.start)} .. ${iso(claimWindow.end)} (GTD mints allowed while start <= now < end)`);
   console.log("send from the cosigner of account 1, before CLAIM_START, on the Genesis collection:");
   console.log(`  setClaims(${root}, ${claimWindow.start}, ${claimWindow.end})`);
   console.log(`  cast-style args: ${JSON.stringify([root, claimWindow.start.toString(), claimWindow.end.toString()])}`);

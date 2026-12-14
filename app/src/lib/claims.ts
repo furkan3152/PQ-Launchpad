@@ -1,10 +1,12 @@
 /**
- * Free Genesis claims (collection.claimReserve). The house cosigner publishes a Merkle root
- * on chain (claimRoot); the list itself, with one proof per wallet, is a static file the site
+ * Guaranteed (GTD) Genesis mint list (collection.claimMint): testnet winners and approved WL
+ * wallets may each mint up to maxPerWallet (2 on Genesis), paying the normal mint price, inside
+ * the GTD window [claimStart, claimEnd). The house cosigner publishes a Merkle root on chain
+ * (claimRoot); the list itself, with one proof per wallet, is a static file the site
  * serves: /claims/<chainId>-<collection lowercase>.json, shaped
  *   { "root": "0x…", "claims": { "<address>": ["0x…", …] } }
  * (addresses checksummed or lowercase). A file whose root is not the on-chain claimRoot is
- * ignored (and logged): a stale file must never offer a claim the contract would refuse.
+ * ignored (and logged): a stale file must never offer a mint the contract would refuse.
  */
 import { concat, encodeAbiParameters, keccak256, type Address, type Hex } from "viem";
 import { collectionAbi } from "../abi.generated";
@@ -49,7 +51,7 @@ export function loadClaimsFile(chainId: number, collection: string): Promise<Cla
       // A static host may answer a missing file with index.html (SPA fallback).
       if (!(res.headers.get("content-type") ?? "").includes("json")) return null;
       const parsed = parseClaims(await res.json().catch(() => null));
-      if (!parsed) console.warn(`[claims] ${path} is malformed; free claims are hidden.`);
+      if (!parsed) console.warn(`[claims] ${path} is malformed; the GTD mint is hidden.`);
       return parsed;
     });
     fileCache.set(path, p);
@@ -64,29 +66,34 @@ export async function readClaimRoot(r: Reader, collection: Address): Promise<Hex
 
 export type ClaimState =
   | { kind: "none" }
-  /** On the list (file root matches the chain). */
-  | { kind: "eligible"; proof: Hex[]; claimed: boolean; count: number };
+  /**
+   * On the list (file root matches the chain). `minted` = mintedBy(wallet) on chain (GTD and
+   * public mints together), `remaining` = maxPerWallet - minted (never below 0).
+   */
+  | { kind: "eligible"; proof: Hex[]; minted: bigint; remaining: bigint; count: number };
 
 /**
- * Whether `wallet` can claim on `collection`: claimRoot set on chain, a claims file with the
- * same root, and the wallet in it (case-insensitive). `claimed` comes from the contract.
+ * Whether `wallet` can mint in the GTD phase of `collection`: claimRoot set on chain, a claims
+ * file with the same root, and the wallet in it (case-insensitive). The wallet limit is shared
+ * with the public mint, so what is left comes from mintedBy and maxPerWallet.
  */
-export async function claimStateFor(r: Reader, collection: Address, claimRoot: Hex, wallet: Address | null): Promise<ClaimState> {
+export async function claimStateFor(r: Reader, collection: Address, claimRoot: Hex, maxPerWallet: bigint, wallet: Address | null): Promise<ClaimState> {
   if (!claimRoot || claimRoot.toLowerCase() === ZERO_ROOT || !wallet) return { kind: "none" };
   const file = await loadClaimsFile(r.chainId, collection);
   if (!file) return { kind: "none" };
   if (file.root !== claimRoot.toLowerCase()) {
-    console.warn(`[claims] the claim list root ${file.root} does not match claimRoot ${claimRoot} on chain; free claims are hidden.`);
+    console.warn(`[claims] the claim list root ${file.root} does not match claimRoot ${claimRoot} on chain; the GTD mint is hidden.`);
     return { kind: "none" };
   }
   const proof = file.claims.get(wallet.toLowerCase());
   if (!proof) return { kind: "none" };
   if (!verifyProof(claimRoot, wallet, proof)) {
-    console.warn(`[claims] the proof of ${wallet} in the claim list does not match claimRoot; free claims are hidden.`);
+    console.warn(`[claims] the proof of ${wallet} in the claim list does not match claimRoot; the GTD mint is hidden.`);
     return { kind: "none" };
   }
-  const claimed = (await r.publicClient.readContract({ address: collection, abi: collectionAbi, functionName: "claimed", args: [wallet] })) as boolean;
-  return { kind: "eligible", proof, claimed, count: file.claims.size };
+  const minted = (await r.publicClient.readContract({ address: collection, abi: collectionAbi, functionName: "mintedBy", args: [wallet] })) as bigint;
+  const remaining = maxPerWallet > minted ? maxPerWallet - minted : 0n;
+  return { kind: "eligible", proof, minted, remaining, count: file.claims.size };
 }
 
 /** Number of wallets on a collection's claim list (null when no matching file). */
@@ -97,7 +104,7 @@ export async function claimCount(chainId: number, collection: string, claimRoot:
 }
 
 /**
- * The leaf claimReserve checks for `wallet`: OpenZeppelin StandardMerkleTree over ["address"],
+ * The leaf claimMint checks for `wallet`: OpenZeppelin StandardMerkleTree over ["address"],
  * keccak256(bytes.concat(keccak256(abi.encode(wallet)))).
  */
 export function claimLeaf(wallet: Address): Hex {
@@ -118,29 +125,13 @@ export function badProofs(root: Hex, claims: Iterable<[string, readonly Hex[]]>)
   return bad;
 }
 
-/** Friendly text for the claim errors (also added to chain.ts error texts). */
+/** Friendly text for the GTD mint errors (also added to chain.ts error texts). */
 export const CLAIM_ERRORS: Record<string, string> = {
-  ClaimClosed: "The free mint is not open right now. You can still mint in the public phase.",
-  AlreadyClaimed: "This wallet already minted its free Genesis.",
-  BadProof: "This wallet is not on the free mint list (the proof was refused).",
-  SoldOut: "All free-mint spots are taken.",
-  MintClosed: "The free mint is not open yet.",
-  NotSealed: "The collection is not sealed yet, so the free mint has not opened.",
-  ReserveReleased: "The free mint has ended. You can still mint in the public phase.",
+  ClaimClosed: "The guaranteed (GTD) mint is not open right now. You can still mint in the public phase.",
+  BadProof: "This wallet is not on the guaranteed (GTD) mint list (the proof was refused).",
+  WalletLimit: "This wallet already minted its maximum (2 per wallet across the GTD and public phases).",
+  WrongPayment: "The payment did not match the mint price. Reload the page and try again.",
+  BadQuantity: "Choose 1 or 2.",
+  SoldOut: "Sold out.",
+  NotSealed: "The collection is not sealed yet, so the GTD mint has not opened.",
 };
-
-/**
- * How many wallets of the claim list have minted their free token: claimed(wallet) for every
- * wallet in the claims file, read together (one multicall). Exact, needs no event scan, and
- * works on any RPC. null when there is no claims file matching the on-chain root.
- */
-export async function claimProgress(r: Reader, collection: Address, claimRoot: Hex): Promise<{ list: number; minted: number } | null> {
-  if (!claimRoot || claimRoot.toLowerCase() === ZERO_ROOT) return null;
-  const file = await loadClaimsFile(r.chainId, collection).catch(() => null);
-  if (!file || file.root !== claimRoot.toLowerCase()) return null;
-  const wallets = [...file.claims.keys()] as Address[];
-  const flags = await Promise.all(
-    wallets.map((w) => r.publicClient.readContract({ address: collection, abi: collectionAbi, functionName: "claimed", args: [w] }) as Promise<boolean>),
-  );
-  return { list: wallets.length, minted: flags.filter(Boolean).length };
-}
