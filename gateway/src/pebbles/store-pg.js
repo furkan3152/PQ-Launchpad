@@ -459,8 +459,10 @@ export function createPgStore({ databaseUrl, poolMax = 4, log = () => {}, env = 
             await wlLog(c, a.wallet, "apply", logDetail);
             return { row: wlRow(ins.rows[0]) };
           }
-          const cur = (await c.query("SELECT status FROM pebbles_wl WHERE wallet=$1 FOR UPDATE", [a.wallet])).rows[0];
+          const cur = (await c.query("SELECT status, x_handle_lc FROM pebbles_wl WHERE wallet=$1 FOR UPDATE", [a.wallet])).rows[0];
           if (cur.status !== "pending") return { conflict: "reviewed" };
+          // Unsigned re-applies keep the handle (nobody can take over another wallet's application).
+          if (a.sameHandleOnly && cur.x_handle_lc !== a.xHandle.toLowerCase()) return { conflict: "wallet" };
           const up = await c.query(
             `UPDATE pebbles_wl SET x_handle=$2, x_handle_lc=$3, share_url=$4, reply_url=$5, message=$6, signature=$7, ip_hash=$8, updated_at=$9
              WHERE wallet=$1 RETURNING *`,

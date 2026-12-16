@@ -209,7 +209,9 @@ All JSON, same CORS and per-IP rate limit as the RPC (1 token per request); no I
 - `GET /pebbles/claim/:snapshotId/:address` → `{root, eligible, proof}` for a **finalized** snapshot.
 
 **Genesis WL.** Applicants follow `WL_X_ACCOUNT`, like and reply to the post `WL_TWEET_ID`, post
-their WL card on X, then sign (EIP-191 `personal_sign`, at most 10 min old, 2 min in the future):
+their WL card on X, then send the wallet they will mint with (typed in: no wallet connection and
+no signature), their X handle and the two post links. Older clients may still send a signed body
+(EIP-191 `personal_sign`, at most 10 min old, 2 min in the future) instead of `wallet`:
 
 ```
 Qwaddle Genesis WL
@@ -222,8 +224,8 @@ The team reviews every application by hand; approved wallets are written to the 
 (admin `wl/sync-list`) and, with the same wallet, mint up to 2 Genesis (paid, the 0.00048 ETH
 platform fee per item, i.e. the mint price) with `claimMint` in the GTD window, 13:30–14:30 UTC.
 
-- `GET /pebbles/wl/config` → `{open, opensAt|null, closesAt, account, tweetId, message}` (`message`: the template above).
-- `POST /pebbles/wl/apply` `{message, signature, xHandle, shareUrl, replyUrl}` (body ≤ 8 KiB). `xHandle` (1-15 of `A-Za-z0-9_`, a leading `@` is dropped) must equal the handle in the message (any case); `shareUrl` (the card post) and `replyUrl` (the reply to the article) must be two different posts of that handle on `https://(www.|mobile.)?(x|twitter).com/<handle>/status/<id>`, stored as `https://x.com/<handle>/status/<id>`. → `{ok, application: {wallet, xHandle, status, createdAt, updatedAt}}` (unix seconds). Re-applying while `pending` updates the handle and links. 400 bad message/handle/links, stale or future time; 401 signer ≠ wallet; 403 `WL applications are closed` (outside `opensAt ≤ now < closesAt`); 409 `already reviewed` (approved or rejected) or `this X account already applied with another wallet` (one X account per live wallet application, enforced by a partial unique index on non-rejected rows: rejecting a squatter frees the handle); 413 body too large; 429 more than 30 apply calls from one IP in an hour (on top of the global limiter); 503 a bad `WL_*` setting.
+- `GET /pebbles/wl/config` → `{open, opensAt|null, closesAt, account, tweetId, message}` (`message`: the legacy signed template above).
+- `POST /pebbles/wl/apply` `{wallet, xHandle, shareUrl, replyUrl}` (body ≤ 8 KiB). `wallet`: `0x` + 40 hex (any case, stored lowercase; not the zero address). `xHandle`: 1-15 of `A-Za-z0-9_`, a leading `@` is dropped; `shareUrl` (the card quote) and `replyUrl` (the reply to the WL post) must be two different posts of that handle on `https://(www.|mobile.)?(x|twitter).com/<handle>/status/<id>`, stored as `https://x.com/<handle>/status/<id>`. Legacy body: `{message, signature, xHandle, shareUrl, replyUrl}` (`wallet` optional and must equal the message's), where `xHandle` must equal the handle in the message (any case) and the signer must be the message's wallet; `message`/`signature` are stored as empty strings for unsigned applications. → `{ok, application: {wallet, xHandle, status, createdAt, updatedAt}}` (unix seconds). Re-applying while `pending` updates the links; without a signature only with the same X handle as stored (any case), so nobody can take over another wallet's application (a signed re-apply may change the handle). 400 bad wallet/message/handle/links, stale or future time; 401 signer ≠ wallet (legacy body); 403 `WL applications are closed` (outside `opensAt ≤ now < closesAt`); 409 `already reviewed` (approved or rejected), `this wallet already applied with another X account` (unsigned re-apply with another handle) or `this X account already applied with another wallet` (one X account per live wallet application, enforced by a partial unique index on non-rejected rows: rejecting a squatter frees the handle); 413 body too large; 429 more than 30 apply calls from one IP in an hour (on top of the global limiter); 503 a bad `WL_*` setting.
 - `GET /pebbles/wl/application/:wallet` → `{wallet, xHandle, status, createdAt, updatedAt}`, 404 `no application`.
 
 Applications live in `pebbles_wl` (one row per wallet) and every apply, update and review is also

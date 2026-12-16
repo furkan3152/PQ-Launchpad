@@ -1,12 +1,14 @@
 /**
- * #/wl: Genesis WL campaign. Five steps: connect the wallet, follow @QwaddlePad, like and reply to
- * the Genesis WL post (like, reply), make the personal WL card (lib/wlcard.ts) and quote the post with it, then send the two post
- * links signed by the wallet (lib/wl.ts). The team reviews every application by hand; approved
- * wallets get a guaranteed (GTD) mint of 2 Genesis on mainnet in the GTD window with the same wallet.
+ * #/wl: Genesis WL campaign. Five steps: type the wallet address you will mint with (no wallet
+ * connection and no signature needed; a connected wallet can fill it in), follow @QwaddlePad, like
+ * and reply to the Genesis WL post, make the personal WL card (lib/wlcard.ts) and quote the post
+ * with it, then send the wallet, handle and two post links (lib/wl.ts). The team reviews every
+ * application by hand; approved wallets get a guaranteed (GTD) mint of 2 Genesis on mainnet in the
+ * GTD window with the same wallet.
  *
- * The X steps cannot be checked from here: clicking them only marks them "opened" (saved per
- * wallet in this browser), and the copy says the team checks every application.
- * Drafts (handle, links) are kept in localStorage so a reload or an API outage loses nothing.
+ * The X steps cannot be checked from here: clicking them only marks them "opened" (saved in this
+ * browser), and the copy says the team checks every application.
+ * Drafts (wallet, handle, links) are kept in localStorage so a reload or an API outage loses nothing.
  *
  * Copy rules: say "WL"; never say how many spots there are; "WL holders get a guaranteed mint
  * of 2 Genesis"; the only price said is the platform fee ("free mint, 0.00048 ETH platform fee
@@ -20,6 +22,7 @@ import {
   WL_X_ACCOUNT,
   applyWl,
   cleanHandle,
+  cleanWallet,
   followUrl,
   getWlApplication,
   getWlConfig,
@@ -28,7 +31,6 @@ import {
   postUrl,
   replyUrl,
   shareIntent,
-  wlMessage,
   type WlApplication,
   type WlConfig,
 } from "../lib/wl";
@@ -37,7 +39,7 @@ import { cardFileName, featuredTraits, renderWlCard, toPngBlob, wlCardInfo, type
 import { MAINNET_URL } from "../lib/launch";
 import { Badge, Button, Callout, Field, Icon, Input, Kicker, Qelvin, short, type IconName } from "../components/ui";
 
-/** Card shown before a wallet is connected. */
+/** Card shown until a valid wallet address is typed. */
 const SAMPLE_WALLET = "0x51ed000000000000000000000000000000c0ffee";
 const HERO_WALLETS = ["0x7777777777777777777777777777777777777777", "0xabcdefabcdefabcdefabcdefabcdefabcdef0001", "0x00000000000000000000000000000000000000aa"];
 const HERO_HANDLES = ["penguin_pal", "icefloe", "qwaddler"];
@@ -46,57 +48,43 @@ const HERO_HANDLES = ["penguin_pal", "icefloe", "qwaddler"];
 
 interface Draft {
   opened: { follow?: boolean; like?: boolean; reply?: boolean; post?: boolean };
+  wallet: string;
   handle: string;
   shareUrl: string;
   replyLink: string;
 }
-const EMPTY: Draft = { opened: {}, handle: "", shareUrl: "", replyLink: "" };
-const draftKey = (wallet: string | null) => `qwaddle:wl:v1:${wallet ? wallet.toLowerCase() : "anon"}`;
+const EMPTY: Draft = { opened: {}, wallet: "", handle: "", shareUrl: "", replyLink: "" };
+const DRAFT_KEY = "qwaddle:wl:v2";
+/** v1 drafts were kept per connected wallet; the anonymous one carries over. */
+const OLD_DRAFT_KEY = "qwaddle:wl:v1:anon";
 
-function readDraft(wallet: string | null): Draft {
+function readDraft(): Draft {
   try {
-    const raw = localStorage.getItem(draftKey(wallet));
+    const raw = localStorage.getItem(DRAFT_KEY) ?? localStorage.getItem(OLD_DRAFT_KEY);
     const d = raw ? (JSON.parse(raw) as Partial<Draft>) : {};
     return { ...EMPTY, ...d, opened: { ...(d.opened ?? {}) } };
   } catch {
     return { ...EMPTY, opened: {} };
   }
 }
-function writeDraft(wallet: string | null, d: Draft) {
+function writeDraft(d: Draft) {
   try {
-    localStorage.setItem(draftKey(wallet), JSON.stringify(d));
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(d));
   } catch {
     /* private mode: the draft lives for this visit only */
   }
 }
-/** The wallet's draft, filled in from what was done before connecting. */
-function mergedDraft(wallet: string | null): Draft {
-  const own = readDraft(wallet);
-  if (!wallet) return own;
-  const anon = readDraft(null);
-  return {
-    opened: { ...anon.opened, ...Object.fromEntries(Object.entries(own.opened).filter(([, v]) => v)) },
-    handle: own.handle || anon.handle,
-    shareUrl: own.shareUrl || anon.shareUrl,
-    replyLink: own.replyLink || anon.replyLink,
-  };
-}
 
 // ------------------------------------------------------------------ helpers
 
-const declinedSig = (e: unknown) => {
-  const c = (e as { code?: number; cause?: { code?: number } }).code ?? (e as { cause?: { code?: number } }).cause?.code;
-  return c === 4001 || /reject|denied|declined|cancel/i.test(String((e as Error)?.message ?? ""));
-};
-
 function applyErrorText(e: unknown): string {
-  if (declinedSig(e)) return "You declined the signature. Nothing was sent.";
   if (e instanceof PebblesError) {
     if (e.status === 0 || e.status === 503) return "The WL service cannot be reached right now. Your card and links are saved in this browser: try again in a minute.";
     if (e.status === 404) return "WL applications are not live yet. Your links are saved in this browser: try again soon.";
-    if (e.status === 401) return `The signature could not be checked (${e.message}). Check that your device clock is right and sign again.`;
-    if (e.status === 400 && /issued time/i.test(e.message)) return "Your device clock looks off, so the signature was refused. Set the clock to automatic and sign again.";
+    if (e.status === 400 && /wallet/i.test(e.message)) return "That wallet address was refused. Check it in step 1: 0x followed by 40 characters.";
     if (e.status === 409 && /reviewed/i.test(e.message)) return "This application was already reviewed, so it cannot be changed. Reload to see the result.";
+    if (e.status === 409 && /another X account/i.test(e.message)) return "This wallet already applied with another X account. Use that same X handle to update the application, or check the wallet address in step 1.";
+    if (e.status === 409 && /another wallet/i.test(e.message)) return "This X account already applied with another wallet. Apply once, with one wallet and one X account.";
     if (e.status === 429) return e.message;
     return e.message;
   }
@@ -150,9 +138,23 @@ function useCard(wallet: string, handle: string, delay = 300) {
 // ------------------------------------------------------------------ page
 
 export function Wl() {
-  const { chain, connectWallet, busy } = useApp();
-  const wallet = chain?.account ?? null;
+  const { chain } = useApp();
+  const connected = chain?.account ?? null;
   const now = useNow();
+
+  // drafts (the typed wallet lives in the draft too)
+  const [draft, setDraftState] = useState<Draft>(readDraft);
+  const setDraft = useCallback(
+    (f: (d: Draft) => Draft) =>
+      setDraftState((d) => {
+        const n = f(d);
+        writeDraft(n);
+        return n;
+      }),
+    [],
+  );
+  const markOpened = (k: keyof Draft["opened"]) => setDraft((d) => ({ ...d, opened: { ...d.opened, [k]: true } }));
+  const wallet = cleanWallet(draft.wallet);
 
   // config (falls back to the built-in values when the API has no WL routes yet)
   const [config, setConfig] = useState<WlConfig | null>(null);
@@ -195,19 +197,6 @@ export function Wl() {
     };
   }, [wallet, appTry]);
 
-  // drafts
-  const [draft, setDraftState] = useState<Draft>(() => mergedDraft(wallet));
-  useEffect(() => setDraftState(mergedDraft(wallet)), [wallet]);
-  const setDraft = useCallback(
-    (f: (d: Draft) => Draft) =>
-      setDraftState((d) => {
-        const n = f(d);
-        writeDraft(wallet, n);
-        return n;
-      }),
-    [wallet],
-  );
-  const markOpened = (k: keyof Draft["opened"]) => setDraft((d) => ({ ...d, opened: { ...d.opened, [k]: true } }));
   // A known application fills in the handle the wallet applied with.
   useEffect(() => {
     if (app?.xHandle && !draft.handle) setDraft((d) => ({ ...d, handle: app.xHandle }));
@@ -231,7 +220,7 @@ export function Wl() {
       <Hero closesAt={closesAt} closed={closed} notYet={notYet} opensAt={opensAt} />
 
       {app && <StatusPanel app={app} wallet={wallet!} closed={closed} />}
-      {!app && closed && <ClosedPanel connected={!!wallet && app === null && !appErr} />}
+      {!app && closed && <ClosedPanel checked={!!wallet && app === null && !appErr} />}
       {appErr && (
         <Callout tone="feet" icon="alert">
           <span>Could not check your application right now. {appErr}</span>{" "}
@@ -242,21 +231,14 @@ export function Wl() {
       )}
 
       <ol className="wl-steps" aria-label="How to apply">
-        <Step n={1} title="Connect your wallet" done={steps.wallet} doneLabel="Connected">
-          {wallet ? (
-            <p className="wl-p">
-              Connected as <span className="mono wl-addr">{short(wallet)}</span>. This is the wallet that mints, so apply with the one you will use on mainnet.
-            </p>
-          ) : (
-            <>
-              <p className="wl-p">Use the wallet you will mint with on mainnet. Applying only asks for a signature: no transaction, no gas.</p>
-              <div className="wl-actions">
-                <Button variant="primary" icon="wallet" loading={busy === "Connect wallet"} disabled={!!busy} onClick={() => void connectWallet()}>
-                  Connect wallet
-                </Button>
-              </div>
-            </>
-          )}
+        <Step n={1} title="Your wallet address" done={steps.wallet} doneLabel={app ? "Found" : "Added"}>
+          <WalletStep
+            value={draft.wallet}
+            wallet={wallet}
+            connected={connected}
+            locked={!!app && !canEdit}
+            onChange={(v) => setDraft((d) => ({ ...d, wallet: v }))}
+          />
         </Step>
 
         <Step n={2} title={`Follow @${account} on X`} done={steps.follow} doneLabel="Opened">
@@ -304,13 +286,12 @@ export function Wl() {
             notYet={notYet}
             opensAt={opensAt}
             onApplied={setApp}
-            onConnect={() => void connectWallet()}
           />
             <aside className="wl-next" aria-labelledby="wl-next-h">
               <h3 id="wl-next-h">What happens next</h3>
               <ol>
                 <li>The team checks your follow, like, reply and card quote.</li>
-                <li>Approved wallets go on the Genesis guaranteed (GTD) mint list. Check back here with the same wallet to see your status.</li>
+                <li>Approved wallets go on the Genesis guaranteed (GTD) mint list. Check back here with the same wallet address to see your status.</li>
                 <li>
                   WL holders get a guaranteed mint of 2 Genesis on mainnet: <b>Fri Dec 18, 13:30–14:30 UTC</b>, with the same wallet. Free mint, with a small platform fee of 0.00048 ETH per NFT.
                 </li>
@@ -321,7 +302,7 @@ export function Wl() {
       </ol>
 
       <p className="wl-foot small">
-        The team checks every application by hand: follows, likes, replies and card quotes. Apply once, with one wallet and one X account. Bot and look-alike accounts are not approved.
+        No wallet connection or signature needed to apply. The team checks every application by hand: follows, likes, replies and card quotes. Apply once, with one wallet and one X account. Bot and look-alike accounts are not approved.
       </p>
     </div>
   );
@@ -421,6 +402,66 @@ function XButton({ href, onClick, icon, children, primary, done }: { href: strin
       {children}
       <Icon name="ext" size="sm" />
     </a>
+  );
+}
+
+// ------------------------------------------------------------------ step 1: wallet address
+
+function WalletStep({ value, wallet, connected, locked, onChange }: { value: string; wallet: string | null; connected: string | null; locked: boolean; onChange: (v: string) => void }) {
+  const [touched, setTouched] = useState(false);
+  const raw = value.trim();
+  const error =
+    !raw || wallet
+      ? null
+      : /^0x0{40}$/i.test(raw)
+        ? "That is the zero address. Enter the wallet you will mint with."
+        : /^0x[0-9a-fA-F]{40}$/.test(raw)
+          ? "The checksum does not match. Paste the address again, or type it all in lowercase."
+          : "Not a wallet address: 0x followed by 40 characters (0-9, a-f).";
+  const showErr = !!error && (touched || raw.length >= 42);
+  const useConnected = connected && connected.toLowerCase() !== wallet;
+  return (
+    <>
+      <p className="wl-p">Paste the wallet address you will mint with on mainnet. No wallet connection and no signature: just the address.</p>
+      <Field label="Wallet address" error={showErr ? error : null} hint={
+          showErr ? undefined : wallet ? (
+            <>
+              {locked ? "Your application uses" : "Minting wallet:"} <span className="mono wl-addr wl-addr-full">{wallet}</span>
+            </>
+          ) : (
+            "0x followed by 40 characters."
+          )
+        }>
+        {(id, d) => (
+          <Input
+            id={id}
+            aria-describedby={d}
+            icon="wallet"
+            mono
+            placeholder="0x…"
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            maxLength={44}
+            value={value}
+            invalid={showErr}
+            onChange={(e) => onChange(e.target.value)}
+            onBlur={() => setTouched(true)}
+          />
+        )}
+      </Field>
+      {useConnected && (
+        <div className="wl-actions">
+          <Button size="sm" variant="ghost" icon="wallet" onClick={() => onChange(connected)}>
+            Use connected wallet ({short(connected)})
+          </Button>
+        </div>
+      )}
+      <Callout tone="gold" icon="alert">
+        This is the wallet that will mint on mainnet. Double-check it: we can't change it later.
+      </Callout>
+    </>
   );
 }
 
@@ -532,7 +573,7 @@ function CardStep({
           </ul>
         )}
         <div className="wl-actions">
-          <Button variant="secondary" icon="download" disabled={!ready} disabledReason={sample ? "Connect your wallet first" : !handle ? "Add your X handle first" : undefined} onClick={download}>
+          <Button variant="secondary" icon="download" disabled={!ready} disabledReason={sample ? "Add your wallet address in step 1 first" : !handle ? "Add your X handle first" : undefined} onClick={download}>
             Download card
           </Button>
           {ready ? (
@@ -542,7 +583,7 @@ function CardStep({
               <Icon name="ext" size="sm" />
             </a>
           ) : (
-            <Button variant="primary" icon="send" disabled disabledReason={sample ? "Connect your wallet first" : "Add your X handle first"}>
+            <Button variant="primary" icon="send" disabled disabledReason={sample ? "Add your wallet address in step 1 first" : "Add your X handle first"}>
               Quote on X
             </Button>
           )}
@@ -569,7 +610,7 @@ function CardStep({
         </div>
         {sample && (
           <figcaption className="wl-sample-tag">
-            <Icon name="lock" size="sm" /> Sample card: connect your wallet to meet your penguin
+            <Icon name="lock" size="sm" /> Sample card: add your wallet address in step 1 to meet your penguin
           </figcaption>
         )}
         {err && <figcaption className="small wl-err">The card could not be drawn: {err}</figcaption>}
@@ -592,7 +633,6 @@ function SubmitStep({
   notYet,
   opensAt,
   onApplied,
-  onConnect,
 }: {
   wallet: string | null;
   handle: string | null;
@@ -605,9 +645,7 @@ function SubmitStep({
   notYet: boolean;
   opensAt: number | null;
   onApplied: (a: WlApplication) => void;
-  onConnect: () => void;
 }) {
-  const { chain } = useApp();
   const [touched, setTouched] = useState({ share: false, reply: false });
   const [tried, setTried] = useState(false);
   const [sending, setSending] = useState(false);
@@ -648,12 +686,10 @@ function SubmitStep({
     setTried(true);
     setErr(null);
     setOkMsg(null);
-    if (!ok || !chain || !handle) return;
+    if (!ok || !wallet || !handle) return;
     setSending(true);
     try {
-      const message = wlMessage(chain.account, handle);
-      const signature = await chain.walletClient.signMessage({ account: chain.account, message });
-      const r = await applyWl({ message, signature, xHandle: handle, shareUrl: draft.shareUrl.trim(), replyUrl: draft.replyLink.trim() });
+      const r = await applyWl({ wallet, xHandle: handle, shareUrl: draft.shareUrl.trim(), replyUrl: draft.replyLink.trim() });
       onApplied(r.application);
       setOkMsg(app ? "Application updated." : "Application received. The team will review it.");
     } catch (e) {
@@ -674,7 +710,7 @@ function SubmitStep({
       }}
     >
       <p className="wl-p">
-        Paste both links. Your wallet then signs one message that ties it to {handle ? <b>@{handle}</b> : "your X handle"}: no transaction, no gas.
+        Paste both links and send. Your application ties {wallet ? <span className="mono">{short(wallet)}</span> : "your wallet"} to {handle ? <b>@{handle}</b> : "your X handle"}. No wallet connection, no signature, no gas.
         {app ? " You can update your links while your application is under review." : ""}
       </p>
       <Field label="Link to your quote with the card" error={show("share") ? shareErr : null} hint={show("share") && shareErr ? undefined : "Open your quote on X, tap Share, then Copy link."}>
@@ -709,6 +745,7 @@ function SubmitStep({
           />
         )}
       </Field>
+      {tried && !wallet && <p className="hint err" role="alert">Add your wallet address in step 1 first.</p>}
       {tried && !handle && <p className="hint err" role="alert">Add your X handle in step 4 first.</p>}
       {err && (
         <Callout tone="danger" icon="alert">
@@ -721,15 +758,9 @@ function SubmitStep({
         </Callout>
       )}
       <div className="wl-actions">
-        {wallet ? (
-          <Button type="submit" variant="gold" size="lg" icon="pen" loading={sending} disabled={sending || notYet}>
-            {app ? "Sign and update" : "Sign and apply"}
-          </Button>
-        ) : (
-          <Button variant="primary" icon="wallet" onClick={onConnect}>
-            Connect wallet to apply
-          </Button>
-        )}
+        <Button type="submit" variant="gold" size="lg" icon="send" loading={sending} disabled={sending || notYet}>
+          {app ? "Update application" : "Send application"}
+        </Button>
         {notYet && opensAt && <span className="small muted">Opens {fmtUtc(opensAt)}</span>}
       </div>
     </form>
@@ -805,7 +836,7 @@ function StatusPanel({ app, wallet, closed }: { app: WlApplication; wallet: stri
   );
 }
 
-function ClosedPanel({ connected }: { connected: boolean }) {
+function ClosedPanel({ checked }: { checked: boolean }) {
   return (
     <section className="wl-status is-closed px-frame" role="status" aria-labelledby="wl-st-h">
       <div className="wl-status-q">
@@ -816,7 +847,7 @@ function ClosedPanel({ connected }: { connected: boolean }) {
           Genesis WL applications are closed
         </h2>
         <p className="muted">
-          {connected ? "This wallet did not apply. If you applied with another wallet, connect that one to see your result." : "If you applied, connect the same wallet to see your result."} The public Genesis mint opens on qwaddle.app on Fri Dec 18 at 14:30 UTC.
+          {checked ? "This wallet did not apply. If you applied with another wallet, enter that address in step 1 to see your result." : "If you applied, enter the same wallet address in step 1 to see your result."} The public Genesis mint opens on qwaddle.app on Fri Dec 18 at 14:30 UTC.
         </p>
       </div>
     </section>

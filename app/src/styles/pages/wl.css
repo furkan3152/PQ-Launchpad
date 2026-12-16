@@ -118,6 +118,7 @@
 .wl-p { margin: 0; color: var(--text-2); line-height: 1.55; }
 .wl-p b { color: var(--text); }
 .wl-addr { color: var(--text); }
+.wl-addr-full { word-break: break-all; }
 .wl-link { color: var(--ice); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; display: inline-flex; align-items: center; gap: 3px; }
 .wl-link:hover { color: var(--ice-3); }
 .wl-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }

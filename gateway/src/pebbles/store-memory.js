@@ -15,7 +15,8 @@
  *   setBan, removeBan, bans, setList, getLists, createSnapshot, getSnapshot, listSnapshots,
  *   finalizeSnapshot, deleteSnapshot, useNonce, pruneNonces, audit, auditLog
  *   Genesis WL (never deleted): wlApply({wallet, xHandle, shareUrl, replyUrl, message, signature,
- *   ipHash, ts}) -> { row } | { conflict: "reviewed" | "handle" } (one handle per non-rejected row),
+ *   sameHandleOnly, ipHash, ts}) -> { row } | { conflict: "reviewed" | "wallet" | "handle" } (one handle
+ *   per non-rejected row; "wallet": sameHandleOnly and the pending row has another handle),
  *   wlGet(wallet) -> row|null,
  *   wlList({status, q, limit, offset}) -> { total, counts, rows (with sameIp) } (limit null: all),
  *   wlReview(wallets, status, note|undefined, admin, ts) -> updated (throws code WL_HANDLE_TAKEN, changing
@@ -291,6 +292,8 @@ export function createMemoryStore() {
         const cur = s.wl.get(a.wallet);
         if (cur && cur.status !== "pending") return { conflict: "reviewed" };
         const lc = a.xHandle.toLowerCase();
+        // Unsigned re-applies keep the handle (nobody can take over another wallet's application).
+        if (cur && a.sameHandleOnly && cur.xHandle.toLowerCase() !== lc) return { conflict: "wallet" };
         // One X handle per live (not rejected) application, like the Postgres partial unique index.
         for (const r of s.wl.values()) if (r.wallet !== a.wallet && r.status !== "rejected" && r.xHandle.toLowerCase() === lc) return { conflict: "handle" };
         const fields = { xHandle: a.xHandle, shareUrl: a.shareUrl, replyUrl: a.replyUrl, message: a.message, signature: a.signature, ipHash: a.ipHash ?? null, updatedAt: a.ts };

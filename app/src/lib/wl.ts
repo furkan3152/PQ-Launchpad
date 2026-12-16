@@ -1,16 +1,18 @@
 /**
  * Genesis WL (whitelist) campaign: the browser side of the gateway's /pebbles/wl/* API.
  *
- * Applicants connect a wallet, do the X tasks (follow the Qwaddle account, like and reply to the
- * Genesis WL post: like, reply, quote it with the card), make their personal WL card (lib/wlcard.ts), post it on X, then sign one
- * message that ties their wallet to their X handle and send the two post links. The team reviews
+ * Applicants type the wallet they will mint with (no wallet connection, no signature), do the X
+ * tasks (follow the Qwaddle account, like and reply to the Genesis WL post, quote it with their
+ * personal WL card from lib/wlcard.ts), then send the wallet, X handle and two post links. The team reviews
  * every application in the admin panel (Pebbles admin, "WL applications"). Approved wallets go into
  * the Genesis guaranteed (GTD) mint list (claims list label "wl") and may mint up to 2 Genesis in the
  * GTD window on mainnet (free mint with a 0.00048 ETH platform fee per NFT), with the same wallet.
  *
- * Message signed by the applicant's wallet (EIP-191 personal_sign), exactly:
- *   Qwaddle Genesis WL\nWallet: <0x address, lowercase>\nX: @<handle>\nIssued: <ISO 8601 UTC>
+ * Without a signature, the gateway lets a pending application be re-sent only with the X handle it
+ * already has (so nobody can take over another wallet's application). The gateway still accepts the
+ * older signed body ({message, signature, ...}) from cached clients.
  */
+import { isAddress, zeroAddress } from "viem";
 import { request, qs, PEBBLES_API } from "./pebbles";
 
 export { PEBBLES_API };
@@ -79,8 +81,10 @@ export function parsePostUrl(v: string): { handle: string; id: string } | null {
   return m ? { handle: m[1], id: m[2] } : null;
 }
 
-export function wlMessage(wallet: string, handle: string, issued = new Date().toISOString()): string {
-  return `Qwaddle Genesis WL\nWallet: ${wallet.toLowerCase()}\nX: @${handle}\nIssued: ${issued}`;
+/** The typed wallet, lowercased, when it is a valid non-zero address (checksum checked when mixed case); else null. */
+export function cleanWallet(v: string): `0x${string}` | null {
+  const w = v.trim();
+  return isAddress(w) && w.toLowerCase() !== zeroAddress ? (w.toLowerCase() as `0x${string}`) : null;
 }
 
 // ------------------------------------------------------------------ X intents (open in a new tab)
@@ -114,8 +118,8 @@ export async function getWlApplication(wallet: string): Promise<WlApplication | 
   }
 }
 
-/** POST /pebbles/wl/apply. Re-applying while pending updates the handle and links. */
-export async function applyWl(body: { message: string; signature: string; xHandle: string; shareUrl: string; replyUrl: string }): Promise<{ ok: true; application: WlApplication }> {
+/** POST /pebbles/wl/apply. Re-applying while pending (same X handle) updates the links. */
+export async function applyWl(body: { wallet: string; xHandle: string; shareUrl: string; replyUrl: string }): Promise<{ ok: true; application: WlApplication }> {
   return (await request<{ ok: true; application: WlApplication }>("/pebbles/wl/apply", { method: "POST", body: JSON.stringify(body) })).body;
 }
 

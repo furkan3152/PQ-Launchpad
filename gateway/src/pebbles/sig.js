@@ -6,7 +6,7 @@
  *   Qwaddle referral\nChain: <chainId>\nWallet: <0x address>\nReferrer: <8-char code>\nIssued: <ISO 8601 UTC>
  * Admin login, signed by a wallet in ADMIN_WALLETS:
  *   Qwaddle admin\nIssued: <ISO 8601 UTC>\nNonce: <16-128 chars of [A-Za-z0-9_-]>
- * Genesis WL application, signed by the applying wallet (app/src/lib/wl.ts wlMessage()):
+ * Genesis WL application, legacy signed body (the app now sends the typed wallet unsigned):
  *   Qwaddle Genesis WL\nWallet: <0x address, lowercase>\nX: @<handle>\nIssued: <ISO 8601 UTC>
  */
 import { createHmac, timingSafeEqual } from "node:crypto";

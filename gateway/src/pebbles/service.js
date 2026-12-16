@@ -266,24 +266,45 @@ export function createPebbles({ cfg, store, fetchImpl = fetch, log = (l) => cons
 
   const wlPublic = (r) => ({ wallet: r.wallet, xHandle: r.xHandle, status: r.status, createdAt: r.createdAt, updatedAt: r.updatedAt });
 
+  /**
+   * POST /pebbles/wl/apply. No wallet connection needed: the body names the wallet
+   * ({wallet, xHandle, shareUrl, replyUrl}). Old clients may still send a signed {message,
+   * signature} instead (checked as before). Without a signature, a pending application can only be
+   * re-sent with the X handle it already has, so nobody can take over another wallet's application.
+   */
   async function wlApply(body, ip) {
     if (cfg.wl.disabled) throw new HttpError(503, "WL is not configured on this server");
     if (!wlOpen()) throw new HttpError(403, "WL applications are closed");
-    const { message, signature } = body;
-    const m = parseWl(message);
-    if (!m) throw bad("message is not a Qwaddle Genesis WL message");
-    const fresh = freshness(m.issued, nowSec());
-    if (fresh !== "fresh") throw bad(`issued time is ${fresh}`);
+    if (!body || typeof body !== "object") throw bad("body must be a JSON object");
+    const signed = body?.message != null || body?.signature != null;
+    let wallet, message = "", signature = "", signedHandle = null;
+    if (signed) {
+      ({ message, signature } = body);
+      const m = parseWl(message);
+      if (!m) throw bad("message is not a Qwaddle Genesis WL message");
+      const fresh = freshness(m.issued, nowSec());
+      if (fresh !== "fresh") throw bad(`issued time is ${fresh}`);
+      if (body.wallet != null && String(body.wallet).toLowerCase() !== m.wallet) throw bad("wallet does not match the signed message");
+      wallet = m.wallet;
+      signedHandle = m.handle;
+    } else {
+      if (typeof body?.wallet !== "string" || !ADDRESS_RE.test(body.wallet.trim())) throw bad("wallet must be a 0x address (40 hex characters)");
+      wallet = body.wallet.trim().toLowerCase();
+      if (/^0x0{40}$/.test(wallet)) throw bad("wallet must not be the zero address");
+    }
     const xHandle = typeof body.xHandle === "string" ? body.xHandle.trim().replace(/^@/, "") : "";
     if (!HANDLE_RE.test(xHandle)) throw bad("xHandle must be an X handle (1 to 15 of A-Z a-z 0-9 _)");
-    if (xHandle.toLowerCase() !== m.handle.toLowerCase()) throw bad("xHandle does not match the signed message");
+    if (signedHandle && xHandle.toLowerCase() !== signedHandle.toLowerCase()) throw bad("xHandle does not match the signed message");
     const share = postUrl(body.shareUrl, xHandle, "shareUrl");
     const reply = postUrl(body.replyUrl, xHandle, "replyUrl");
     if (share.id === reply.id) throw bad("shareUrl and replyUrl must be two different posts");
-    const signer = await signerOf(message, signature);
-    if (!signer || signer !== m.wallet) throw new HttpError(401, "signature does not match the wallet");
-    const r = await store.wlApply({ wallet: m.wallet, xHandle, shareUrl: share.url, replyUrl: reply.url, message, signature, ipHash: ipHash(ip), ts: nowSec() });
+    if (signed) {
+      const signer = await signerOf(message, signature);
+      if (!signer || signer !== wallet) throw new HttpError(401, "signature does not match the wallet");
+    }
+    const r = await store.wlApply({ wallet, xHandle, shareUrl: share.url, replyUrl: reply.url, message, signature, sameHandleOnly: !signed, ipHash: ipHash(ip), ts: nowSec() });
     if (r.conflict === "reviewed") throw new HttpError(409, "already reviewed");
+    if (r.conflict === "wallet") throw new HttpError(409, "this wallet already applied with another X account");
     if (r.conflict === "handle") throw new HttpError(409, "this X account already applied with another wallet");
     return { ok: true, application: wlPublic(r.row) };
   }
