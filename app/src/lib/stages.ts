@@ -196,7 +196,7 @@ function windowStages(col: Collection, stages: GenesisStages | undefined, now: n
   out.push({
     key: "winners",
     name: "GTD · Testnet winners & WL",
-    sub: `${list !== null ? `${fmt(list)} wallet${list === 1 ? "" : "s"} on the list · ` : ""}${perWallet(col)} · ${priceText}`,
+    sub: `Guaranteed · ${perWallet(col)} · ${priceText}`,
     status: wStatus,
     startsAt: win.start,
     endsAt: win.end,
