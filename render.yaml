@@ -116,5 +116,8 @@ services:
         value: https://rpc.mainnet.chain.robinhood.com
       - key: EXPECT_CHAIN_ID
         value: "4663"
+      # Genesis mint closed (Dec 18 2026): return the keeper's ETH to the owner wallet and idle.
+      - key: SWEEP_TO
+        value: "0x08b2b32E932D5f429073a441E6eFd8e3D42369b2"
       - key: KEEPER_SEED
         generateValue: true

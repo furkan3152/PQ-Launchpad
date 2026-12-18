@@ -105,6 +105,23 @@ if (chainId !== 46630) {
 const wc = createWalletClient({ transport, account, chain: { id: chainId } as never });
 console.log(new Date().toISOString(), `keeper ${account.address} on chain ${chainId}, collection ${col}, every ${interval / 1000}s`);
 
+// SWEEP_TO: send the keeper wallet's whole balance (minus the fee) to this address, then idle.
+// Used to return the keeper's ETH once it is no longer needed (Genesis mint closed, Dec 18 2026).
+if (process.env.SWEEP_TO) {
+  const to = process.env.SWEEP_TO as Hex;
+  const bal = await pc.getBalance({ address: account.address });
+  const gasPrice = await pc.getGasPrice();
+  const gas = ((await pc.estimateGas({ account, to, value: 1n })) * 12n) / 10n;
+  const fee = gas * gasPrice * 2n;
+  if (bal > fee * 2n) {
+    const h = await wc.sendTransaction({ to, value: bal - fee, gas, gasPrice: gasPrice * 2n });
+    const r = await pc.waitForTransactionReceipt({ hash: h });
+    console.log(new Date().toISOString(), `swept ${bal - fee} wei to ${to}: ${r.status} ${h}`);
+  } else console.log(new Date().toISOString(), `nothing to sweep (balance ${bal} wei)`);
+  // Stay idle so the worker does not restart in a loop.
+  await new Promise(() => {});
+}
+
 // Batches below this index were already checked for a missed window.
 let checked = await pc.readContract({ address: col, abi, functionName: "revealedBatches" });
 async function reportMissed(upTo: bigint) {
