@@ -10,6 +10,7 @@ import { assertCollection, isOfficial, markCollections } from "./gate";
 import { ownerCacheFresh, scanStart } from "./resilience";
 import { scanLogs, type Counter, type EventStore } from "./logscan";
 import { nowSec } from "./stages";
+import { isCancelledGenesis } from "./genesisCancel";
 
 /** Runs `fn` over `items` with at most `n` calls in flight. */
 export async function pool<T, R>(items: readonly T[], n: number, fn: (t: T, i: number) => Promise<R>): Promise<R[]> {
@@ -245,6 +246,8 @@ export async function listCollections(r: Reader): Promise<Collection[]> {
 
 export function mintState(c: Collection, now = BigInt(nowSec())) {
   if (!c.sealed) return "setup" as const;
+  // Cancelled Genesis mint (lib/launch GENESIS_MINT_CANCELLED): closed, whatever the on-chain schedule says.
+  if (isCancelledGenesis(c)) return "ended" as const;
   if (publicLeft(c, Number(now)) === 0n) return "soldout" as const;
   if (now < c.startTime) return "soon" as const;
   if (c.endTime !== 0n && now > c.endTime) return "ended" as const;

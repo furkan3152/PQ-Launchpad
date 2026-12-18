@@ -505,3 +505,4 @@ a.ev-item:hover, .ev-item a:hover { color: var(--ice); }
   .cp-opts button:active, .cp-opts button[aria-checked="true"] { transform: none; }
   .cp-minted { animation: none; }
 }
+.cp-sorry { margin: var(--s-6) 0 0; }

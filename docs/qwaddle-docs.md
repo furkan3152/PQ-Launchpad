@@ -95,6 +95,8 @@ Never share the recovery code or the password, and never type them into any othe
 
 ## 4. Genesis
 
+> **Genesis mint cancelled (Dec 18, 2026).** We cancelled the Genesis mint on Fri Dec 18, 2026. Everyone who minted was refunded in full, and holders keep their Genesis NFTs (119 minted: 111 team reserve, 8 public). Development continues: instead of a platform collection of our own, Qwaddle now focuses on creators launching their collections in post-quantum vaults. The schedule and mint details below are kept for the record.
+
 Genesis (Qwaddle Genesis, symbol QWG) is the house collection: pixel penguins drawn on a 32x32 grid and stored fully on-chain.
 
 <!-- live:genesis -->

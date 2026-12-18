@@ -95,3 +95,7 @@ function subscribe(f: () => void) {
 export function useLaunchPhase(): LaunchPhase {
   return useSyncExternalStore(subscribe, () => phase);
 }
+
+// Genesis mint cancelled (Dec 18 2026): the flag lives in a dependency-free module so lib/market
+// and lib/stages can read it without an import cycle.
+export { GENESIS_MINT_CANCELLED, MAINNET_GENESIS, isCancelledGenesis } from "./genesisCancel";

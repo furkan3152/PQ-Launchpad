@@ -16,6 +16,7 @@
 import type { Collection } from "./market";
 import { hasWindow, mintState, publicLeft, publicMinted, publicSupply, released } from "./market";
 import type { GenesisStages } from "./chain";
+import { isCancelledGenesis } from "./genesisCancel";
 
 export type { GenesisStages };
 
@@ -292,7 +293,7 @@ export function hasClaims(col: Pick<Collection, "claimRoot" | "reserve">): boole
  * that have one, else inside the public sale window (older contracts).
  */
 export function freeMintOpen(col: Collection, now: number): boolean {
-  if (!col.sealed) return false;
+  if (!col.sealed || isCancelledGenesis(col)) return false;
   const win = claimWindow(col);
   if (win) return now >= win.start && now < win.end;
   return now >= Number(col.startTime) && (col.endTime === 0n || now <= Number(col.endTime));

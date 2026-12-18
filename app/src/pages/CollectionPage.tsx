@@ -31,6 +31,8 @@ import { useDocTitle } from "../lib/title";
 import { fmtUtc, freeMintOpen } from "../lib/stages";
 import { Countdown, MintStages, NextStageCompact, isFeeMint, mintPriceText, useGenesisStages, useStageNow } from "../components/MintStages";
 import { FreeClaim } from "../components/FreeClaim";
+import { GenesisApology } from "../components/GenesisApology";
+import { isCancelledGenesis } from "../lib/launch";
 import { LowBalanceHint } from "../components/Testnet";
 import type { GenesisStages } from "../lib/chain";
 import { parseEthInput, priceRangeCheck } from "../lib/ethText";
@@ -338,6 +340,7 @@ function CollectionView({
           </div>
           {showMint && <MintBox col={col} state={state} stages={stages} />}
         </section>
+        {isCancelledGenesis(col) && <GenesisApology className="cp-sorry" />}
       </div>
 
       {!data ? (
@@ -448,7 +451,7 @@ function Identity({ col, state }: { col: Collection; state: ReturnType<typeof mi
       <div className="cp-nameline">
         <h1 className="t-brand-lg">{col.name}</h1>
         {col.official && <OfficialBadge />}
-        {state !== "live" && state !== "soon" && <StatusPill state={state} />}
+        {isCancelledGenesis(col) ? <Badge>Mint closed</Badge> : state !== "live" && state !== "soon" && <StatusPill state={state} />}
       </div>
       <div className="cp-meta">
         <span>

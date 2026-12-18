@@ -40,6 +40,7 @@ import { MAINNET_URL } from "../lib/launch";
 import { claimCount, claimStateFor, readClaimRoot, ZERO_ROOT } from "../lib/claims";
 import type { Reader } from "../lib/chain";
 import type { Address } from "viem";
+import { GENESIS_MINT_CANCELLED } from "../lib/launch";
 import { Badge, Button, Callout, Field, Icon, Input, Kicker, Link, Qelvin, colLink, short, useLoad, type IconName } from "../components/ui";
 
 /** Card shown until a valid wallet address is typed. */
@@ -145,7 +146,9 @@ const GTD_START = 1797600600;
 const GTD_END = 1797604200;
 /** The public mint starts when the GTD window ends (Fri Dec 18, 14:30 UTC). */
 const publicMintLine = (now: number) =>
-  now >= GTD_END ? "The public Genesis mint opened on qwaddle.app on Fri Dec 18 at 14:30 UTC." : "The public Genesis mint opens on qwaddle.app on Fri Dec 18 at 14:30 UTC.";
+  GENESIS_MINT_CANCELLED
+    ? "The Genesis mint was cancelled on Fri Dec 18; everyone who minted was refunded in full."
+    : now >= GTD_END ? "The public Genesis mint opened on qwaddle.app on Fri Dec 18 at 14:30 UTC." : "The public Genesis mint opens on qwaddle.app on Fri Dec 18 at 14:30 UTC.";
 
 /**
  * Whether `wallet` is on the published Genesis GTD list: the claims file the mint box reads
@@ -973,7 +976,7 @@ function ClosedPanel({ checked, typed, notListed, now }: { checked: boolean; typ
 function GtdPanel({ wallet, minted, now, genesis, connected }: { wallet: string; minted: bigint; now: number; genesis?: Address; connected?: boolean }) {
   const d = new Date(now * 1000);
   const today = d.getUTCFullYear() === 2026 && d.getUTCMonth() === 11 && d.getUTCDate() === 18;
-  const over = now >= GTD_END;
+  const over = GENESIS_MINT_CANCELLED || now >= GTD_END;
   return (
     <section className="wl-status is-approved px-frame" role="status" aria-labelledby={connected ? "wl-gtd-h2" : "wl-gtd-h"}>
       <div className="wl-status-q">
@@ -987,7 +990,9 @@ function GtdPanel({ wallet, minted, now, genesis, connected }: { wallet: string;
         <p className="muted">
           {over ? (
             <>
-              The GTD window (Fri Dec 18, 13:30–14:30 UTC) has ended. This wallet can still mint in the public mint, within the same 2 per wallet.
+              {GENESIS_MINT_CANCELLED
+                ? "The Genesis mint was cancelled on Fri Dec 18. Everyone who minted was refunded in full and keeps their Genesis."
+                : "The GTD window (Fri Dec 18, 13:30–14:30 UTC) has ended. This wallet can still mint in the public mint, within the same 2 per wallet."}
             </>
           ) : (
             <>

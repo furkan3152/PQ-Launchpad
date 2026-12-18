@@ -95,6 +95,8 @@ Kurtarma kodunu veya şifreyi asla paylaşmayın ve başka hiçbir siteye yazmay
 
 ## 4. Genesis
 
+> **Genesis mint'i iptal edildi (18 Aralık 2026).** Genesis mint'ini 18 Aralık 2026 Cuma günü iptal ettik. Mint yapan herkese ödediği tutarın tamamı iade edildi; sahipler Genesis NFT'lerini korur (119 mint: 111 ekip rezervi, 8 genel). Geliştirme sürüyor: Qwaddle artık kendine ait bir platform koleksiyonu yerine, koleksiyonlarını post-kuantum kasalarda başlatan yaratıcılara odaklanıyor. Aşağıdaki takvim ve mint ayrıntıları kayıt için korunuyor.
+
 Genesis (Qwaddle Genesis, sembol QWG) ana (house) koleksiyondur: 32x32 ızgarada çizilmiş ve tamamen zincir üstünde saklanan piksel penguenler.
 
 | Kural | Değer |

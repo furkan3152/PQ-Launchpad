@@ -109,6 +109,8 @@
 }
 .hm-mint-btns { display: flex; gap: 10px; align-items: center; }
 .hm-mint-btns .grow { flex: 1; }
+.hm-mint-closed { margin: var(--s-4) 0; font-size: var(--fs-13); color: var(--text-2); line-height: 1.5; }
+.hm-mint-closed b { color: var(--text); }
 /* a disabled button sits in its tooltip wrapper: the wrapper takes the button's room */
 .hm-mint-btns > .tip-wrap:has(> .grow) { flex: 1; display: flex; }
 .hm-mint-btns > .tip-wrap > .btn { flex: 1; }

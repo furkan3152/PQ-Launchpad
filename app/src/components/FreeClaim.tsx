@@ -19,6 +19,7 @@ import { hasKeyFile } from "../lib/keystore";
 import { publicLeft, type Collection } from "../lib/market";
 import { addPendingReveal, clearPendingReveal } from "../lib/pendingReveal";
 import { claimMint, finishReveal } from "../lib/session";
+import { isCancelledGenesis } from "../lib/launch";
 import { claimWindow, fmtUtc, fmtUtcRange, freeMintOpen, hasClaims } from "../lib/stages";
 import { Badge } from "./Badge";
 import { Button, ButtonLink } from "./Button";
@@ -44,7 +45,8 @@ export function FreeClaim({ col, wrap = (n) => n }: { col: Collection; wrap?: (n
   const { reader, chain, session, run, busy, version, connectWallet } = useApp();
   const win = claimWindow(col);
   // Only collections with a GTD window have claimMint; older ones (claimReserve) are not offered here.
-  const on = hasClaims(col) && win !== null;
+  // Cancelled Genesis mint (lib/launch): no GTD section at all.
+  const on = hasClaims(col) && win !== null && !isCancelledGenesis(col);
   const wallet = chain?.account ?? null;
   const { data: st } = useLoad(
     () => (on && reader && wallet ? claimStateFor(reader, col.address, col.claimRoot, col.maxPerWallet, wallet) : null),

@@ -20,6 +20,8 @@ import { freeMintOpen } from "../lib/stages";
 import { PebblesTop10 } from "../components/PebblesTop10";
 import { WL_CLOSE_FALLBACK } from "../lib/wl";
 import { LowBalanceHint } from "../components/Testnet";
+import { GenesisApology } from "../components/GenesisApology";
+import { GENESIS_MINT_CANCELLED, isCancelledGenesis } from "../lib/launch";
 import {
   Badge,
   Button,
@@ -191,6 +193,7 @@ export function Home({ query }: { query: string }) {
       )}
       {q && data && <SearchResults data={data} query={q} />}
 
+      <GenesisApology />
       <WlCta />
 
       <section className="hm-top" aria-label="Featured">
@@ -224,6 +227,7 @@ export function Home({ query }: { query: string }) {
 
 /** Genesis WL banner at the top of Home while applications are open: sample cards and one big button. */
 function WlCta() {
+  if (GENESIS_MINT_CANCELLED) return null;
   if (Date.now() / 1000 >= WL_CLOSE_FALLBACK) return null;
   return (
     <a className="wl-cta px-frame rise" href="#/wl" aria-label="Genesis WL is open: get your WL card">
@@ -273,6 +277,7 @@ function HeroBadge({ col, now: stageNow }: { col: Collection; now: number }) {
   const ticking = useTick(mintState(col, BigInt(stageNow)) === "soon");
   const now = Math.max(stageNow, ticking);
   const s = mintState(col, BigInt(now));
+  if (isCancelledGenesis(col)) return <Badge>Mint closed</Badge>;
   if (s === "live") return <Badge tone="live">Minting now</Badge>;
   // The GTD window runs before the public mint opens: say it is live rather than "Opens in".
   if (s === "soon" && freeMintOpen(col, now)) return <Badge tone="live">GTD live</Badge>;
@@ -338,7 +343,7 @@ function Hero({ col, data }: { col: Collection; data?: HomeData }) {
 
           <div className="hm-mintbox panel" ref={boxRef}>
             {state === "soldout" || state === "ended" ? (
-              <SoldOutBox col={col} row={row} loading={!data} state={state} />
+              <SoldOutBox col={col} row={row} loading={!data} state={state} cancelled={isCancelledGenesis(col)} />
             ) : (
               <>
                 <div className="hm-mint-stats">
@@ -414,16 +419,21 @@ function Hero({ col, data }: { col: Collection; data?: HomeData }) {
   );
 }
 
-function SoldOutBox({ col, row, loading, state }: { col: Collection; row?: MarketRow; loading?: boolean; state: "soldout" | "ended" }) {
+function SoldOutBox({ col, row, loading, state, cancelled }: { col: Collection; row?: MarketRow; loading?: boolean; state: "soldout" | "ended"; cancelled?: boolean }) {
   // Floor and owners come from the market load: a skeleton until it is in, never a guess.
   const wait = <Skeleton w={56} h={24} />;
   return (
     <>
       <div className="hm-mint-stats">
         <Stat label="Floor" value={loading ? wait : row?.floor != null ? eth(row.floor) : "—"} unit={!loading && row?.floor != null ? "ETH" : undefined} />
-        <Stat label={state === "soldout" ? "Minted" : "Minted before close"} value={fmtInt(col.totalMinted)} unit={`/ ${fmtInt(col.maxSupply)}`} />
+        <Stat label={state === "soldout" || cancelled ? "Minted" : "Minted before close"} value={fmtInt(col.totalMinted)} unit={`/ ${fmtInt(col.maxSupply)}`} />
         <Stat label="Owners" value={loading ? wait : row ? fmtInt(row.owners) : "—"} />
       </div>
+      {cancelled && (
+        <p className="hm-mint-closed" role="status">
+          <b>Genesis mint closed.</b> The mint was cancelled and every buyer refunded in full. Holders keep their Genesis.
+        </p>
+      )}
       <div className="hm-mint-btns">
         <ButtonLink to={colLink(col.address)} variant="primary" size="lg" className="grow">
           Browse the collection
