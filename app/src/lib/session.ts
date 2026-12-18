@@ -852,16 +852,25 @@ async function collectionGas(c: Chain, req: Parameters<Chain["publicClient"]["es
 export async function mint(c: Chain, collection: Address, quantity: bigint, toAccountId: bigint, value: bigint) {
   // The payment goes straight to `collection`; never send it to a contract the factory did not make.
   await assertCollection(c, collection);
-  return wait(c, await c.walletClient.writeContract({
-    address: collection,
-    abi: collectionAbi,
-    functionName: "mint",
-    args: [quantity, toAccountId],
-    value,
-    account: c.account,
-    chain: c.walletClient.chain,
-    gas: await collectionGas(c, { address: collection, abi: collectionAbi, functionName: "mint", args: [quantity, toAccountId], value, account: c.account } as never),
-  }));
+  try {
+    return await wait(c, await c.walletClient.writeContract({
+      address: collection,
+      abi: collectionAbi,
+      functionName: "mint",
+      args: [quantity, toAccountId],
+      value,
+      account: c.account,
+      chain: c.walletClient.chain,
+      gas: await collectionGas(c, { address: collection, abi: collectionAbi, functionName: "mint", args: [quantity, toAccountId], value, account: c.account } as never),
+    }));
+  } catch (e) {
+    // The wallet limit will not change on a retry: no Retry button for it.
+    if (e instanceof BaseError) {
+      const revert = e.walk((x) => x instanceof ContractFunctionRevertedError);
+      if (revert instanceof ContractFunctionRevertedError && revert.data?.errorName === "WalletLimit") Object.assign(e, { noRetry: true });
+    }
+    throw e;
+  }
 }
 
 /**

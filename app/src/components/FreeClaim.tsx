@@ -14,7 +14,7 @@ import { useState, type ReactNode } from "react";
 import { BaseError, ContractFunctionRevertedError, parseEventLogs } from "viem";
 import { collectionAbi } from "../abi.generated";
 import { useApp } from "../state";
-import { CLAIM_ERRORS, claimStateFor } from "../lib/claims";
+import { CLAIM_ERRORS, claimCount, claimStateFor } from "../lib/claims";
 import { hasKeyFile } from "../lib/keystore";
 import { publicLeft, type Collection } from "../lib/market";
 import { addPendingReveal, clearPendingReveal } from "../lib/pendingReveal";
@@ -50,10 +50,24 @@ export function FreeClaim({ col, wrap = (n) => n }: { col: Collection; wrap?: (n
     () => (on && reader && wallet ? claimStateFor(reader, col.address, col.claimRoot, col.maxPerWallet, wallet) : null),
     [on, reader, wallet, col.address, col.claimRoot, col.maxPerWallet, version],
   );
-  const now = useTick(on && st?.kind === "eligible" && st.remaining > 0n);
+  // A wallet that is not listed: only said when the published list (root matching the chain) was read.
+  const { data: listSize } = useLoad(
+    () => (on && reader && wallet && st?.kind === "none" ? claimCount(reader.chainId, col.address, col.claimRoot) : null),
+    [on, reader, wallet, st?.kind, col.address, col.claimRoot],
+  );
+  const now = useTick(on && (st?.kind === "eligible" ? st.remaining > 0n : st?.kind === "none" && !!wallet));
   const [qty, setQty] = useState(2);
   const [pending, setPending] = useState(false);
   const [done, setDone] = useState<{ ids: bigint[]; revealed: boolean } | null>(null);
+  if (on && win && wallet && st?.kind === "none" && listSize != null && freeMintOpen(col, now)) {
+    const pub = new Date(Number(col.startTime) * 1000);
+    const at = `${String(pub.getUTCHours()).padStart(2, "0")}:${String(pub.getUTCMinutes()).padStart(2, "0")} UTC`;
+    return wrap(
+      <p className="hint" role="status">
+        This wallet is not on the GTD list. Public mint opens {at}.
+      </p>,
+    );
+  }
   if (!on || !win || !st || st.kind !== "eligible") return null;
 
   const open = freeMintOpen(col, now);

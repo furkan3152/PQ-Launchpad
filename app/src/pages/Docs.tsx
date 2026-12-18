@@ -103,7 +103,7 @@ function parse(md: string): Block[] {
   return out;
 }
 
-/** `code`, **bold** and [links](href). In-page anchors (#x) become #/docs/x routes. */
+/** `code`, **bold** and [links](href). In-page anchors (#x) become #/docs/x routes; site routes (#/x) stay as they are. */
 function inline(text: string): ReactNode {
   const parts: ReactNode[] = [];
   const re = /`([^`]+)`|\*\*(.+?)\*\*|\[([^\]]+)\]\(([^)\s]+)\)/g;
@@ -119,7 +119,7 @@ function inline(text: string): ReactNode {
       const internal = href.startsWith("#");
       parts.push(
         internal ? (
-          <a key={k++} href={`#/docs/${href.slice(1)}`}>
+          <a key={k++} href={href.startsWith("#/") ? href : `#/docs/${href.slice(1)}`}>
             {inline(m[3]!)}
           </a>
         ) : (

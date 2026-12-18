@@ -9,7 +9,8 @@ import { parseEventLogs } from "viem";
 import { collectionAbi, vaultAbi } from "../abi.generated";
 import { fmtPct, hasWindow, mintState, publicLeft, supplyText, type Collection } from "../lib/market";
 import { dailyVolume, loadHero, loadHome, mintedBy, pickGenesis, recentMints, windowVolume, type HomeData, type MarketRow } from "../lib/home";
-import { mint } from "../lib/session";
+import { finishReveal, mint } from "../lib/session";
+import { addPendingReveal, clearPendingReveal } from "../lib/pendingReveal";
 import { hasKeyFile } from "../lib/keystore";
 import { MILESTONE_TITLES, launchMilestones } from "../lib/milestones";
 import { go } from "../router";
@@ -273,6 +274,8 @@ function HeroBadge({ col, now: stageNow }: { col: Collection; now: number }) {
   const now = Math.max(stageNow, ticking);
   const s = mintState(col, BigInt(now));
   if (s === "live") return <Badge tone="live">Minting now</Badge>;
+  // The GTD window runs before the public mint opens: say it is live rather than "Opens in".
+  if (s === "soon" && freeMintOpen(col, now)) return <Badge tone="live">GTD live</Badge>;
   if (s === "soon") return <Badge tone="soon">Opens {startsIn(col.startTime, now)}</Badge>;
   if (s === "soldout") return <Badge>Sold out</Badge>;
   if (s === "ended") return <Badge>Mint ended</Badge>;
@@ -293,14 +296,14 @@ function Hero({ col, data }: { col: Collection; data?: HomeData }) {
   // While the GTD window is open, a listed wallet sees its guaranteed mint first.
   const freeFirst = freeMintOpen(col, now) && state !== "soldout" && state !== "ended";
   const recent = data ? recentMints(data.acts, col.address, 4) : [];
-  const [party, setParty] = useState<{ key: number; n: number; first: bigint | null } | null>(null);
+  const [party, setParty] = useState<{ key: number; n: number; first: bigint | null; revealed: boolean } | null>(null);
   useEffect(() => {
     if (!party) return;
     // Long enough for the traits to be revealed in a busy mint (the next mint stores them).
     const id = window.setTimeout(() => setParty(null), 15000);
     return () => window.clearTimeout(id);
   }, [party]);
-  const onMinted = (n: number, first: bigint | null) => setParty((p) => ({ key: (p?.key ?? 0) + 1, n, first }));
+  const onMinted = (n: number, first: bigint | null, revealed = false) => setParty((p) => ({ key: (p?.key ?? 0) + 1, n, first, revealed }));
 
   return (
     <>
@@ -365,7 +368,7 @@ function Hero({ col, data }: { col: Collection; data?: HomeData }) {
               </>
             )}
             {!freeFirst && <FreeClaim col={col} />}
-            {party && <MintParty key={party.key} n={party.n} first={party.first} col={col} onClose={() => setParty(null)} />}
+            {party && <MintParty key={party.key} n={party.n} first={party.first} revealed={party.revealed} col={col} onClose={() => setParty(null)} />}
           </div>
         </div>
         {recent.length > 0 && <JustMinted col={col} ids={recent} />}
@@ -442,7 +445,7 @@ function MintControls({
   state: ReturnType<typeof mintState>;
   showView?: boolean;
   onDone?: () => void;
-  onMinted?: (n: number, first: bigint | null) => void;
+  onMinted?: (n: number, first: bigint | null, revealed?: boolean) => void;
 }) {
   const { chain, session, run, connectWallet, busy, version } = useApp();
   const [qty, setQty] = useState(1);
@@ -496,14 +499,26 @@ function MintControls({
         disabled={busy !== null}
         onClick={async () => {
           let first: bigint | null = null;
-          const ok = await run(`Mint ${q} ${col.name}`, async () => {
+          let revealed = false;
+          const ok = await run(`Mint ${q} ${col.name}`, async (step) => {
             const receipt = await mint(chain, col.address, BigInt(q), session.accountId, total);
             first = parseEventLogs({ abi: vaultAbi, eventName: "NftMinted", logs: receipt.logs })[0]?.args.firstTokenId ?? null;
+            // Store the trait draw right away (as on the collection page); remembered until
+            // stored, so the PendingReveal "Reveal now" path can finish it later.
+            if (col.onchainTraits) {
+              addPendingReveal({ chainId: chain.chainId, collection: col.address, name: col.name, block: receipt.blockNumber.toString() });
+              try {
+                revealed = await finishReveal(chain, col.address, step);
+              } catch {
+                revealed = false;
+              }
+              if (revealed) clearPendingReveal(chain.chainId, col.address);
+            }
           });
           if (ok) {
             setQty(1);
             onDone?.();
-            onMinted?.(q, first);
+            onMinted?.(q, first, revealed);
           }
         }}
       >
@@ -611,7 +626,7 @@ function IcePeek({ paused }: { paused?: boolean }) {
 }
 
 /** Shown in the mint box right after a successful mint: a snow burst and a jumping Qelvin. */
-function MintParty({ n, first, col, onClose }: { n: number; first: bigint | null; col: Collection; onClose: () => void }) {
+function MintParty({ n, first, revealed, col, onClose }: { n: number; first: bigint | null; revealed: boolean; col: Collection; onClose: () => void }) {
   return (
     <div className="hm-party" role="status">
       <Celebrate qelvin size={80} />
@@ -621,7 +636,10 @@ function MintParty({ n, first, col, onClose }: { n: number; first: bigint | null
         </b>
         <span>
           {n === 1 ? "It is" : "They are"} in your vault now.
-          {col.onchainTraits && " Traits are drawn from the next block and shown once they are stored on chain, so the art shows as revealing until then."}
+          {col.onchainTraits &&
+            (revealed
+              ? " Traits are stored on chain."
+              : " Traits are drawn from the next block and shown once they are stored on chain, so the art shows as revealing until then.")}
         </span>
         {first !== null && (
           <span className="cp-minted-art">

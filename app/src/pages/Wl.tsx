@@ -37,7 +37,10 @@ import {
 import { PebblesError } from "../lib/pebbles";
 import { cardFileName, featuredTraits, renderWlCard, toPngBlob, wlCardInfo, type WlCardInfo } from "../lib/wlcard";
 import { MAINNET_URL } from "../lib/launch";
-import { Badge, Button, Callout, Field, Icon, Input, Kicker, Qelvin, short, type IconName } from "../components/ui";
+import { claimCount, claimStateFor, readClaimRoot, ZERO_ROOT } from "../lib/claims";
+import type { Reader } from "../lib/chain";
+import type { Address } from "viem";
+import { Badge, Button, Callout, Field, Icon, Input, Kicker, Link, Qelvin, colLink, short, useLoad, type IconName } from "../components/ui";
 
 /** Card shown until a valid wallet address is typed. */
 const SAMPLE_WALLET = "0x51ed000000000000000000000000000000c0ffee";
@@ -135,6 +138,37 @@ function useCard(wallet: string, handle: string, delay = 300) {
   return { card: state, busy, err };
 }
 
+// ------------------------------------------------------------------ Genesis GTD list lookup
+
+/** Genesis GTD window on mainnet (Fri Dec 18 2026, 13:30–14:30 UTC), as the copy on this page says. */
+const GTD_START = 1797600600;
+const GTD_END = 1797604200;
+/** The public mint starts when the GTD window ends (Fri Dec 18, 14:30 UTC). */
+const publicMintLine = (now: number) =>
+  now >= GTD_END ? "The public Genesis mint opened on qwaddle.app on Fri Dec 18 at 14:30 UTC." : "The public Genesis mint opens on qwaddle.app on Fri Dec 18 at 14:30 UTC.";
+
+/**
+ * Whether `wallet` is on the published Genesis GTD list: the claims file the mint box reads
+ * (lib/claims.ts), checked against claimRoot on chain. "unknown" when there is no Genesis on this
+ * network, no list on chain yet, or no file with the same root: never "not listed" on a guess.
+ */
+type Gtd = { kind: "listed"; minted: bigint } | { kind: "not-listed" } | { kind: "unknown" };
+async function gtdLookup(r: Reader, wallet: string): Promise<Gtd> {
+  const genesis = r.deployment.genesis;
+  if (!genesis) return { kind: "unknown" };
+  const root = await readClaimRoot(r, genesis);
+  if (root.toLowerCase() === ZERO_ROOT) return { kind: "unknown" };
+  if ((await claimCount(r.chainId, genesis, root)) == null) return { kind: "unknown" };
+  const st = await claimStateFor(r, genesis, root, 2n, wallet as Address);
+  return st.kind === "eligible" ? { kind: "listed", minted: st.minted } : { kind: "not-listed" };
+}
+
+function useGtd(wallet: string | null, on: boolean): Gtd | undefined {
+  const { reader } = useApp();
+  const { data } = useLoad(() => (on && reader && wallet ? gtdLookup(reader, wallet) : null), [on, reader, wallet]);
+  return on && wallet ? data ?? undefined : undefined;
+}
+
 // ------------------------------------------------------------------ page
 
 export function Wl() {
@@ -215,12 +249,63 @@ export function Wl() {
     submit: !!app,
   };
 
+  // After applications close: the typed wallet (and a connected one) looked up on the GTD list.
+  const gtd = useGtd(wallet, closed);
+  const other = closed && connected && connected.toLowerCase() !== wallet?.toLowerCase() ? connected : null;
+  const gtdOther = useGtd(other, closed);
+  const genesis = useApp().reader?.deployment.genesis;
+
+  if (closed) {
+    return (
+      <div className="page wl-page">
+        <Hero closesAt={closesAt} closed={closed} notYet={notYet} opensAt={opensAt} />
+
+        <section className="wl-step wl-check px-frame" aria-labelledby="wl-check-h">
+          <div className="wl-step-h">
+            <h2 id="wl-check-h" className="wl-step-t">
+              Check your wallet
+            </h2>
+          </div>
+          <div className="wl-step-b">
+            <WalletStep value={draft.wallet} wallet={wallet} connected={connected} locked={false} checkOnly onChange={(v) => setDraft((d) => ({ ...d, wallet: v }))} />
+          </div>
+        </section>
+
+        {wallet && gtd?.kind === "listed" && <GtdPanel wallet={wallet} minted={gtd.minted} now={now} genesis={genesis} />}
+        {other && gtdOther?.kind === "listed" && <GtdPanel wallet={other} minted={gtdOther.minted} now={now} genesis={genesis} connected />}
+        {app && <StatusPanel app={app} wallet={wallet!} closed={closed} />}
+        {app && gtd?.kind === "not-listed" && (
+          <Callout tone="feet" icon="info">
+            <span>
+              <span className="mono">{short(wallet!)}</span> is not on the Genesis GTD list. {publicMintLine(now)}
+            </span>
+          </Callout>
+        )}
+        {!app && gtd?.kind !== "listed" && <ClosedPanel checked={!!wallet && app === null && !appErr} typed={!!wallet} notListed={gtd?.kind === "not-listed"} now={now} />}
+        {other && gtdOther?.kind === "not-listed" && (
+          <Callout tone="feet" icon="info">
+            <span>
+              The connected wallet <span className="mono">{short(other)}</span> is not on the Genesis GTD list.
+            </span>
+          </Callout>
+        )}
+        {appErr && (
+          <Callout tone="feet" icon="alert">
+            <span>Could not check your application right now. {appErr}</span>{" "}
+            <Button size="sm" variant="ghost" icon="refresh" onClick={() => setAppTry((n) => n + 1)}>
+              Check again
+            </Button>
+          </Callout>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="page wl-page">
       <Hero closesAt={closesAt} closed={closed} notYet={notYet} opensAt={opensAt} />
 
       {app && <StatusPanel app={app} wallet={wallet!} closed={closed} />}
-      {!app && closed && <ClosedPanel checked={!!wallet && app === null && !appErr} />}
       {appErr && (
         <Callout tone="feet" icon="alert">
           <span>Could not check your application right now. {appErr}</span>{" "}
@@ -407,7 +492,22 @@ function XButton({ href, onClick, icon, children, primary, done }: { href: strin
 
 // ------------------------------------------------------------------ step 1: wallet address
 
-function WalletStep({ value, wallet, connected, locked, onChange }: { value: string; wallet: string | null; connected: string | null; locked: boolean; onChange: (v: string) => void }) {
+function WalletStep({
+  value,
+  wallet,
+  connected,
+  locked,
+  checkOnly,
+  onChange,
+}: {
+  value: string;
+  wallet: string | null;
+  connected: string | null;
+  locked: boolean;
+  /** After applications close: the field only looks a wallet up. */
+  checkOnly?: boolean;
+  onChange: (v: string) => void;
+}) {
   const [touched, setTouched] = useState(false);
   const raw = value.trim();
   const error =
@@ -422,11 +522,15 @@ function WalletStep({ value, wallet, connected, locked, onChange }: { value: str
   const useConnected = connected && connected.toLowerCase() !== wallet;
   return (
     <>
-      <p className="wl-p">Paste the wallet address you will mint with on mainnet. No wallet connection and no signature: just the address.</p>
+      <p className="wl-p">
+        {checkOnly
+          ? "Paste a wallet address to see its WL application and whether it is on the Genesis GTD list. No wallet connection needed."
+          : "Paste the wallet address you will mint with on mainnet. No wallet connection and no signature: just the address."}
+      </p>
       <Field label="Wallet address" error={showErr ? error : null} hint={
           showErr ? undefined : wallet ? (
             <>
-              {locked ? "Your application uses" : "Minting wallet:"} <span className="mono wl-addr wl-addr-full">{wallet}</span>
+              {locked ? "Your application uses" : checkOnly ? "Wallet:" : "Minting wallet:"} <span className="mono wl-addr wl-addr-full">{wallet}</span>
             </>
           ) : (
             "0x followed by 40 characters."
@@ -458,9 +562,11 @@ function WalletStep({ value, wallet, connected, locked, onChange }: { value: str
           </Button>
         </div>
       )}
-      <Callout tone="gold" icon="alert">
-        This is the wallet that will mint on mainnet. Double-check it: we can't change it later.
-      </Callout>
+      {!checkOnly && (
+        <Callout tone="gold" icon="alert">
+          This is the wallet that will mint on mainnet. Double-check it: we can't change it later.
+        </Callout>
+      )}
     </>
   );
 }
@@ -836,7 +942,7 @@ function StatusPanel({ app, wallet, closed }: { app: WlApplication; wallet: stri
   );
 }
 
-function ClosedPanel({ checked }: { checked: boolean }) {
+function ClosedPanel({ checked, typed, notListed, now }: { checked: boolean; typed?: boolean; notListed?: boolean; now: number }) {
   return (
     <section className="wl-status is-closed px-frame" role="status" aria-labelledby="wl-st-h">
       <div className="wl-status-q">
@@ -847,7 +953,61 @@ function ClosedPanel({ checked }: { checked: boolean }) {
           Genesis WL applications are closed
         </h2>
         <p className="muted">
-          {checked ? "This wallet did not apply. If you applied with another wallet, enter that address in step 1 to see your result." : "If you applied, enter the same wallet address in step 1 to see your result."} The public Genesis mint opens on qwaddle.app on Fri Dec 18 at 14:30 UTC.
+          {checked && notListed
+            ? "This wallet did not apply for the WL and is not on the Genesis GTD list. If you used another wallet, enter that address above."
+            : checked
+              ? "This wallet did not apply. If you applied with another wallet, enter that address above to see your result."
+              : notListed
+                ? "This wallet is not on the Genesis GTD list."
+                : typed
+                  ? ""
+                  : "Enter your wallet address above to see your WL result and whether you are on the Genesis GTD list."}
+          {checked || notListed || !typed ? " " : ""}
+          {publicMintLine(now)}
+        </p>
+      </div>
+    </section>
+  );
+}
+
+function GtdPanel({ wallet, minted, now, genesis, connected }: { wallet: string; minted: bigint; now: number; genesis?: Address; connected?: boolean }) {
+  const d = new Date(now * 1000);
+  const today = d.getUTCFullYear() === 2026 && d.getUTCMonth() === 11 && d.getUTCDate() === 18;
+  const over = now >= GTD_END;
+  return (
+    <section className="wl-status is-approved px-frame" role="status" aria-labelledby={connected ? "wl-gtd-h2" : "wl-gtd-h"}>
+      <div className="wl-status-q">
+        <Qelvin pose="celebrate" size={80} />
+      </div>
+      <div className="wl-status-b">
+        <Kicker tone="gold">Genesis GTD list{connected ? " · connected wallet" : ""}</Kicker>
+        <h2 id={connected ? "wl-gtd-h2" : "wl-gtd-h"} className="t-brand-md">
+          You're on the GTD list
+        </h2>
+        <p className="muted">
+          {over ? (
+            <>
+              The GTD window (Fri Dec 18, 13:30–14:30 UTC) has ended. This wallet can still mint in the public mint, within the same 2 per wallet.
+            </>
+          ) : (
+            <>
+              Guaranteed mint of 2, {today ? "today" : "Fri Dec 18,"} <b>13:30–14:30 UTC</b> on the Genesis mint box (
+              <Link to="/" className="wl-link">
+                Home
+              </Link>{" "}
+              or{" "}
+              {genesis ? (
+                <Link to={colLink(genesis)} className="wl-link">
+                  collection page
+                </Link>
+              ) : (
+                "collection page"
+              )}
+              ), with this wallet: <span className="mono wl-addr wl-addr-full">{wallet}</span>.
+              {now < GTD_START ? " Open your PQ vault account on mainnet before the window opens." : ""}
+            </>
+          )}
+          {minted > 0n ? ` This wallet minted ${minted} of 2.` : ""}
         </p>
       </div>
     </section>
