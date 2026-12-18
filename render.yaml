@@ -17,23 +17,21 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22"
-      # Until Thu Dec 17 20:00 UTC (testnet Pebbles season 1 cutoff) qwaddle.app serves the TESTNET build;
-      # the values below are the TESTNET build; at the cutoff they are switched back to mainnet
-      # (4663, https://rpc.qwaddle.app, fallback/wallet https://rpc.mainnet.chain.robinhood.com,
-      # explorer https://robinhoodchain.blockscout.com, name Robinhood Chain).
+      # Mainnet build since Thu Dec 17 20:00 UTC (testnet Pebbles season 1 cutoff). The testnet
+      # build stays at https://qwaddle-testnet.onrender.com.
       - key: VITE_CHAIN_ID
-        value: "46630"
+        value: "4663"
       - key: VITE_CHAIN_NAME
-        value: Robinhood Chain Testnet
+        value: Robinhood Chain
       - key: VITE_RPC_URL
-        value: https://rpc.testnet.chain.robinhood.com
+        value: https://rpc.qwaddle.app
       # Used when the gateway is unreachable (viem fallback transport).
       - key: VITE_RPC_FALLBACK_URL
-        value: https://rpc.testnet.chain.robinhood.com
+        value: https://rpc.mainnet.chain.robinhood.com
       - key: VITE_WALLET_RPC_URL
-        value: https://rpc.testnet.chain.robinhood.com
+        value: https://rpc.mainnet.chain.robinhood.com
       - key: VITE_EXPLORER_URL
-        value: https://explorer.testnet.chain.robinhood.com
+        value: https://robinhoodchain.blockscout.com
     headers:
       - path: /*
         name: X-Frame-Options
